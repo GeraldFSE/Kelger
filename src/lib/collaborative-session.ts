@@ -1,0 +1,900 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import type { GraphEdge, GraphNode } from "@/lib/demo-model";
+import { clampCanvasPoint } from "@/lib/canvas";
+import { getInsForgeClient } from "@/lib/insforge";
+import { getNodeLayout } from "@/lib/node-layout";
+import { MODEL_SCHEMA_VERSION, operationTypeForKind, type ModelOperationKind, type ModelOperationType } from "@/lib/model-persistence";
+import { getPresenceTextColor, presenceAvatars, presenceColors, type PresenceAvatarId } from "@/lib/presence";
+import { updateLocalSessionSnapshot } from "@/lib/session-registry";
+
+export { getPresenceTextColor, presenceAvatars, presenceColors } from "@/lib/presence";
+export type { PresenceAvatarId } from "@/lib/presence";
+
+export type CollaborationStatus = "connecting" | "local" | "connected" | "offline";
+export type SessionPrivacy = "private" | "shared";
+
+export type Collaborator = {
+  id: string;
+  label: string;
+  color: string;
+  avatar?: PresenceAvatarId;
+  isSelf?: boolean;
+};
+
+export type RemoteCursor = {
+  x: number;
+  y: number;
+  label: string;
+  color: string;
+  updatedAt: number;
+};
+
+type SessionSnapshot = {
+  sessionId: string;
+  title: string;
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+  revision: number;
+  updatedAt: string;
+};
+
+type NodePatch = Partial<Pick<GraphNode, "label" | "detail" | "value" | "initialValue" | "equation">>;
+type EdgePatch = Partial<Pick<GraphEdge, "polarity" | "label" | "connectionStyle">>;
+
+type SessionOperation = {
+  id: string;
+  sessionId: string;
+  kind: ModelOperationKind;
+  operationType: ModelOperationType;
+  schemaVersion: typeof MODEL_SCHEMA_VERSION;
+  baseRevision: number;
+  node?: GraphNode;
+  nodeId?: string;
+  nodeIds?: string[];
+  nodePositions?: Array<{ nodeId: string; position: { x: number; y: number } }>;
+  position?: { x: number; y: number };
+  nodePatch?: NodePatch;
+  edge?: GraphEdge;
+  edgeId?: string;
+  edgeIds?: string[];
+  edgePatch?: EdgePatch;
+  title?: string;
+  snapshot?: Pick<SessionSnapshot, "title" | "nodes" | "edges">;
+  revision: number;
+  senderId: string;
+  timestamp: string;
+};
+
+type CollaborationEnvelope =
+  | { type: "state_request"; senderId: string }
+  | { type: "snapshot"; senderId: string; snapshot: SessionSnapshot }
+  | { type: "operation"; senderId: string; operation: SessionOperation }
+  | { type: "presence_request"; senderId: string }
+  | { type: "presence_join"; senderId: string; member: Collaborator }
+  | { type: "presence_profile"; senderId: string; member: Collaborator }
+  | { type: "presence_leave"; senderId: string; memberId: string }
+  | { type: "cursor_move"; senderId: string; cursor: { x: number; y: number } | null };
+
+function createId(prefix: string) {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
+    return `${prefix}-${crypto.randomUUID()}`;
+  }
+  return `${prefix}-${Math.random().toString(36).slice(2)}-${Date.now()}`;
+}
+
+function getSelfId(sessionId: string) {
+  const storageKey = `utc2704:client:${sessionId}`;
+  const existing = window.sessionStorage.getItem(storageKey);
+  if (existing) return existing;
+  const next = createId("member");
+  window.sessionStorage.setItem(storageKey, next);
+  return next;
+}
+
+function getSelfLabel() {
+  const stored = window.sessionStorage.getItem("utc2704:display-name")?.trim();
+  return stored || "Guest";
+}
+
+function colorForId(id: string) {
+  const colorIndex = [...id].reduce((total, character) => total + character.charCodeAt(0), 0) % presenceColors.length;
+  return presenceColors[colorIndex];
+}
+
+function getSelfColor(clientId: string) {
+  const stored = window.sessionStorage.getItem("utc2704:presence-color")?.trim();
+  return stored && /^#[0-9a-f]{6}$/i.test(stored) ? stored : colorForId(clientId);
+}
+
+function getSelfAvatar() {
+  const stored = window.sessionStorage.getItem("utc2704:presence-avatar")?.trim() as PresenceAvatarId | undefined;
+  return stored && presenceAvatars.some((avatar) => avatar.id === stored) ? stored : "person";
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isGraphNode(value: unknown): value is GraphNode {
+  if (!isRecord(value)) return false;
+  return typeof value.id === "string" && value.id.trim().length > 0
+    && typeof value.label === "string" && value.label.trim().length > 0
+    && ["variable", "stock", "flow", "cloud", "loop"].includes(value.kind as string)
+    && typeof value.x === "number" && Number.isFinite(value.x)
+    && typeof value.y === "number" && Number.isFinite(value.y)
+    && (value.detail === undefined || typeof value.detail === "string")
+    && (value.value === undefined || typeof value.value === "string" || typeof value.value === "number")
+    && (value.initialValue === undefined || (typeof value.initialValue === "number" && Number.isFinite(value.initialValue)))
+    && (value.equation === undefined || typeof value.equation === "string");
+}
+
+function isGraphEdge(value: unknown): value is GraphEdge {
+  if (!isRecord(value)) return false;
+  return typeof value.id === "string" && value.id.trim().length > 0
+    && typeof value.from === "string" && value.from.trim().length > 0
+    && typeof value.to === "string" && value.to.trim().length > 0
+    && value.from !== value.to
+    && (value.polarity === undefined || value.polarity === "+" || value.polarity === "-")
+    && (value.label === undefined || typeof value.label === "string")
+    && (value.connectionStyle === undefined || value.connectionStyle === "smoothstep" || value.connectionStyle === "bezier" || value.connectionStyle === "straight");
+}
+
+function normalizeNode(node: GraphNode): GraphNode {
+  const { width, height } = getNodeLayout(node);
+  return {
+    ...node,
+    detail: typeof node.detail === "string" ? node.detail : "",
+    ...(node.value !== undefined ? { value: String(node.value) } : {}),
+    ...clampCanvasPoint({ x: node.x, y: node.y }, { width, height }),
+  };
+}
+
+function normalizeSnapshot(input: unknown, fallback: SessionSnapshot): SessionSnapshot | null {
+  if (!isRecord(input) || !Array.isArray(input.nodes) || !Array.isArray(input.edges)) return null;
+  if (input.nodes.length > 500 || input.edges.length > 1000) return null;
+
+  const nodes: GraphNode[] = [];
+  const nodeIds = new Set<string>();
+  for (const value of input.nodes) {
+    if (!isGraphNode(value) || nodeIds.has(value.id)) continue;
+    const node = normalizeNode(value);
+    nodeIds.add(node.id);
+    nodes.push(node);
+  }
+
+  const edges: GraphEdge[] = [];
+  const edgeIds = new Set<string>();
+  const edgePairs = new Set<string>();
+  for (const value of input.edges) {
+    if (!isGraphEdge(value) || edgeIds.has(value.id) || !nodeIds.has(value.from) || !nodeIds.has(value.to)) continue;
+    const pair = `${value.from}→${value.to}`;
+    if (edgePairs.has(pair)) continue;
+    edgeIds.add(value.id);
+    edgePairs.add(pair);
+    edges.push(value);
+  }
+
+  const revision = typeof input.revision === "number" && Number.isFinite(input.revision) ? Math.max(0, Math.floor(input.revision)) : fallback.revision;
+  const updatedAt = typeof input.updatedAt === "string" && !Number.isNaN(Date.parse(input.updatedAt)) ? input.updatedAt : fallback.updatedAt;
+  const title = typeof input.title === "string" && input.title.trim() ? input.title.trim() : fallback.title;
+  return { sessionId: fallback.sessionId, title, nodes, edges, revision, updatedAt };
+}
+
+function readSnapshot(storageKey: string, fallback: SessionSnapshot) {
+  try {
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return fallback;
+    return normalizeSnapshot(JSON.parse(raw) as unknown, fallback) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function saveSnapshot(storageKey: string, snapshot: SessionSnapshot) {
+  try {
+    window.localStorage.setItem(storageKey, JSON.stringify(snapshot));
+  } catch {
+    // Local persistence is a convenience fallback; collaboration still works over the active transport.
+  }
+}
+
+function createOperation<T extends Omit<SessionOperation, "operationType" | "schemaVersion" | "baseRevision">>(operation: T, baseRevision: number): SessionOperation {
+  return {
+    ...operation,
+    operationType: operationTypeForKind(operation.kind),
+    schemaVersion: MODEL_SCHEMA_VERSION,
+    baseRevision,
+  };
+}
+
+const SAVE_DEBOUNCE_MS = 5000;
+const SAVE_FEEDBACK_MS = 220;
+
+export function getDefaultSessionTitle(sessionId: string) {
+  if (sessionId.startsWith("session-")) {
+    return `Project ${sessionId.replace(/^session-/, "").toUpperCase()}`;
+  }
+  return sessionId.replace(/[-_]+/g, " ") || "Untitled project";
+}
+
+function memberFromPresence(member: { presenceId?: string; type?: string }): Collaborator {
+  const id = member.presenceId ?? createId("anonymous");
+  return {
+    id,
+    label: member.type === "anonymous" ? `Guest ${id.slice(-4)}` : `Member ${id.slice(-4)}`,
+    color: colorForId(id),
+  };
+}
+
+export function useCollaborativeSession(sessionId: string, initialNodes: GraphNode[], initialEdges: GraphEdge[], privacy: SessionPrivacy = "private") {
+  const storageKey = `utc2704:session:${encodeURIComponent(sessionId)}`;
+  const fallbackSnapshot = useMemo<SessionSnapshot>(() => ({
+    sessionId,
+    title: getDefaultSessionTitle(sessionId),
+    nodes: initialNodes,
+    edges: initialEdges,
+    revision: 0,
+    updatedAt: new Date(0).toISOString(),
+  }), [initialEdges, initialNodes, sessionId]);
+  const clientIdRef = useRef("");
+  const selfRef = useRef<Collaborator | null>(null);
+  const revisionRef = useRef(fallbackSnapshot.revision);
+  const snapshotRef = useRef<SessionSnapshot | null>(fallbackSnapshot);
+  const transportRef = useRef<{ publish: (envelope: CollaborationEnvelope) => Promise<void>; close: () => void } | null>(null);
+  const cursorPublishTimerRef = useRef<number | null>(null);
+  const saveStatusTimerRef = useRef<number | null>(null);
+  const saveFeedbackTimerRef = useRef<number | null>(null);
+  const pendingSnapshotRef = useRef<SessionSnapshot | null>(null);
+  const pendingCursorRef = useRef<{ x: number; y: number } | null>(null);
+  const seenOperationsRef = useRef(new Set<string>());
+  const [nodes, setNodes] = useState(initialNodes);
+  const [edges, setEdges] = useState(initialEdges);
+  const [members, setMembers] = useState<Collaborator[]>([]);
+  const [cursors, setCursors] = useState<Record<string, RemoteCursor>>({});
+  const [status, setStatus] = useState<CollaborationStatus>("connecting");
+  const [saveState, setSaveState] = useState<"saving" | "saved">("saved");
+  const [title, setTitle] = useState(fallbackSnapshot.title);
+  const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
+
+  const commitSnapshot = useCallback((nextNodes: GraphNode[], nextEdges: GraphEdge[], revision: number, updatedAt = new Date().toISOString(), nextTitle = snapshotRef.current?.title ?? getDefaultSessionTitle(sessionId), options: { scheduleSave?: boolean } = {}) => {
+    const snapshot = { sessionId, title: nextTitle, nodes: nextNodes, edges: nextEdges, revision, updatedAt };
+    snapshotRef.current = snapshot;
+    revisionRef.current = revision;
+    setTitle(nextTitle);
+    setNodes(nextNodes);
+    setEdges(nextEdges);
+    updateLocalSessionSnapshot({ sessionId, title: nextTitle, revision, updatedAt, nodeCount: nextNodes.length, edgeCount: nextEdges.length }, privacy);
+    if (saveStatusTimerRef.current !== null) window.clearTimeout(saveStatusTimerRef.current);
+    if (saveFeedbackTimerRef.current !== null) window.clearTimeout(saveFeedbackTimerRef.current);
+    saveStatusTimerRef.current = null;
+    saveFeedbackTimerRef.current = null;
+    pendingSnapshotRef.current = options.scheduleSave === false ? null : snapshot;
+    if (options.scheduleSave !== false) {
+      saveStatusTimerRef.current = window.setTimeout(() => {
+        saveStatusTimerRef.current = null;
+        const pendingSnapshot = pendingSnapshotRef.current;
+        if (!pendingSnapshot) return;
+        setSaveState("saving");
+        saveSnapshot(storageKey, pendingSnapshot);
+        pendingSnapshotRef.current = null;
+        saveFeedbackTimerRef.current = window.setTimeout(() => {
+          saveFeedbackTimerRef.current = null;
+          setSaveState("saved");
+        }, SAVE_FEEDBACK_MS);
+      }, SAVE_DEBOUNCE_MS);
+    } else {
+      setSaveState("saved");
+    }
+    setLastSyncedAt(new Date(updatedAt));
+  }, [privacy, storageKey, sessionId]);
+
+  const addNode = useCallback((node: GraphNode) => {
+    if (nodes.some((current) => current.id === node.id)) return;
+    const operation = createOperation({
+      id: createId("op"),
+      sessionId,
+      kind: "add_node",
+      node,
+      revision: revisionRef.current + 1,
+      senderId: clientIdRef.current,
+      timestamp: new Date().toISOString(),
+    }, revisionRef.current);
+    seenOperationsRef.current.add(operation.id);
+    const nextNodes = [...nodes, node];
+    commitSnapshot(nextNodes, edges, operation.revision, operation.timestamp);
+    void transportRef.current?.publish({ type: "operation", senderId: clientIdRef.current, operation });
+  }, [commitSnapshot, edges, nodes, sessionId]);
+
+  const addEdge = useCallback((edge: GraphEdge) => {
+    if (edges.some((current) => current.id === edge.id || (current.from === edge.from && current.to === edge.to))) return;
+    const operation = createOperation({
+      id: createId("op"),
+      sessionId,
+      kind: "add_edge",
+      edge,
+      revision: revisionRef.current + 1,
+      senderId: clientIdRef.current,
+      timestamp: new Date().toISOString(),
+    }, revisionRef.current);
+    seenOperationsRef.current.add(operation.id);
+    const nextEdges = [...edges, edge];
+    commitSnapshot(nodes, nextEdges, operation.revision, operation.timestamp);
+    void transportRef.current?.publish({ type: "operation", senderId: clientIdRef.current, operation });
+  }, [commitSnapshot, edges, nodes, sessionId]);
+
+  const moveNodes = useCallback((moves: Array<{ nodeId: string; position: { x: number; y: number } }>) => {
+    const positionMap = new Map<string, { x: number; y: number }>();
+    for (const move of moves) {
+      const node = nodes.find((current) => current.id === move.nodeId);
+      if (node && Number.isFinite(move.position.x) && Number.isFinite(move.position.y)) {
+        positionMap.set(move.nodeId, clampCanvasPoint(move.position, getNodeLayout(node)));
+      }
+    }
+    const nextPositions = [...positionMap.entries()].map(([nodeId, position]) => {
+      return { nodeId, position };
+    });
+    const changed = nextPositions.filter(({ nodeId, position }) => {
+      const currentNode = nodes.find((node) => node.id === nodeId);
+      return currentNode && (currentNode.x !== position.x || currentNode.y !== position.y);
+    });
+    if (!changed.length) return;
+    const operation = createOperation({
+      id: createId("op"),
+      sessionId,
+      kind: "move_nodes",
+      nodePositions: changed,
+      revision: revisionRef.current + 1,
+      senderId: clientIdRef.current,
+      timestamp: new Date().toISOString(),
+    }, revisionRef.current);
+    seenOperationsRef.current.add(operation.id);
+    const changedPositions = new Map(changed.map(({ nodeId, position }) => [nodeId, position]));
+    const nextNodes = nodes.map((node) => {
+      const position = changedPositions.get(node.id);
+      return position ? { ...node, ...position } : node;
+    });
+    commitSnapshot(nextNodes, edges, operation.revision, operation.timestamp);
+    void transportRef.current?.publish({ type: "operation", senderId: clientIdRef.current, operation });
+  }, [commitSnapshot, edges, nodes, sessionId]);
+
+  const moveNode = useCallback((nodeId: string, position: { x: number; y: number }) => {
+    moveNodes([{ nodeId, position }]);
+  }, [moveNodes]);
+
+  const importSnapshot = useCallback((imported: Pick<SessionSnapshot, "title" | "nodes" | "edges">) => {
+    const timestamp = new Date().toISOString();
+    const snapshot = normalizeSnapshot({
+      sessionId,
+      title: imported.title.trim() || getDefaultSessionTitle(sessionId),
+      nodes: imported.nodes,
+      edges: imported.edges,
+    }, snapshotRef.current ?? fallbackSnapshot);
+    if (!snapshot) return;
+    snapshot.revision = revisionRef.current + 1;
+    snapshot.updatedAt = timestamp;
+    const operation = createOperation({
+      id: createId("op"),
+      sessionId,
+      kind: "import_snapshot",
+      snapshot,
+      revision: revisionRef.current + 1,
+      senderId: clientIdRef.current,
+      timestamp,
+    }, revisionRef.current);
+    seenOperationsRef.current.add(operation.id);
+    commitSnapshot(snapshot.nodes, snapshot.edges, operation.revision, timestamp, snapshot.title);
+    void transportRef.current?.publish({ type: "operation", senderId: clientIdRef.current, operation });
+  }, [commitSnapshot, fallbackSnapshot, sessionId]);
+
+  const formatNodes = useCallback((positions: Array<{ nodeId: string; position: { x: number; y: number } }>) => {
+    if (!positions.length) return;
+    const nextPositions = positions.flatMap(({ nodeId, position }) => {
+      const node = nodes.find((current) => current.id === nodeId);
+      return node ? [{ nodeId, position: clampCanvasPoint(position, getNodeLayout(node)) }] : [];
+    });
+    const changed = nextPositions.some(({ nodeId, position }) => {
+      const currentNode = nodes.find((node) => node.id === nodeId);
+      return currentNode && (currentNode.x !== position.x || currentNode.y !== position.y);
+    });
+    if (!changed) return;
+    const operation = createOperation({
+      id: createId("op"),
+      sessionId,
+      kind: "format_nodes",
+      nodePositions: nextPositions,
+      revision: revisionRef.current + 1,
+      senderId: clientIdRef.current,
+      timestamp: new Date().toISOString(),
+    }, revisionRef.current);
+    seenOperationsRef.current.add(operation.id);
+    const positionMap = new Map(nextPositions.map(({ nodeId, position }) => [nodeId, position]));
+      const nextNodes = nodes.map((node) => {
+        const position = positionMap.get(node.id);
+        return position ? { ...node, ...position } : node;
+      });
+    commitSnapshot(nextNodes, edges, operation.revision, operation.timestamp);
+    void transportRef.current?.publish({ type: "operation", senderId: clientIdRef.current, operation });
+  }, [commitSnapshot, edges, nodes, sessionId]);
+
+  const updateNode = useCallback((nodeId: string, nodePatch: NodePatch) => {
+    const currentNode = nodes.find((node) => node.id === nodeId);
+    if (!currentNode) return;
+    const nextNode = { ...currentNode, ...nodePatch };
+    const operation = createOperation({
+      id: createId("op"),
+      sessionId,
+      kind: "update_node",
+      nodeId,
+      nodePatch,
+      revision: revisionRef.current + 1,
+      senderId: clientIdRef.current,
+      timestamp: new Date().toISOString(),
+    }, revisionRef.current);
+    seenOperationsRef.current.add(operation.id);
+    const nextNodes = nodes.map((node) => node.id === nodeId ? nextNode : node);
+    commitSnapshot(nextNodes, edges, operation.revision, operation.timestamp);
+    void transportRef.current?.publish({ type: "operation", senderId: clientIdRef.current, operation });
+  }, [commitSnapshot, edges, nodes, sessionId]);
+
+  const updateEdge = useCallback((edgeId: string, edgePatch: EdgePatch) => {
+    const currentEdge = edges.find((edge) => edge.id === edgeId);
+    if (!currentEdge) return;
+    const nextEdge = { ...currentEdge, ...edgePatch };
+    const operation = createOperation({
+      id: createId("op"),
+      sessionId,
+      kind: "update_edge",
+      edgeId,
+      edgePatch,
+      revision: revisionRef.current + 1,
+      senderId: clientIdRef.current,
+      timestamp: new Date().toISOString(),
+    }, revisionRef.current);
+    seenOperationsRef.current.add(operation.id);
+    const nextEdges = edges.map((edge) => edge.id === edgeId ? nextEdge : edge);
+    commitSnapshot(nodes, nextEdges, operation.revision, operation.timestamp);
+    void transportRef.current?.publish({ type: "operation", senderId: clientIdRef.current, operation });
+  }, [commitSnapshot, edges, nodes, sessionId]);
+
+  const updateTitle = useCallback((nextTitle: string) => {
+    const normalizedTitle = nextTitle.trim();
+    const currentTitle = snapshotRef.current?.title ?? getDefaultSessionTitle(sessionId);
+    if (!normalizedTitle || normalizedTitle === currentTitle) return;
+    const operation = createOperation({
+      id: createId("op"),
+      sessionId,
+      kind: "update_title",
+      title: normalizedTitle,
+      revision: revisionRef.current + 1,
+      senderId: clientIdRef.current,
+      timestamp: new Date().toISOString(),
+    }, revisionRef.current);
+    seenOperationsRef.current.add(operation.id);
+    commitSnapshot(nodes, edges, operation.revision, operation.timestamp, normalizedTitle);
+    void transportRef.current?.publish({ type: "operation", senderId: clientIdRef.current, operation });
+  }, [commitSnapshot, edges, nodes, sessionId]);
+
+  const deleteNodes = useCallback((nodeIds: string[]) => {
+    const ids = new Set(nodeIds);
+    if (!ids.size) return;
+    const nextNodes = nodes.filter((node) => !ids.has(node.id));
+    if (nextNodes.length === nodes.length) return;
+    const nextEdges = edges.filter((edge) => !ids.has(edge.from) && !ids.has(edge.to));
+    const operation = createOperation({
+      id: createId("op"),
+      sessionId,
+      kind: "delete_nodes",
+      nodeIds: [...ids],
+      revision: revisionRef.current + 1,
+      senderId: clientIdRef.current,
+      timestamp: new Date().toISOString(),
+    }, revisionRef.current);
+    seenOperationsRef.current.add(operation.id);
+    commitSnapshot(nextNodes, nextEdges, operation.revision, operation.timestamp);
+    void transportRef.current?.publish({ type: "operation", senderId: clientIdRef.current, operation });
+  }, [commitSnapshot, edges, nodes, sessionId]);
+
+  const deleteEdges = useCallback((edgeIds: string[]) => {
+    const ids = new Set(edgeIds);
+    if (!ids.size) return;
+    const nextEdges = edges.filter((edge) => !ids.has(edge.id));
+    if (nextEdges.length === edges.length) return;
+    const operation = createOperation({
+      id: createId("op"),
+      sessionId,
+      kind: "delete_edges",
+      edgeIds: [...ids],
+      revision: revisionRef.current + 1,
+      senderId: clientIdRef.current,
+      timestamp: new Date().toISOString(),
+    }, revisionRef.current);
+    seenOperationsRef.current.add(operation.id);
+    commitSnapshot(nodes, nextEdges, operation.revision, operation.timestamp);
+    void transportRef.current?.publish({ type: "operation", senderId: clientIdRef.current, operation });
+  }, [commitSnapshot, edges, nodes, sessionId]);
+
+  const updateCursor = useCallback((cursor: { x: number; y: number } | null) => {
+    if (!clientIdRef.current) return;
+    pendingCursorRef.current = cursor;
+    if (cursor === null) {
+      if (cursorPublishTimerRef.current !== null) window.clearTimeout(cursorPublishTimerRef.current);
+      cursorPublishTimerRef.current = null;
+      void transportRef.current?.publish({ type: "cursor_move", senderId: clientIdRef.current, cursor: null });
+      return;
+    }
+    if (cursorPublishTimerRef.current !== null) return;
+    cursorPublishTimerRef.current = window.setTimeout(() => {
+      cursorPublishTimerRef.current = null;
+      const pendingCursor = pendingCursorRef.current;
+      if (pendingCursor) void transportRef.current?.publish({ type: "cursor_move", senderId: clientIdRef.current, cursor: pendingCursor });
+    }, 50);
+  }, []);
+
+  const renameSelf = useCallback((label: string, color?: string, avatar?: PresenceAvatarId) => {
+    const nextLabel = label.trim();
+    const self = selfRef.current;
+    if (!nextLabel || !self || !clientIdRef.current) return;
+    const nextColor = color && /^#[0-9a-f]{6}$/i.test(color) ? color : self.color;
+    const nextAvatar = avatar && presenceAvatars.some((choice) => choice.id === avatar) ? avatar : self.avatar ?? "person";
+    window.sessionStorage.setItem("utc2704:display-name", nextLabel);
+    window.sessionStorage.setItem("utc2704:presence-color", nextColor);
+    window.sessionStorage.setItem("utc2704:presence-avatar", nextAvatar);
+    const nextSelf = { ...self, label: nextLabel, color: nextColor, avatar: nextAvatar };
+    selfRef.current = nextSelf;
+    setMembers((current) => current.map((member) => member.id === nextSelf.id ? nextSelf : member));
+    void transportRef.current?.publish({ type: "presence_join", senderId: clientIdRef.current, member: nextSelf });
+    void transportRef.current?.publish({ type: "presence_profile", senderId: clientIdRef.current, member: nextSelf });
+  }, []);
+
+  useEffect(() => {
+    let isActive = true;
+    const clientId = getSelfId(sessionId);
+    clientIdRef.current = clientId;
+    const self: Collaborator = { id: clientId, label: getSelfLabel(), color: getSelfColor(clientId), avatar: getSelfAvatar(), isSelf: true };
+    selfRef.current = self;
+    queueMicrotask(() => {
+      setMembers([self]);
+      setCursors({});
+    });
+    const stored = readSnapshot(storageKey, fallbackSnapshot);
+    snapshotRef.current = stored;
+    revisionRef.current = stored.revision;
+    queueMicrotask(() => {
+      if (!isActive) return;
+      commitSnapshot(stored.nodes, stored.edges, stored.revision, stored.updatedAt, stored.title, { scheduleSave: false });
+    });
+    queueMicrotask(() => setMembers((current) => current.some((member) => member.id === self.id) ? current : [self, ...current]));
+
+    const applySnapshot = (incoming: SessionSnapshot) => {
+      if (!isRecord(incoming) || incoming.sessionId !== sessionId) return;
+      const normalized = normalizeSnapshot(incoming, fallbackSnapshot);
+      if (!normalized) return;
+      const current = snapshotRef.current;
+      if (current && normalized.revision < current.revision) return;
+      if (current && normalized.revision === current.revision && normalized.updatedAt <= current.updatedAt) return;
+      commitSnapshot(normalized.nodes, normalized.edges, normalized.revision, normalized.updatedAt, normalized.title);
+    };
+
+    const applyOperation = (operation: SessionOperation) => {
+      if (!isRecord(operation) || operation.sessionId !== sessionId || typeof operation.id !== "string" || !operation.id || !Number.isFinite(operation.revision) || typeof operation.timestamp !== "string" || seenOperationsRef.current.has(operation.id)) return;
+      seenOperationsRef.current.add(operation.id);
+      revisionRef.current = Math.max(revisionRef.current, operation.revision);
+      const current = snapshotRef.current;
+      if (!current) return;
+      const nextRevision = Math.max(current.revision, operation.revision);
+      const nextUpdatedAt = operation.timestamp > current.updatedAt ? operation.timestamp : current.updatedAt;
+      if (operation.kind === "add_node" && operation.node && isGraphNode(operation.node) && !current.nodes.some((node) => node.id === operation.node?.id)) {
+        commitSnapshot([...current.nodes, normalizeNode(operation.node)], current.edges, nextRevision, nextUpdatedAt);
+      }
+      if (operation.kind === "move_node" && operation.nodeId && operation.position && current.nodes.some((node) => node.id === operation.nodeId)) {
+        const nextNodes = current.nodes.map((node) => node.id === operation.nodeId
+          ? { ...node, ...clampCanvasPoint(operation.position!, getNodeLayout(node)) }
+          : node);
+        commitSnapshot(nextNodes, current.edges, nextRevision, nextUpdatedAt);
+      }
+      if (operation.kind === "move_nodes" && operation.nodePositions?.length) {
+        const positionMap = new Map(operation.nodePositions.flatMap(({ nodeId, position }) => {
+          const node = current.nodes.find((item) => item.id === nodeId);
+          return node && Number.isFinite(position.x) && Number.isFinite(position.y)
+            ? [[nodeId, clampCanvasPoint(position, getNodeLayout(node))] as const]
+            : [];
+        }));
+        const nextNodes = current.nodes.map((node) => {
+          const position = positionMap.get(node.id);
+          return position ? { ...node, ...position } : node;
+        });
+        if (nextNodes.some((node, index) => node.x !== current.nodes[index]?.x || node.y !== current.nodes[index]?.y)) {
+          commitSnapshot(nextNodes, current.edges, nextRevision, nextUpdatedAt);
+        }
+      }
+      if (operation.kind === "format_nodes" && operation.nodePositions?.length) {
+        const positionMap = new Map(operation.nodePositions.flatMap(({ nodeId, position }) => {
+          const node = current.nodes.find((item) => item.id === nodeId);
+          return node && Number.isFinite(position.x) && Number.isFinite(position.y)
+            ? [[nodeId, clampCanvasPoint(position, getNodeLayout(node))] as const]
+            : [];
+        }));
+        const nextNodes = current.nodes.map((node) => {
+          const position = positionMap.get(node.id);
+          return position ? { ...node, ...position } : node;
+        });
+        if (nextNodes.some((node, index) => node.x !== current.nodes[index]?.x || node.y !== current.nodes[index]?.y)) {
+          commitSnapshot(nextNodes, current.edges, nextRevision, nextUpdatedAt);
+        }
+      }
+      if (operation.kind === "update_node" && operation.nodeId && operation.nodePatch && current.nodes.some((node) => node.id === operation.nodeId)) {
+        const nextNodes = current.nodes.map((node) => node.id === operation.nodeId ? { ...node, ...operation.nodePatch } : node);
+        commitSnapshot(nextNodes, current.edges, nextRevision, nextUpdatedAt);
+      }
+      if (operation.kind === "add_edge" && operation.edge && isGraphEdge(operation.edge)
+        && current.nodes.some((node) => node.id === operation.edge?.from)
+        && current.nodes.some((node) => node.id === operation.edge?.to)
+        && !current.edges.some((edge) => edge.id === operation.edge?.id || (edge.from === operation.edge?.from && edge.to === operation.edge?.to))) {
+        commitSnapshot(current.nodes, [...current.edges, operation.edge], nextRevision, nextUpdatedAt);
+      }
+      if (operation.kind === "update_edge" && operation.edgeId && operation.edgePatch && current.edges.some((edge) => edge.id === operation.edgeId)) {
+        const nextEdges = current.edges.map((edge) => edge.id === operation.edgeId ? { ...edge, ...operation.edgePatch } : edge);
+        commitSnapshot(current.nodes, nextEdges, nextRevision, nextUpdatedAt);
+      }
+      if (operation.kind === "update_title" && operation.title) {
+        commitSnapshot(current.nodes, current.edges, nextRevision, nextUpdatedAt, operation.title);
+      }
+      if (operation.kind === "import_snapshot" && operation.snapshot) {
+        const imported = normalizeSnapshot({ ...operation.snapshot, sessionId }, current);
+        if (imported) commitSnapshot(imported.nodes, imported.edges, nextRevision, nextUpdatedAt, imported.title);
+      }
+      if (operation.kind === "delete_nodes" && operation.nodeIds?.length) {
+        const deletedIds = new Set(operation.nodeIds);
+        const nextNodes = current.nodes.filter((node) => !deletedIds.has(node.id));
+        const nextEdges = current.edges.filter((edge) => !deletedIds.has(edge.from) && !deletedIds.has(edge.to));
+        if (nextNodes.length !== current.nodes.length || nextEdges.length !== current.edges.length) {
+          commitSnapshot(nextNodes, nextEdges, nextRevision, nextUpdatedAt);
+        }
+      }
+      if (operation.kind === "delete_edges" && operation.edgeIds?.length) {
+        const deletedIds = new Set(operation.edgeIds);
+        const nextEdges = current.edges.filter((edge) => !deletedIds.has(edge.id));
+        if (nextEdges.length !== current.edges.length) commitSnapshot(current.nodes, nextEdges, nextRevision, nextUpdatedAt);
+      }
+    };
+
+    const addMember = (member: Collaborator) => {
+      if (member.id === clientId) return;
+      const normalizedMember = {
+        ...member,
+        isSelf: false,
+        ...(member.label === "You" ? { label: `Guest ${member.id.slice(-4)}` } : {}),
+      };
+      memberDirectory.set(normalizedMember.id, normalizedMember);
+      setMembers((current) => current.some((item) => item.id === normalizedMember.id)
+        ? current.map((item) => item.id === normalizedMember.id ? normalizedMember : item)
+        : [...current, normalizedMember]);
+    };
+    const removeMember = (memberId: string) => {
+      memberDirectory.delete(memberId);
+      setMembers((current) => current.filter((member) => member.id !== memberId));
+      setCursors((current) => {
+        if (!(memberId in current)) return current;
+        const next = { ...current };
+        delete next[memberId];
+        return next;
+      });
+    };
+
+    const memberDirectory = new Map<string, Collaborator>([[clientId, self]]);
+    const applyCursor = (senderId: string, cursor: { x: number; y: number } | null) => {
+      if (senderId === clientId) return;
+      if (!cursor) {
+        setCursors((current) => {
+          if (!(senderId in current)) return current;
+          const next = { ...current };
+          delete next[senderId];
+          return next;
+        });
+        return;
+      }
+      const member = memberDirectory.get(senderId) ?? {
+        id: senderId,
+        label: `Member ${senderId.slice(-4)}`,
+        color: colorForId(senderId),
+      };
+      setCursors((current) => ({ ...current, [senderId]: { ...cursor, label: member.label, color: member.color, updatedAt: Date.now() } }));
+    };
+
+    let broadcastChannel: BroadcastChannel | null = null;
+    let realtimeClient: ReturnType<typeof getInsForgeClient> = null;
+    let hasSentPresenceLeave = false;
+    const publish = async (envelope: CollaborationEnvelope) => {
+      broadcastChannel?.postMessage(envelope);
+      const localPresenceEvent = envelope.type === "presence_request" || envelope.type === "presence_join" || envelope.type === "presence_leave";
+      if (!localPresenceEvent && realtimeClient && realtimeClient.realtime.isConnected) {
+        try {
+          await realtimeClient.realtime.publish(`studio:${sessionId}`, envelope.type, envelope);
+        } catch {
+          // The local channel remains usable if an InsForge channel is not configured yet.
+        }
+      }
+    };
+
+    const localHandler = (event: MessageEvent<CollaborationEnvelope>) => {
+      const message = event.data;
+      if (!message || message.senderId === clientId) return;
+      if (message.type === "state_request") {
+        const current = snapshotRef.current;
+        if (current) void publish({ type: "snapshot", senderId: clientId, snapshot: current });
+      }
+      if (message.type === "snapshot") applySnapshot(message.snapshot);
+      if (message.type === "operation") applyOperation(message.operation);
+      if (message.type === "presence_request") void publish({ type: "presence_join", senderId: clientId, member: selfRef.current ?? self });
+      if (message.type === "presence_join") addMember(message.member);
+      if (message.type === "presence_profile") addMember(message.member);
+      if (message.type === "presence_leave") removeMember(message.memberId);
+      if (message.type === "cursor_move") applyCursor(message.senderId, message.cursor);
+    };
+
+    const sendPresenceLeave = () => {
+      if (hasSentPresenceLeave) return;
+      hasSentPresenceLeave = true;
+      const leaveEnvelope: CollaborationEnvelope = { type: "presence_leave", senderId: clientId, memberId: clientId };
+      broadcastChannel?.postMessage(leaveEnvelope);
+      if (realtimeClient?.realtime.isConnected) {
+        realtimeClient.realtime.unsubscribe(`studio:${sessionId}`);
+        realtimeClient.realtime.disconnect();
+      }
+    };
+
+    if (typeof BroadcastChannel !== "undefined") {
+      broadcastChannel = new BroadcastChannel(`utc2704:${sessionId}`);
+      broadcastChannel.addEventListener("message", localHandler);
+    }
+
+    const handlePageHide = (event: PageTransitionEvent) => {
+      if (event.persisted) return;
+      sendPresenceLeave();
+    };
+    const handleProfileChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ name?: unknown; color?: unknown; avatar?: unknown }>).detail;
+      if (!detail || typeof detail.name !== "string" || typeof detail.color !== "string" || typeof detail.avatar !== "string") return;
+      renameSelf(detail.name, detail.color, detail.avatar as PresenceAvatarId);
+    };
+    window.addEventListener("pagehide", handlePageHide);
+    window.addEventListener("beforeunload", sendPresenceLeave);
+    window.addEventListener("utc2704:profile-changed", handleProfileChanged);
+
+    transportRef.current = { publish, close: () => broadcastChannel?.close() };
+    void publish({ type: "presence_request", senderId: clientId });
+    void publish({ type: "presence_profile", senderId: clientId, member: self });
+    void publish({ type: "state_request", senderId: clientId });
+    const presenceInterval = window.setInterval(() => {
+      void publish({ type: "presence_join", senderId: clientId, member: selfRef.current ?? self });
+      void publish({ type: "presence_profile", senderId: clientId, member: selfRef.current ?? self });
+    }, 1500);
+    const cursorCleanupInterval = window.setInterval(() => {
+      const cutoff = Date.now() - 15000;
+      setCursors((current) => Object.fromEntries(Object.entries(current).filter(([, cursor]) => cursor.updatedAt > cutoff)));
+    }, 5000);
+
+    const realtimeHandlers: Array<() => void> = [];
+
+    async function connectInsForge() {
+      if (privacy === "private") {
+        setStatus("local");
+        return;
+      }
+      realtimeClient = getInsForgeClient();
+      if (!realtimeClient) {
+        setStatus("local");
+        return;
+      }
+
+      try {
+        await realtimeClient.realtime.connect();
+        const response = await realtimeClient.realtime.subscribe(`studio:${sessionId}`);
+        if (!response.ok) throw new Error(response.error?.message ?? "Unable to subscribe");
+        setStatus("connected");
+        response.presence.members.forEach((member) => addMember(memberFromPresence(member)));
+
+        const handleOperation = (message: { meta?: { channel?: string }; operation?: SessionOperation }) => {
+          if (message.meta?.channel && message.meta.channel !== `studio:${sessionId}`) return;
+          if (message.operation) applyOperation(message.operation);
+        };
+        const handleSnapshot = (message: { meta?: { channel?: string }; snapshot?: SessionSnapshot }) => {
+          if (message.meta?.channel && message.meta.channel !== `studio:${sessionId}`) return;
+          if (message.snapshot) applySnapshot(message.snapshot);
+        };
+        const handlePresenceJoin = (message: { meta?: { channel?: string }; member?: { presenceId?: string; type?: string } }) => {
+          if (message.meta?.channel && message.meta.channel !== `studio:${sessionId}`) return;
+          if (message.member) addMember(memberFromPresence(message.member));
+        };
+        const handlePresenceProfile = (message: { meta?: { channel?: string }; member?: Collaborator }) => {
+          if (message.meta?.channel && message.meta.channel !== `studio:${sessionId}`) return;
+          if (message.member) addMember(message.member);
+        };
+        const handlePresenceLeave = (message: { meta?: { channel?: string }; member?: { presenceId?: string } }) => {
+          if (message.meta?.channel && message.meta.channel !== `studio:${sessionId}`) return;
+          if (message.member?.presenceId) removeMember(message.member.presenceId);
+        };
+        const handleStateRequest = (message: { meta?: { channel?: string }; senderId?: string }) => {
+          if (message.meta?.channel && message.meta.channel !== `studio:${sessionId}`) return;
+          if (message.senderId === clientId) return;
+          const current = snapshotRef.current;
+          if (current) void publish({ type: "snapshot", senderId: clientId, snapshot: current });
+        };
+        const handleCursorMove = (message: { meta?: { channel?: string }; senderId?: string; cursor?: { x: number; y: number } | null }) => {
+          if (message.meta?.channel && message.meta.channel !== `studio:${sessionId}`) return;
+          if (message.senderId && message.cursor !== undefined) applyCursor(message.senderId, message.cursor);
+        };
+        realtimeClient.realtime.on("operation", handleOperation);
+        realtimeClient.realtime.on("snapshot", handleSnapshot);
+        realtimeClient.realtime.on("presence:join", handlePresenceJoin);
+        realtimeClient.realtime.on("presence_profile", handlePresenceProfile);
+        realtimeClient.realtime.on("presence:leave", handlePresenceLeave);
+        realtimeClient.realtime.on("state_request", handleStateRequest);
+        realtimeClient.realtime.on("cursor_move", handleCursorMove);
+        realtimeHandlers.push(
+          () => realtimeClient?.realtime.off("operation", handleOperation),
+          () => realtimeClient?.realtime.off("snapshot", handleSnapshot),
+          () => realtimeClient?.realtime.off("presence:join", handlePresenceJoin),
+          () => realtimeClient?.realtime.off("presence_profile", handlePresenceProfile),
+          () => realtimeClient?.realtime.off("presence:leave", handlePresenceLeave),
+          () => realtimeClient?.realtime.off("state_request", handleStateRequest),
+          () => realtimeClient?.realtime.off("cursor_move", handleCursorMove),
+        );
+      } catch {
+        setStatus("local");
+      }
+    }
+
+    void connectInsForge();
+
+    return () => {
+      isActive = false;
+      if (cursorPublishTimerRef.current !== null) window.clearTimeout(cursorPublishTimerRef.current);
+      cursorPublishTimerRef.current = null;
+      if (saveStatusTimerRef.current !== null) window.clearTimeout(saveStatusTimerRef.current);
+      saveStatusTimerRef.current = null;
+      if (saveFeedbackTimerRef.current !== null) window.clearTimeout(saveFeedbackTimerRef.current);
+      saveFeedbackTimerRef.current = null;
+      pendingSnapshotRef.current = null;
+      void publish({ type: "cursor_move", senderId: clientId, cursor: null });
+      sendPresenceLeave();
+      window.removeEventListener("pagehide", handlePageHide);
+      window.removeEventListener("beforeunload", sendPresenceLeave);
+      window.removeEventListener("utc2704:profile-changed", handleProfileChanged);
+      window.clearInterval(presenceInterval);
+      window.clearInterval(cursorCleanupInterval);
+      realtimeHandlers.forEach((cleanup) => cleanup());
+      realtimeClient?.realtime.unsubscribe(`studio:${sessionId}`);
+      realtimeClient?.realtime.disconnect();
+      transportRef.current?.close();
+      transportRef.current = null;
+    };
+  }, [commitSnapshot, fallbackSnapshot, privacy, renameSelf, storageKey, sessionId]);
+
+  return {
+    nodes,
+    edges,
+    title,
+    members,
+    cursors,
+    status,
+    lastSyncedAt,
+    renameSelf,
+    addNode,
+    addEdge,
+    updateEdge,
+    updateTitle,
+    saveState,
+    deleteNodes,
+    deleteEdges,
+    moveNode,
+    moveNodes,
+    formatNodes,
+    updateNode,
+    updateCursor,
+    importSnapshot,
+  };
+}

@@ -1,0 +1,149 @@
+{
+  "name": "Nodal",
+  "nodes": [
+    {
+      "id": "landing",
+      "label": "UTC2704 landing site",
+      "tech": "Next.js App Router",
+      "brand": "nextdotjs",
+      "purpose": "Public programme narrative at /",
+      "x": 80,
+      "y": 120
+    },
+    {
+      "id": "studio",
+      "label": "Studio web app",
+      "tech": "Next.js App Router",
+      "brand": "nextdotjs",
+      "purpose": "Collaborative modelling product at /studio",
+      "x": 80,
+      "y": 360
+    },
+    {
+      "id": "admin",
+      "label": "Study admin console",
+      "tech": "Next.js App Router",
+      "brand": "nextdotjs",
+      "purpose": "Assign conventional, reactive, or autonomous conditions per session at /admin",
+      "x": 80,
+      "y": 120
+    },
+    {
+      "id": "study-config",
+      "label": "Study environment config",
+      "tech": "localStorage prototype; InsForge planned",
+      "brand": "generic-database",
+      "purpose": "Stores the default condition and pseudonymous session assignments",
+      "x": 320,
+      "y": 120
+    },
+    {
+      "id": "design",
+      "label": "Design system",
+      "tech": "shadcn/ui + Tailwind CSS",
+      "brand": "shadcnui",
+      "purpose": "Accessible UI primitives and shared visual tokens",
+      "x": 320,
+      "y": 360
+    },
+    {
+      "id": "canvas",
+      "label": "Graph canvas",
+      "tech": "React Flow + SVG",
+      "brand": "react",
+      "purpose": "Interactive CLD and SFD modelling surface",
+      "x": 560,
+      "y": 360
+    },
+    {
+      "id": "state",
+      "label": "Client graph state",
+      "tech": "React state + BroadcastChannel + localStorage",
+      "brand": "generic-workflow",
+      "purpose": "Optimistic selection, graph state, and session UI",
+      "x": 800,
+      "y": 360
+    },
+    {
+      "id": "backend",
+      "label": "InsForge backend",
+      "tech": "InsForge Database, Auth, Realtime",
+      "brand": "generic-server",
+      "purpose": "Persisted sessions, operations, access, and presence",
+      "x": 1040,
+      "y": 360
+    },
+    {
+      "id": "data",
+      "label": "Session data",
+      "tech": "PostgreSQL via InsForge",
+      "brand": "postgresql",
+      "purpose": "Snapshots, model operations, tasks, and study events",
+      "x": 1280,
+      "y": 200
+    },
+    {
+      "id": "realtime",
+      "label": "Realtime presence",
+      "tech": "InsForge Realtime",
+      "brand": "generic-webhook",
+      "purpose": "Broadcast model revisions, cursors, and online state",
+      "x": 1280,
+      "y": 400
+    },
+    {
+      "id": "simulation",
+      "label": "Local simulation engine",
+      "tech": "TypeScript client module",
+      "brand": "generic-job",
+      "purpose": "Runs a deterministic 24-step stock-and-flow projection from the current graph",
+      "x": 1040,
+      "y": 560
+    },
+    {
+      "id": "policy",
+      "label": "Intervention policy",
+      "tech": "Frozen classifier adapter",
+      "brand": "generic-agent",
+      "purpose": "Chooses one support level from observe to direct correction",
+      "x": 800,
+      "y": 120
+    },
+    {
+      "id": "llm",
+      "label": "AI phrasing layer",
+      "tech": "Server-only LLM call",
+      "brand": "openai",
+      "purpose": "Phrases only the action and targets selected by policy",
+      "x": 1040,
+      "y": 120
+    },
+    {
+      "id": "trace",
+      "label": "Study trace",
+      "tech": "InsForge Database",
+      "brand": "generic-database",
+      "purpose": "Stores consented de-identified model and intervention events",
+      "x": 1280,
+      "y": 560
+    }
+  ],
+  "edges": [
+    { "source": "landing", "target": "studio", "label": "Open Studio", "line": "straight", "arrow": "end", "animated": false },
+    { "source": "admin", "target": "study-config", "label": "assigns session condition", "line": "straight", "arrow": "end", "animated": false },
+    { "source": "study-config", "target": "studio", "label": "routes study experience", "line": "straight", "arrow": "end", "animated": false },
+    { "source": "studio", "target": "design", "label": "renders with", "line": "straight", "arrow": "end", "animated": false },
+    { "source": "studio", "target": "canvas", "label": "hosts", "line": "straight", "arrow": "end", "animated": false },
+    { "source": "canvas", "target": "state", "label": "mutates graph", "line": "straight", "arrow": "end", "animated": false },
+    { "source": "state", "target": "backend", "label": "persists when configured", "line": "straight", "arrow": "end", "animated": false },
+    { "source": "backend", "target": "data", "label": "stores snapshots and operations", "line": "straight", "arrow": "end", "animated": false },
+    { "source": "backend", "target": "realtime", "label": "broadcasts revisions and presence", "line": "straight", "arrow": "end", "animated": false },
+    { "source": "realtime", "target": "state", "label": "reconciles peers", "line": "straight", "arrow": "end", "animated": false },
+    { "source": "state", "target": "simulation", "label": "runs local projection", "line": "straight", "arrow": "end", "animated": false },
+    { "source": "state", "target": "policy", "label": "supplies graph and session context", "line": "straight", "arrow": "end", "animated": false },
+    { "source": "policy", "target": "llm", "label": "selects phrasing action", "line": "straight", "arrow": "end", "animated": false },
+    { "source": "llm", "target": "studio", "label": "returns grounded intervention", "line": "straight", "arrow": "end", "animated": false },
+    { "source": "policy", "target": "trace", "label": "records decision", "line": "straight", "arrow": "end", "animated": false },
+    { "source": "backend", "target": "trace", "label": "stores consented events", "line": "straight", "arrow": "end", "animated": false }
+  ]
+}

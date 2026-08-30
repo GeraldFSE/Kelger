@@ -1,0 +1,110 @@
+import type { GraphConnectionStyle, GraphEdge, GraphNode, GraphNodeKind } from "@/lib/demo-model";
+
+export const SESSION_FILE_FORMAT = "utc2704-session";
+export const SESSION_FILE_VERSION = 1;
+
+export type SessionFile = {
+  format: typeof SESSION_FILE_FORMAT;
+  version: typeof SESSION_FILE_VERSION;
+  sessionId: string;
+  title: string;
+  exportedAt: string;
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+};
+
+type ParsedSessionFile = Pick<SessionFile, "title" | "nodes" | "edges">;
+
+const NODE_KINDS = new Set<GraphNodeKind>(["variable", "stock", "flow", "cloud", "loop"]);
+const CONNECTION_STYLES = new Set<GraphConnectionStyle>(["smoothstep", "bezier", "straight"]);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function invalid(message: string): { ok: false; error: string } {
+  return { ok: false, error: `Import failed: ${message}` };
+}
+
+export function createSessionFile(sessionId: string, title: string, nodes: GraphNode[], edges: GraphEdge[]): SessionFile {
+  return {
+    format: SESSION_FILE_FORMAT,
+    version: SESSION_FILE_VERSION,
+    sessionId,
+    title,
+    exportedAt: new Date().toISOString(),
+    nodes,
+    edges,
+  };
+}
+
+export function parseSessionFile(input: unknown): { ok: true; value: ParsedSessionFile } | { ok: false; error: string } {
+  if (!isRecord(input)) return invalid("choose a JSON model file.");
+  if (input.format !== undefined && input.format !== SESSION_FILE_FORMAT) return invalid("This is not a supported model file.");
+  if (input.version !== undefined && input.version !== SESSION_FILE_VERSION) return invalid("this model file version is not supported.");
+  if (!Array.isArray(input.nodes) || !Array.isArray(input.edges)) return invalid("the file must contain nodes and edges.");
+  if (input.nodes.length > 500) return invalid("a model can contain at most 500 nodes.");
+  if (input.edges.length > 1000) return invalid("a model can contain at most 1,000 arrows.");
+
+  const nodeIds = new Set<string>();
+  const nodes: GraphNode[] = [];
+  for (const [index, rawNode] of input.nodes.entries()) {
+    if (!isRecord(rawNode)) return invalid(`node ${index + 1} is not valid.`);
+    const { id, label, kind, x, y, detail, value, initialValue, equation } = rawNode;
+    if (typeof id !== "string" || !id.trim()) return invalid(`node ${index + 1} needs an ID.`);
+    if (nodeIds.has(id)) return invalid(`node ID "${id}" is repeated.`);
+    if (typeof label !== "string" || !label.trim()) return invalid(`node "${id}" needs a name.`);
+    if (typeof kind !== "string" || !NODE_KINDS.has(kind as GraphNodeKind)) return invalid(`node "${id}" has an unsupported type.`);
+    if (typeof x !== "number" || !Number.isFinite(x) || typeof y !== "number" || !Number.isFinite(y)) return invalid(`node "${id}" needs a valid position.`);
+    if (detail !== undefined && typeof detail !== "string") return invalid(`node "${id}" has invalid detail text.`);
+    if (value !== undefined && typeof value !== "string" && typeof value !== "number") return invalid(`node "${id}" has an invalid value.`);
+    if (initialValue !== undefined && (typeof initialValue !== "number" || !Number.isFinite(initialValue))) return invalid(`node "${id}" has an invalid initial value.`);
+    if (equation !== undefined && typeof equation !== "string") return invalid(`node "${id}" has an invalid equation.`);
+
+    nodeIds.add(id);
+    nodes.push({
+      id,
+      label,
+      kind: kind as GraphNodeKind,
+      x,
+      y,
+      detail: typeof detail === "string" ? detail : "",
+      ...(value !== undefined ? { value: String(value) } : {}),
+      ...(initialValue !== undefined ? { initialValue } : {}),
+      ...(equation !== undefined ? { equation } : {}),
+    });
+  }
+
+  const edgeIds = new Set<string>();
+  const edgePairs = new Set<string>();
+  const edges: GraphEdge[] = [];
+  for (const [index, rawEdge] of input.edges.entries()) {
+    if (!isRecord(rawEdge)) return invalid(`arrow ${index + 1} is not valid.`);
+    const { id, from, to, polarity, label, connectionStyle } = rawEdge;
+    if (typeof id !== "string" || !id.trim()) return invalid(`arrow ${index + 1} needs an ID.`);
+    if (edgeIds.has(id)) return invalid(`arrow ID "${id}" is repeated.`);
+    if (typeof from !== "string" || !nodeIds.has(from) || typeof to !== "string" || !nodeIds.has(to)) return invalid(`arrow "${id}" points to a missing node.`);
+    if (from === to) return invalid(`arrow "${id}" cannot point to itself.`);
+    const pair = `${from}→${to}`;
+    if (edgePairs.has(pair)) return invalid(`the connection from "${from}" to "${to}" is repeated.`);
+    if (polarity !== undefined && polarity !== "+" && polarity !== "-") return invalid(`arrow "${id}" has an invalid polarity.`);
+    if (label !== undefined && typeof label !== "string") return invalid(`arrow "${id}" has invalid label text.`);
+    if (connectionStyle !== undefined || connectionStyle === null) {
+      if (typeof connectionStyle !== "string" || !CONNECTION_STYLES.has(connectionStyle as GraphConnectionStyle)) return invalid(`arrow "${id}" has an unsupported connection style.`);
+    }
+
+    edgeIds.add(id);
+    edgePairs.add(pair);
+    edges.push({
+      id,
+      from,
+      to,
+      ...(polarity !== undefined ? { polarity } : {}),
+      ...(label !== undefined ? { label } : {}),
+      ...(connectionStyle !== undefined ? { connectionStyle: connectionStyle as GraphConnectionStyle } : {}),
+    });
+  }
+
+  const title = typeof input.title === "string" && input.title.trim() ? input.title.trim() : "Untitled model";
+  return { ok: true, value: { title, nodes, edges } };
+}

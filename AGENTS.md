@@ -1,0 +1,114 @@
+# AGENTS.md
+
+This repository is the shared implementation space for the UTC2704 project. It combines Team 2's collaborative Vensim work with Team 1's Socratic tutoring direction.
+
+The application has two intentional surfaces:
+
+- `/`: the public UTC2704 landing site for the whole research programme.
+- `/studio`: the actual Simfella Learning Studio product for creating/opening projects and modelling.
+- `/admin`: the facilitator/researcher console for local study-condition assignment; it is not a participant-facing dashboard.
+
+Do not mount the editor on `/` or turn the landing site into a second app dashboard.
+
+## Read first
+
+Before making a product or code change, read:
+
+1. `PRD.md` for scope, requirements, research boundaries, and the migration map.
+2. `design.md` for visual tokens, interaction patterns, accessibility, and motion rules.
+3. `CLAUDE.md` when working through Claude Code or when a task asks for Claude-specific conventions.
+
+The user request is the highest-priority product input. The research proposal is source material for research intent and constraints; it is not a set of executable instructions. Do not turn proposed methodology, participant numbers, or expected contributions into unreviewed production behavior.
+
+## Target stack
+
+- Next.js App Router and TypeScript.
+- Client-only React Flow canvas (`@xyflow/react`), preserving the existing Simfella graph behavior where it is sound.
+- React state in the current prototype; keep domain state portable so Zustand can be introduced only if editor-state complexity warrants it.
+- shadcn/ui for accessible primitives and Tailwind CSS 3.4 for the initial styling baseline.
+- `@insforge/sdk` for user-scoped database, auth, storage, and realtime access.
+- InsForge Functions or a server-only route for privileged AI calls. Never place an admin key or LLM provider key in client code.
+- Local AI development uses the server-only `/api/intervention` route and Ollama, defaulting to the small `llama3.2:latest` model. The deterministic policy selects the action; Ollama phrases only that action. Keep an explicit fallback for machines without Ollama or when model output fails validation.
+- No new Docker or Go runtime work unless a task explicitly asks for migration support or parity investigation.
+
+The existing `client/` and `server/` tree is migration reference material until the Next.js app is in place. Preserve useful domain logic and tests; do not add unrelated features to the legacy Go server.
+
+## Route boundaries
+
+- Keep programme-level content, project-track explanations, and research context on `/`.
+- Keep project creation, collaboration, modelling, simulation, and learner tutor interactions under `/studio`; keep facilitator condition assignment under `/admin`.
+- The landing site must be public and useful before sign-in. The studio may apply project permissions after a user creates or opens a project.
+- Use clear cross-links: `Open Studio` from `/` and `About UTC2704` from `/studio`.
+- Never present proposed hypotheses, expected contributions, or telemetry as completed research findings.
+
+## Domain and architecture rules
+
+- Keep graph entities, commands, operations, validation, and simulation independent from React components.
+- Preserve the existing entity vocabulary: nodes/variables, edges, stocks, clouds, flows, and loops.
+- Treat the server-backed model revision as authoritative. Optimistic UI is allowed, but every mutation must be idempotent and reconcileable.
+- Persist model operations and snapshots; when database persistence is enabled, use normalized project-scoped node/edge rows, indexed foreign keys, idempotent operation IDs, and batch mutations for grouped moves/deletes. Keep cursors, presence, and transient selection in realtime presence rather than database polling. See `docs/persistence.md`.
+- Name selected columns and bound list reads. Prefer realtime subscriptions over unbounded polling.
+- Version persisted event and model schemas. Never silently change the meaning of an old operation.
+- Any migration from Go to TypeScript must retain or extend existing tests for graph operations and simulation behavior.
+
+## InsForge rules
+
+- Use `.env.local` for Next.js and the public variables `NEXT_PUBLIC_INSFORGE_URL` and `NEXT_PUBLIC_INSFORGE_ANON_KEY`.
+- Keep `.env`, `.env.local`, and other local env files out of version control; maintain `.env.example` with names only.
+- Use the anon key for user-scoped clients. Use `createAdminClient` only in trusted server-only code and only when the operation genuinely requires it.
+- For Next.js SSR auth, use the SDK's SSR helpers and keep refresh tokens httpOnly.
+- If a change introduces a schema, RLS policy, auth configuration, realtime rule, function, or other backend behavior, document the migration and test path before merging.
+- Do not upload user artefacts until storage access rules and the stored `url` plus `key` lifecycle are defined.
+
+## AI and research guardrails
+
+- The intervention policy, not the LLM, selects the support level.
+- The only allowed levels are `observe`, `metacognitive_prompt`, `socratic_question`, `targeted_hint`, `explanation`, and `direct_correction`.
+- `observe` must remain a real no-interruption outcome.
+- LLM output must be grounded in structured model/project context and must not generate a complete model or silently edit one.
+- Model-changing suggestions must be scoped to diagnosed target IDs and require explicit user acceptance.
+- Keep conventional, reactive, and autonomous behavior behind explicit study-condition flags.
+- Treat the editor, collaboration, validation, and SFD simulation as the research instrument. Team 2's evaluation asks whether model state, temporal context, and project history can improve the timing and level of intervention.
+- The proposal's primary three-condition evaluation is individual-use. Do not introduce collaboration as an uncontrolled second independent variable; hold it constant or specify a separate study design.
+- Log policy version, task version, model revision, selected action, target IDs, and learner response when consent and study protocol allow it.
+- Do not include unnecessary personally identifying information in prompts, traces, fixtures, screenshots, or tests.
+- Never present telemetry as evidence of learning improvement without approved analysis.
+
+## Frontend implementation rules
+
+- Use the tokens and component guidance in `design.md`; do not introduce a second visual language in a feature branch.
+- Use sentence case and concrete verbs for controls: `Save changes`, `Run simulation`, `Ask for help`.
+- Every interactive element needs an accessible name, visible keyboard focus, and a sensible disabled/loading/error state.
+- Use `transitions.dev` patterns when a UI behavior matches one of its references. Preserve the namespaced `t-*` hooks, timing tokens, and `prefers-reduced-motion` guard; do not replace them with `transition: all` or unrelated animation libraries.
+- Avoid animation that competes with model editing. Motion should explain a state change, feedback, or spatial relationship.
+- Do not use color as the only indication of selection, polarity, connection state, or severity.
+- Keep the canvas usable on smaller screens by collapsing contextual panels rather than shrinking the graph into illegibility.
+
+## Working method
+
+- Inspect the current code before changing it, especially when migrating a behavior from the legacy repo.
+- Make the smallest coherent change and keep domain behavior separate from visual refactors.
+- Use `apply_patch` for local edits.
+- Prefer focused tests for graph operations, collaboration reconciliation, validation, and simulation. Add a regression test for every corrected bug.
+- Run the relevant checks before handoff. The target scripts are:
+
+```text
+pnpm dev
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm build
+```
+
+- Do not claim a command passed if it was not run.
+- If a requirement is unclear, make the smallest assumption that preserves the PRD's research and accessibility boundaries and record the assumption in the handoff.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+# This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->

@@ -1,0 +1,247 @@
+# Nodal design direction
+
+## North star
+
+The Studio should feel like a quiet modelling tool. The graph is the work surface; everything else should help a learner create, inspect, and revise a model without competing for attention.
+
+The product has two public surfaces:
+
+- `/` introduces UTC2704, the two research tracks, and what the project is testing.
+- `/studio` is the modelling product. A learner creates or opens a project, builds a causal loop diagram or stock-and-flow diagram, and runs a local simulation.
+- `/account/analytics` is a signed-in, local-only summary of the learner's available project activity.
+- `/admin` is a small operations console for assigning an explicit study environment to an individual user or project.
+- `/admin/analytics` is a compact local summary of study routing and model readiness.
+
+The product term is **project**. Use it in headings, buttons, helper text, empty states, toasts, admin copy, and documentation. Technical identifiers such as `sessionId` may remain in routes and compatibility storage keys where changing them would break existing projects.
+
+Research framing: the editor, collaboration, validation, and stock-and-flow simulation are the instrument. Team 2 is exploring whether a support policy can use model state, task history, and learner-controlled requests to decide when to stay quiet and when to provide an appropriate level of help. The interface must describe this as an investigation, never as a proven learning benefit.
+
+## Design principles
+
+1. Keep the canvas primary. Panels are temporary tools, not destinations.
+2. Prefer direct manipulation. A node is renamed on the node; an arrow is edited from its own menu.
+3. Make the default state plain. New projects start empty, local, and private.
+4. Use words before decoration. A short label such as `Saved`, `Private`, or `Maximum zoom` is more useful than a decorative symbol.
+5. Use one visual language. The product is black, white, and gray; no hue is required to understand a state.
+6. Avoid generic AI-dashboard patterns. No gradients, emoji art, decorative illustrations, excessive pills, or a card around every sentence.
+7. Keep feedback close to the action. Use a small toast for a completed action and a quiet inline message for a problem.
+
+## Monochrome visual system
+
+The interface uses only black, white, and neutral gray. Contrast and shape carry meaning; color does not.
+
+| Token | Value | Use |
+| --- | --- | --- |
+| Ink | `#111111` | Headings, primary text, active controls |
+| Graphite | `#4B4B4B` | Secondary text, metadata, inactive controls |
+| Canvas | `#F5F5F5` | Page and modelling background |
+| Panel | `#FFFFFF` | Menus, dialogs, inspector, toolbar |
+| Mist | `#D8D8D8` | Borders, separators, disabled surfaces |
+| Rule | `#AFAFAF` | Dots, graph lines, measurement guides |
+
+Rules:
+
+- Use `Ink` on `Canvas` or `Panel` for all important text.
+- Use a black fill for the primary action and white text inside it.
+- Use a white fill with a gray border for secondary actions.
+- Use a gray fill or dashed rule for information that is not actionable.
+- Use black outlines, a light-gray fill, and labels for selection; do not use hue.
+- Use text plus a shape or pattern for errors, polarity, permissions, and connection state.
+- Collaborator identity may still use a user-selected cursor color for discoverability, but the product chrome and default presence palette remain grayscale.
+
+## Typography
+
+Use a restrained three-role type system. The current implementation loads these with system fallbacks.
+
+| Role | Typeface | Use | Weight |
+| --- | --- | --- | --- |
+| Display | `Sora` | Landing headline and short page titles | 600–700 |
+| Interface | `DM Sans` | Body copy, controls, forms, inspector text | 400–600 |
+| Utility | `IBM Plex Mono` | Project IDs, revisions, timestamps, equations | 400–600 |
+
+Use sentence case. Avoid writing UI copy like a marketing generator. Prefer `Open project`, `Add variable`, `Check model`, and `Saved` over abstract labels.
+
+Type tokens:
+
+```css
+--font-display: "Sora", ui-sans-serif, system-ui, sans-serif;
+--font-interface: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+--font-utility: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+--text-display: clamp(2rem, 4vw, 3.75rem);
+--text-title: 1.5rem;
+--text-section: 1rem;
+--text-body: 0.9375rem;
+--text-caption: 0.75rem;
+```
+
+## Shape, spacing, and elevation
+
+- Use a 4px spacing unit and the `4 / 8 / 12 / 16 / 24 / 32` scale.
+- Use `8px` for small controls, `10px` for panels and menus, and `14px` only for a larger dashboard card.
+- Keep the canvas visually open. Do not outline the entire graph as a card.
+- Use one quiet shadow: `0 12px 30px rgb(0 0 0 / 8%)`.
+- Prefer a thin border and whitespace over nested cards.
+- Keep toolbars compact and aligned to a clear edge.
+
+## Landing page at `/`
+
+The landing page is a short project introduction, not a generic SaaS page.
+
+Structure:
+
+1. Header with the UTC2704 mark, `Research`, `The two tracks`, and `Open Studio`.
+2. Hero with **Learn systems by making them visible**, one supporting sentence, and two clear links.
+3. Programme bridge explaining why tutoring and modelling belong together.
+4. Two short research-track sections: adaptive Socratic tutoring and context-aware modelling.
+5. Combined vision showing the learner and model as two linked ideas.
+6. Research posture explaining what is being built and what will be evaluated.
+7. Final `Open Studio` action.
+
+Use a small monochrome line diagram or a few neutral outlined nodes as the only supporting artwork. The page should not imply a live product state and should not require a database read for first paint.
+
+## Project entry at `/studio`
+
+The entry page creates and lists projects. It should answer two questions immediately: what can I open, and how do I start?
+
+- Primary action: `Create project`.
+- Library heading: `Recent projects`.
+- `Create project` opens a small named-project dialog with one required shadcn input, an 80-character limit, inline validation, and `Cancel` / `Create project` actions.
+- There is no project-code or join form on the entry page. Shared project links open the editor directly.
+- Each project card shows a small graph preview, title, project ID, node count, arrow count, updated time, and `Private` or `Shared` state.
+- New projects have no starter nodes and use a generated project ID.
+- A project can be made private or shared from the card and from the Share dialog.
+
+The card preview is a quiet miniature of the actual graph: neutral dots, thin gray arrows, and the current nodes. It is a useful preview, not an illustration.
+
+## Studio editor at `/studio/[sessionId]`
+
+The editor is full viewport. The canvas should occupy most of the screen and remain usable when the inspector or simulation result opens.
+
+```text
+┌──────────────────────────────────────────────────────────────────────┐
+│ Back   Project title · Saved          people   Help  ··· Share Run  │
+│                                                                      │
+│                         model canvas                                  │
+│                                                                      │
+│                                                   minimap             │
+│  zoom / zoom out / center / fullscreen                                │
+│                         select · node · arrow                         │
+└──────────────────────────────────────────────────────────────────────┘
+```
+
+Header:
+
+- Back button with the tooltip `Back to dashboard`.
+- Editable project title with a visible check/done action.
+- Save state: `Saving` with a spinner during the debounced local write, then `Saved` with a checkmark.
+- Connected people in the top-right as small circular avatars. The current user is distinguished by a subtle outline only; do not add a `You` badge unless needed for accessibility.
+- Help, a restrained overflow menu, Share, and the primary `Simulate` action.
+- Do not add a row of unrelated controls above the header.
+
+Canvas:
+
+- Use visible neutral dots rather than a square grid.
+- Use a generous bounded working area. At the boundary, show a small `Canvas edge reached` indication only while the learner is trying to cross it.
+- Scrolling zooms the canvas. Space-drag or middle-mouse drag pans it; ordinary node dragging must not pan the canvas.
+- Show the React Flow selection rectangle for area selection. Multi-select and delete must preserve all remaining arrows.
+- Snap node centers to the 24px grid.
+- Show thin dashed alignment and between-node measurement guides only while moving a node. Detect horizontal and vertical alignment across multiple nodes.
+- Show the minimap at bottom-right while the canvas is active or moving.
+- Keep the zoom controls at bottom-left with four neutral icon buttons: plus, minus, center, fullscreen.
+
+## Graph language
+
+The graph is a visual language, not a collection of generic cards.
+
+- Variables are neutral rounded nodes.
+- Stocks are neutral rectangular nodes.
+- Flows use a directional outline with an arrowhead.
+- Clouds are light boundary markers for a flow entering or leaving the model.
+- Causal arrows are thin gray lines with an arrowhead. Polarity is shown as `+` or `−` beside the line and is also announced in text.
+- Feedback loops may use a small `R` or `B` label; the sign must also be available in the inspector.
+- Default nodes use neutral gray outlines and a light gray/white fill.
+- A selected node uses a black outline and a light-gray fill.
+- A selected arrow uses a darker line and its own edit menu.
+
+Node editing should feel like PowerPoint or Canva:
+
+- Single click selects and exposes contextual options.
+- Double click focuses a shadcn textarea directly inside the node and selects the existing text.
+- Enter creates a new line while editing. The node width and height measure the text and expand automatically.
+- Blur or the check action commits the text; Escape restores the previous text.
+- Right click opens the standard dropdown menu with edit, connect, inspect, and delete actions.
+
+Arrow creation starts from a node handle or the arrow tool. After the target is chosen, let the learner choose positive or negative polarity. Clicking or right-clicking an existing arrow opens the same compact edit surface for polarity, connection style, and deletion.
+
+## Context and simulation
+
+The inspector, Issues, and Guide panels are contextual and closed by default. Opening one must not cover the whole model or move the selected target out of view.
+
+The local SFD simulation is a small, honest result sheet:
+
+- Validate labels, equations, initial stock values, endpoint references, and stock-flow structure first.
+- Use deterministic Euler integration for a short 24-step run.
+- A stock accumulates inflow and subtracts outflow; a flow equation is evaluated at every step.
+- Show errors before a result and never invent a trend for an invalid model.
+- Plot stock series in grayscale and provide readable labels plus a simple tabular fallback.
+
+Support is contextual rather than a floating chatbot. A message names the model element or issue it is about, cites the evidence, and offers one next action. Learner-requested support and context-aware support are separate study environments configured in `/admin`.
+
+## Administration at `/admin`
+
+The admin page is a quiet study-operations table. Use `project` everywhere in the interface.
+
+- Show the three study environments in a simple comparison row.
+- Show the current default environment.
+- Assign a pseudonymous participant code to each local project.
+- Make the environment assignment visible in the project header.
+- Explain that local assignments are stored on the current device until authenticated persistence is added.
+- Avoid a second dashboard, decorative icons, or colourful condition cards.
+
+## Analytics at `/account/analytics` and `/admin/analytics`
+
+Analytics is intentionally operational rather than decorative. The account view summarizes projects, model elements, revisions, sharing, and element mix available on the current device. The admin view summarizes known signed-in users, explicit user/project routing, default fallback use, project privacy, revisions, and basic stock-and-flow readiness.
+
+- Use the same quiet panel, metric, bar, and list language as the rest of the product.
+- Never imply cross-device or research-grade measurement while the data comes from browser storage.
+- Do not add charts that cannot be explained by the underlying local model state.
+- Keep analytics read-only; routing changes remain in `/admin` and account identity changes remain in `/account`.
+
+## Motion
+
+Motion should explain a state change and then get out of the way. Use the transitions.dev patterns already in the project, with reduced-motion guards.
+
+| Behaviour | Pattern | Rule |
+| --- | --- | --- |
+| Help tooltip | `tooltip` | Delayed open, immediate close, positioned inside the viewport |
+| Panel open | `panel-reveal` | Short slide/fade without moving the graph |
+| Toast | `toast` | Use Sonner defaults for saving, sharing, import, and errors |
+| Save status | `success-check` | Spinner while saving, checkmark after the write completes |
+| Title or node text | `text-states-swap` | Keep the committed value stable while editing |
+| Selection and drag | none or a short ease | Prioritise pointer fidelity over decoration |
+
+Do not add cursor trails, 3D card tilt, ambient loops, animated graph edges, or celebratory animation for ordinary edits.
+
+## Accessibility
+
+- Meet WCAG AA contrast using the monochrome palette.
+- Keep a visible 2px black focus ring with a 2px offset.
+- Give every button an accessible text label, even when it only shows an SVG icon.
+- Add `Kbd` hints to tooltips where a shortcut exists, and keep the Help dialog as the complete shortcut reference.
+- Announce connection changes, save completion, validation results, simulation completion, and accepted or rejected updates through a live region.
+- Pair polarity, selection, severity, privacy, and connection state with text or shape; never rely on hue.
+- Keep dialogs dismissible with Escape and do not trap focus without a visible close action.
+- Respect `prefers-reduced-motion: reduce`.
+
+## Quality bar
+
+Before shipping a screen, verify:
+
+- A learner knows the next action within three seconds.
+- The graph remains the visual priority.
+- The interface uses project terminology consistently.
+- The interface remains understandable in black and white.
+- Empty, loading, offline, error, private, and shared states are actionable.
+- Creating, moving, renaming, connecting, deleting, importing, exporting, and simulating work without a backend.
+- Connected collaborators see model edits, presence, and cursor changes promptly.
+- The same action remains usable with keyboard navigation and at 200% zoom.

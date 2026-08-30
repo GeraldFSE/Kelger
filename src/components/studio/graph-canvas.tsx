@@ -1,0 +1,786 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
+import {
+  Background,
+  BackgroundVariant,
+  ConnectionLineType,
+  ConnectionMode,
+  Controls,
+  ControlButton,
+  Handle,
+  MarkerType,
+  MiniMap,
+  Position,
+  ReactFlow,
+  ReactFlowProvider,
+  SelectionMode,
+  ViewportPortal,
+  useReactFlow,
+  type Connection,
+  type Edge,
+  type Node,
+  type NodeChange,
+  type NodeProps,
+  type OnNodeDrag,
+  type OnNodesChange,
+} from "@xyflow/react";
+import "@xyflow/react/dist/style.css";
+import { Focus, Maximize2, Minimize2, Minus, Plus } from "lucide-react";
+import { Textarea } from "@/components/ui/textarea";
+import type { GraphEdge, GraphNode } from "@/lib/demo-model";
+import { CANVAS_HEIGHT, CANVAS_WIDTH, GRID_SIZE, getCanvasBoundarySides, snapCanvasPoint, type CanvasBoundarySide } from "@/lib/canvas";
+import { getPresenceTextColor, type RemoteCursor } from "@/lib/collaborative-session";
+import { getNodeLayout } from "@/lib/node-layout";
+
+type GraphCanvasProps = {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+  selectedId: string;
+  onSelect: (id: string, position?: { x: number; y: number }) => void;
+  onNodeDoubleClick?: (id: string) => void;
+  editingNodeId?: string;
+  onNodeEditCancel?: (id: string) => void;
+  onNodeLabelSave?: (id: string, label: string) => void;
+  onNodeLabelDraftChange?: (id: string, label: string) => void;
+  onCanvasClick?: (point: { x: number; y: number }) => void;
+  onNodesMove?: (moves: Array<{ nodeId: string; position: { x: number; y: number } }>) => void;
+  onNodeContextMenu?: (id: string, position: { x: number; y: number }) => void;
+  onConnect?: (connection: Connection) => void;
+  selectedEdgeId?: string;
+  onEdgeSelect?: (id: string, position: { x: number; y: number }) => void;
+  onEdgeContextMenu?: (id: string, position: { x: number; y: number }) => void;
+  onNodesDelete?: (nodeIds: string[]) => void;
+  onEdgesDelete?: (edgeIds: string[]) => void;
+  cursors?: Record<string, RemoteCursor>;
+  onCursorMove?: (point: { x: number; y: number } | null) => void;
+};
+
+type SystemNodeData = {
+  graphNode: GraphNode;
+  onSelect: (id: string, position?: { x: number; y: number }) => void;
+  isEditing: boolean;
+  onEditCancel?: (id: string) => void;
+  onLabelSave?: (id: string, label: string) => void;
+  onDraftLabelChange?: (id: string, label: string) => void;
+  onContextMenu?: (id: string, position: { x: number; y: number }) => void;
+};
+
+type FlowNode = Node<SystemNodeData, "system">;
+type FlowEdge = Edge<{ polarity?: GraphEdge["polarity"]; connectionStyle?: GraphEdge["connectionStyle"] }>;
+
+type DragPreview = {
+  nodeId: string;
+  x: number;
+  y: number;
+};
+
+type NodeRect = {
+  node: GraphNode;
+  width: number;
+  height: number;
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  centerX: number;
+  centerY: number;
+};
+
+type GapMeasurement = {
+  orientation: "horizontal" | "vertical";
+  start: number;
+  end: number;
+  cross: number;
+  labelX: number;
+  labelY: number;
+  textAnchor: "middle" | "start";
+};
+
+type AlignmentGuide = {
+  axis: "x" | "y";
+  anchor: "left" | "center" | "right";
+  value: number;
+  start: number;
+  end: number;
+  matches: NodeRect[];
+};
+
+const ALIGNMENT_TOLERANCE = 10;
+const MEASUREMENT_MIN_GAP = 8;
+const MIN_ZOOM = 0.2;
+const MAX_ZOOM = 2.5;
+
+function getNodeRect(node: GraphNode, center: { x: number; y: number }): NodeRect {
+  const { width, height } = getNodeLayout(node);
+  return {
+    node,
+    width,
+    height,
+    left: center.x - width / 2,
+    right: center.x + width / 2,
+    top: center.y - height / 2,
+    bottom: center.y + height / 2,
+    centerX: center.x,
+    centerY: center.y,
+  };
+}
+
+function intervalOverlap(startA: number, endA: number, startB: number, endB: number) {
+  return Math.max(0, Math.min(endA, endB) - Math.max(startA, startB));
+}
+
+function SystemNode({ data, selected }: NodeProps<FlowNode>) {
+  const { graphNode } = data;
+  const [draftLabel, setDraftLabel] = useState(graphNode.label);
+  const layoutNode = data.isEditing ? { ...graphNode, label: draftLabel } : graphNode;
+  const { width, height } = getNodeLayout(layoutNode);
+  const labelInputRef = useRef<HTMLTextAreaElement>(null);
+  const committedLabelRef = useRef(false);
+
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => {
+      setDraftLabel(graphNode.label);
+      if (!data.isEditing) return;
+      labelInputRef.current?.focus();
+      labelInputRef.current?.select();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [data.isEditing, graphNode.id, graphNode.label]);
+
+  useEffect(() => {
+    committedLabelRef.current = false;
+  }, [data.isEditing, graphNode.id]);
+
+  function saveDraft() {
+    if (committedLabelRef.current) return;
+    committedLabelRef.current = true;
+    data.onLabelSave?.(graphNode.id, draftLabel);
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (data.isEditing) return;
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      data.onSelect(graphNode.id);
+    }
+  }
+
+  return (
+    <div
+      className={`graph-node graph-node--${graphNode.kind} ${selected ? "is-selected" : ""}`}
+      style={{ width, height }}
+      role="button"
+      tabIndex={0}
+      aria-label={`Select ${graphNode.label}`}
+      onClick={(event) => {
+        event.stopPropagation();
+        data.onSelect(graphNode.id, { x: event.clientX, y: event.clientY });
+      }}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        data.onContextMenu?.(graphNode.id, { x: event.clientX, y: event.clientY });
+      }}
+      onKeyDown={handleKeyDown}
+    >
+      <Handle type="target" position={Position.Top} id="target-top" className="system-node-handle" />
+      <Handle type="target" position={Position.Left} id="target-left" className="system-node-handle" />
+      <Handle type="source" position={Position.Bottom} id="source-bottom" className="system-node-handle" />
+      <Handle type="source" position={Position.Right} id="source-right" className="system-node-handle" />
+      {data.isEditing ? (
+        <Textarea
+          ref={labelInputRef}
+          className="graph-node-inline-input"
+          value={draftLabel}
+          rows={Math.max(1, draftLabel.split(/\r?\n/).length)}
+          aria-label={`Edit ${graphNode.label}`}
+          spellCheck={false}
+          onChange={(event) => {
+            const nextLabel = event.target.value;
+            setDraftLabel(nextLabel);
+            data.onDraftLabelChange?.(graphNode.id, nextLabel);
+          }}
+          onBlur={saveDraft}
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={(event) => event.stopPropagation()}
+          onDoubleClick={(event) => event.stopPropagation()}
+          onKeyDown={(event) => {
+            event.stopPropagation();
+            if (event.key === "Escape") {
+              event.preventDefault();
+              setDraftLabel(graphNode.label);
+              data.onEditCancel?.(graphNode.id);
+              return;
+            }
+            if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+              event.preventDefault();
+              saveDraft();
+            }
+          }}
+        />
+      ) : <span className="graph-node-label">{graphNode.label}</span>}
+      {graphNode.value ? <span className="graph-node-value">{graphNode.value}</span> : null}
+    </div>
+  );
+}
+
+const nodeTypes = { system: SystemNode };
+
+export function GraphCanvas(props: GraphCanvasProps) {
+  return (
+    <ReactFlowProvider>
+      <GraphCanvasInner {...props} />
+    </ReactFlowProvider>
+  );
+}
+
+function GraphCanvasInner({ nodes, edges, selectedId, onNodeDoubleClick, editingNodeId = "", onSelect, onNodeEditCancel, onNodeLabelSave, onNodeLabelDraftChange, onCanvasClick, onNodesMove, onNodeContextMenu, onConnect, selectedEdgeId, onEdgeSelect, onEdgeContextMenu, onNodesDelete, onEdgesDelete, cursors = {}, onCursorMove }: GraphCanvasProps) {
+  const { fitView, getZoom, screenToFlowPosition, zoomIn, zoomOut } = useReactFlow();
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const limitNoticeTimerRef = useRef<number | null>(null);
+  const zoomNoticeCheckTimerRef = useRef<number | null>(null);
+  const dragPositionsRef = useRef(new Map<string, { x: number; y: number }>());
+  const pendingDragCommitRef = useRef(new Map<string, { x: number; y: number }>());
+  const dragSessionActiveRef = useRef(false);
+  const [dragPreview, setDragPreview] = useState<DragPreview | null>(null);
+  const [dragPositions, setDragPositions] = useState<Map<string, { x: number; y: number }>>(new Map());
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [limitNotice, setLimitNotice] = useState<"minZoom" | "maxZoom" | "canvasEdge" | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => selectedId ? new Set([selectedId]) : new Set());
+  const [draftLabels, setDraftLabels] = useState<Record<string, string>>({});
+  const nodeMap = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
+
+  useEffect(() => () => {
+    if (limitNoticeTimerRef.current !== null) window.clearTimeout(limitNoticeTimerRef.current);
+    if (zoomNoticeCheckTimerRef.current !== null) window.clearTimeout(zoomNoticeCheckTimerRef.current);
+  }, []);
+
+  useEffect(() => {
+    const handleFullscreenChange = () => setIsFullscreen(document.fullscreenElement === canvasRef.current);
+    document.addEventListener("fullscreenchange", handleFullscreenChange);
+    return () => document.removeEventListener("fullscreenchange", handleFullscreenChange);
+  }, []);
+
+  async function toggleFullscreen() {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    if (document.fullscreenElement) {
+      await document.exitFullscreen?.();
+      setIsFullscreen(false);
+      return;
+    }
+    if (typeof canvas.requestFullscreen === "function") {
+      try {
+        await canvas.requestFullscreen();
+        setIsFullscreen(true);
+        return;
+      } catch {
+        // Keep the editor usable in embedded previews that do not grant fullscreen.
+      }
+    }
+    setIsFullscreen(true);
+  }
+
+  function showLimitNotice(notice: "minZoom" | "maxZoom" | "canvasEdge") {
+    setLimitNotice(notice);
+    if (limitNoticeTimerRef.current !== null) window.clearTimeout(limitNoticeTimerRef.current);
+    limitNoticeTimerRef.current = window.setTimeout(() => {
+      limitNoticeTimerRef.current = null;
+      setLimitNotice(null);
+    }, 1400);
+  }
+
+  function checkZoomLimitAfterControl() {
+    if (zoomNoticeCheckTimerRef.current !== null) window.clearTimeout(zoomNoticeCheckTimerRef.current);
+    zoomNoticeCheckTimerRef.current = window.setTimeout(() => {
+      zoomNoticeCheckTimerRef.current = null;
+      const zoom = getZoom();
+      if (zoom <= MIN_ZOOM + 0.002) showLimitNotice("minZoom");
+      if (zoom >= MAX_ZOOM - 0.002) showLimitNotice("maxZoom");
+    }, 230);
+  }
+
+  function handleZoomIn() {
+    if (getZoom() >= MAX_ZOOM - 0.002) {
+      showLimitNotice("maxZoom");
+      return;
+    }
+    void zoomIn({ duration: 200 });
+    checkZoomLimitAfterControl();
+  }
+
+  function handleZoomOut() {
+    if (getZoom() <= MIN_ZOOM + 0.002) {
+      showLimitNotice("minZoom");
+      return;
+    }
+    void zoomOut({ duration: 200 });
+    checkZoomLimitAfterControl();
+  }
+
+  function handleViewportMove(event: MouseEvent | TouchEvent | null, viewport: { x: number; y: number; zoom: number }) {
+    if (!event) return;
+    if (viewport.zoom <= MIN_ZOOM + 0.002) {
+      showLimitNotice("minZoom");
+      return;
+    }
+    if (viewport.zoom >= MAX_ZOOM - 0.002) {
+      showLimitNotice("maxZoom");
+      return;
+    }
+    if (event.type === "wheel" || event.type === "click") return;
+    const canvasBounds = canvasRef.current?.getBoundingClientRect();
+    if (!canvasBounds) return;
+    const rightLimit = canvasBounds.width - CANVAS_WIDTH * viewport.zoom;
+    const bottomLimit = canvasBounds.height - CANVAS_HEIGHT * viewport.zoom;
+    const atHorizontalEdge = viewport.x >= -1 || (rightLimit < 0 && viewport.x <= rightLimit + 1);
+    const atVerticalEdge = viewport.y >= -1 || (bottomLimit < 0 && viewport.y <= bottomLimit + 1);
+    if (atHorizontalEdge || atVerticalEdge) showLimitNotice("canvasEdge");
+  }
+
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => {
+      if (!selectedId) {
+        setSelectedIds(new Set());
+        return;
+      }
+      setSelectedIds((current) => current.size === 1 && current.has(selectedId) ? current : new Set([selectedId]));
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [selectedId]);
+
+  useEffect(() => {
+    if (!pendingDragCommitRef.current.size) return;
+    const committed = [...pendingDragCommitRef.current.entries()].every(([nodeId, position]) => {
+      const node = nodeMap.get(nodeId);
+      return node?.x === position.x && node.y === position.y;
+    });
+    if (!committed) return;
+    pendingDragCommitRef.current.clear();
+    dragPositionsRef.current.clear();
+    setDragPositions(new Map());
+  }, [nodeMap, nodes]);
+
+  const handleDraftLabelChange = useCallback((nodeId: string, label: string) => {
+    setDraftLabels({ [nodeId]: label });
+    onNodeLabelDraftChange?.(nodeId, label);
+  }, [onNodeLabelDraftChange]);
+
+  const handleLabelSave = useCallback((nodeId: string, label: string) => {
+    setDraftLabels((current) => {
+      if (current[nodeId] === undefined) return current;
+      const next = { ...current };
+      delete next[nodeId];
+      return next;
+    });
+    onNodeLabelSave?.(nodeId, label);
+  }, [onNodeLabelSave]);
+
+  const handleEditCancel = useCallback((nodeId: string) => {
+    setDraftLabels((current) => {
+      if (current[nodeId] === undefined) return current;
+      const next = { ...current };
+      delete next[nodeId];
+      return next;
+    });
+    onNodeEditCancel?.(nodeId);
+  }, [onNodeEditCancel]);
+
+  const flowNodes = useMemo<FlowNode[]>(() => nodes.map((node) => {
+    const draftLabel = editingNodeId === node.id ? draftLabels[node.id] : undefined;
+    const layoutNode = draftLabel === undefined ? node : { ...node, label: draftLabel };
+    const { width, height } = getNodeLayout(layoutNode);
+    const center = dragPositions.get(node.id) ?? { x: node.x, y: node.y };
+    return {
+      id: node.id,
+      type: "system",
+      position: { x: center.x - width / 2, y: center.y - height / 2 },
+      width,
+      height,
+      measured: { width, height },
+      data: { graphNode: node, onSelect, isEditing: editingNodeId === node.id, onEditCancel: handleEditCancel, onLabelSave: handleLabelSave, onDraftLabelChange: handleDraftLabelChange, onContextMenu: onNodeContextMenu },
+      selected: selectedIds.has(node.id),
+      draggable: true,
+      selectable: true,
+    };
+  }), [dragPositions, draftLabels, editingNodeId, handleDraftLabelChange, handleEditCancel, handleLabelSave, nodes, onNodeContextMenu, onSelect, selectedIds]);
+
+  const flowEdges = useMemo<FlowEdge[]>(() => edges.map((edge) => {
+    const selected = edge.id === selectedEdgeId;
+    const stroke = selected ? "#111111" : "#8a8a8a";
+    const edgeType = edge.connectionStyle === "straight" ? "straight" : edge.connectionStyle === "bezier" ? "default" : "smoothstep";
+    return {
+      id: edge.id,
+      source: edge.from,
+      target: edge.to,
+      // React Flow's built-in `default` renderer is its Bezier edge.
+      type: edgeType,
+      label: edge.polarity ?? "",
+      data: { polarity: edge.polarity, connectionStyle: edge.connectionStyle },
+      className: dragPositions.has(edge.from) || dragPositions.has(edge.to) ? "is-dragging" : undefined,
+      selected,
+      markerEnd: { type: MarkerType.ArrowClosed, color: stroke, width: 17, height: 17 },
+      style: { stroke, strokeWidth: selected ? 2.2 : 1.6 },
+      labelStyle: { fill: selected ? "#111111" : "#666666", fontSize: 12, fontWeight: 600 },
+      labelBgStyle: { fill: "#ffffff", fillOpacity: 0.9 },
+    };
+  // Recreate the edge descriptors while nodes are being dragged so React Flow
+  // recalculates every connected path for a multi-node drag frame.
+  }), [dragPositions, edges, selectedEdgeId]);
+
+  function getCenter(flowNode: FlowNode) {
+    const graphNode = nodeMap.get(flowNode.id);
+    if (!graphNode) return { x: flowNode.position.x, y: flowNode.position.y };
+    const { width, height } = getNodeLayout(graphNode);
+    return { x: flowNode.position.x + width / 2, y: flowNode.position.y + height / 2 };
+  }
+
+  function updateDragPreview(flowNode: FlowNode, dragging: boolean) {
+    if (!dragging) {
+      setDragPreview(null);
+      return;
+    }
+    const center = getCenter(flowNode);
+    const graphNode = nodeMap.get(flowNode.id);
+    const { width, height } = graphNode ? getNodeLayout(graphNode) : { width: 0, height: 0 };
+    const position = snapCanvasPoint(center, { width, height });
+    setDragPreview({ nodeId: flowNode.id, ...position });
+  }
+
+  const handleNodesChange: OnNodesChange<FlowNode> = (changes: NodeChange<FlowNode>[]) => {
+    const completedMoves = new Map<string, { x: number; y: number }>();
+    for (const change of changes) {
+      if (change.type === "select") {
+        setSelectedIds((current) => {
+          const next = new Set(current);
+          if (change.selected) next.add(change.id);
+          else next.delete(change.id);
+          return next;
+        });
+        continue;
+      }
+      if (change.type === "remove") {
+        setSelectedIds((current) => {
+          const next = new Set(current);
+          next.delete(change.id);
+          return next;
+        });
+        continue;
+      }
+      if (change.type !== "position" || !change.position || !Number.isFinite(change.position.x) || !Number.isFinite(change.position.y)) continue;
+      if (!change.dragging && pendingDragCommitRef.current.has(change.id)) continue;
+      const graphNode = nodeMap.get(change.id);
+      if (!graphNode) continue;
+      const { width, height } = getNodeLayout(graphNode);
+      const position = snapCanvasPoint({ x: change.position.x + width / 2, y: change.position.y + height / 2 }, { width, height });
+      if (change.dragging) {
+        dragSessionActiveRef.current = true;
+        pendingDragCommitRef.current.delete(change.id);
+        dragPositionsRef.current.set(change.id, position);
+        setDragPositions((current) => {
+          if (current.get(change.id)?.x === position.x && current.get(change.id)?.y === position.y) return current;
+          return new Map(dragPositionsRef.current);
+        });
+        setDragPreview({ nodeId: change.id, ...position });
+      } else {
+        dragPositionsRef.current.delete(change.id);
+        setDragPositions((current) => {
+          if (!current.has(change.id)) return current;
+          return new Map(dragPositionsRef.current);
+        });
+        setDragPreview(null);
+        if (!dragSessionActiveRef.current) completedMoves.set(change.id, position);
+      }
+    }
+    if (completedMoves.size) onNodesMove?.([...completedMoves.entries()].map(([nodeId, position]) => ({ nodeId, position })));
+  };
+
+  const handleNodeDragStart: OnNodeDrag<FlowNode> = (_event, flowNode) => {
+    dragSessionActiveRef.current = true;
+    pendingDragCommitRef.current.clear();
+    dragPositionsRef.current.clear();
+    setDragPositions(new Map());
+    updateDragPreview(flowNode, true);
+  };
+
+  const handleNodeDragStop: OnNodeDrag<FlowNode> = (_event, flowNode, draggedFlowNodes) => {
+    updateDragPreview(flowNode, false);
+
+    // React Flow gives us the complete, final group in the drag-stop callback.
+    // Use that as the source of truth instead of waiting for individual
+    // position changes to settle. Waiting for those changes can leave one
+    // selected node behind when a multi-drag is rendered as a controlled flow.
+    const finalNodes = draggedFlowNodes.length ? draggedFlowNodes : [flowNode];
+    const movesById = new Map<string, { x: number; y: number }>();
+    for (const draggedNode of finalNodes) {
+      const graphNode = nodeMap.get(draggedNode.id);
+      if (!graphNode) continue;
+      if (!Number.isFinite(draggedNode.position.x) || !Number.isFinite(draggedNode.position.y)) continue;
+      const { width, height } = getNodeLayout(graphNode);
+      movesById.set(draggedNode.id, snapCanvasPoint({
+        x: draggedNode.position.x + width / 2,
+        y: draggedNode.position.y + height / 2,
+      }, { width, height }));
+    }
+
+    pendingDragCommitRef.current = new Map(movesById);
+    dragPositionsRef.current = new Map(movesById);
+    dragSessionActiveRef.current = false;
+    setDragPositions(new Map(movesById));
+    const moves = [...movesById.entries()].map(([nodeId, position]) => ({ nodeId, position }));
+    if (moves.length) onNodesMove?.(moves);
+  };
+
+  function handlePaneClick(event: ReactMouseEvent) {
+    onCanvasClick?.(screenToFlowPosition({ x: event.clientX, y: event.clientY }));
+  }
+
+  function handlePointerMove(event: ReactMouseEvent<HTMLDivElement>) {
+    onCursorMove?.(screenToFlowPosition({ x: event.clientX, y: event.clientY }));
+  }
+
+  function handlePointerLeave() {
+    onCursorMove?.(null);
+  }
+
+  function handleEdgeClick(event: ReactMouseEvent, edge: FlowEdge) {
+    event.stopPropagation();
+    onEdgeSelect?.(edge.id, { x: event.clientX, y: event.clientY });
+  }
+
+  function handleEdgeContextMenu(event: ReactMouseEvent, edge: FlowEdge) {
+    event.preventDefault();
+    event.stopPropagation();
+    onEdgeContextMenu?.(edge.id, { x: event.clientX, y: event.clientY });
+  }
+
+  const dragBoundarySides = useMemo<CanvasBoundarySide[]>(() => {
+    const sides = new Set<CanvasBoundarySide>();
+    const activePositions = dragPositions.size ? [...dragPositions.entries()] : dragPreview ? [[dragPreview.nodeId, { x: dragPreview.x, y: dragPreview.y }] as const] : [];
+    for (const [nodeId, position] of activePositions) {
+      const node = nodeMap.get(nodeId);
+      if (!node) continue;
+      for (const side of getCanvasBoundarySides(position, getNodeLayout(node))) sides.add(side);
+    }
+    return [...sides];
+  }, [dragPositions, dragPreview, nodeMap]);
+  const dragBoundaryHit = dragBoundarySides.length > 0;
+  const boundaryMessage = dragBoundarySides.length ? `${dragBoundarySides.map((side) => `${side[0].toUpperCase()}${side.slice(1)}`).join(" + ")} edge reached` : null;
+
+  return (
+    <div ref={canvasRef} className={`studio-canvas ${isFullscreen ? "is-fullscreen" : ""}`} aria-label="Model canvas" onMouseMove={handlePointerMove} onMouseLeave={handlePointerLeave}>
+      <ReactFlow
+        nodes={flowNodes}
+        edges={flowEdges}
+        nodeTypes={nodeTypes}
+        onNodesChange={handleNodesChange}
+        onNodeDragStart={handleNodeDragStart}
+        onNodeDragStop={handleNodeDragStop}
+        onNodeDoubleClick={(_event, node) => onNodeDoubleClick?.(node.id)}
+        onConnect={onConnect}
+        onEdgeClick={handleEdgeClick}
+        onEdgeContextMenu={handleEdgeContextMenu}
+        onNodesDelete={(deletedNodes) => onNodesDelete?.(deletedNodes.map((node) => node.id))}
+        onEdgesDelete={(deletedEdges) => onEdgesDelete?.(deletedEdges.map((edge) => edge.id))}
+        onPaneClick={handlePaneClick}
+        onMove={handleViewportMove}
+        connectionMode={ConnectionMode.Loose}
+        connectionLineType={ConnectionLineType.SmoothStep}
+        connectionLineStyle={{ stroke: "#111111", strokeWidth: 1.5 }}
+        isValidConnection={(connection) => Boolean(connection.source && connection.target && connection.source !== connection.target && !edges.some((edge) => edge.from === connection.source && edge.to === connection.target))}
+        snapToGrid
+        snapGrid={[GRID_SIZE, GRID_SIZE]}
+        selectionOnDrag
+        selectionMode={SelectionMode.Partial}
+        deleteKeyCode={["Backspace", "Delete"]}
+        panActivationKeyCode="Space"
+        panOnDrag={[1]}
+        minZoom={MIN_ZOOM}
+        maxZoom={MAX_ZOOM}
+        defaultViewport={{ x: 0, y: 0, zoom: 1 }}
+        translateExtent={[[0, 0], [CANVAS_WIDTH, CANVAS_HEIGHT]]}
+        zoomOnScroll
+        zoomOnPinch
+        zoomOnDoubleClick={false}
+        proOptions={{ hideAttribution: true }}
+        nodesDraggable
+        nodesConnectable
+        elementsSelectable
+      >
+        <Background variant={BackgroundVariant.Dots} gap={GRID_SIZE} size={1.8} color="#b6b6b6" />
+        {limitNotice || dragBoundaryHit ? <div className="canvas-limit-notice" role="status">{boundaryMessage ?? (limitNotice === "canvasEdge" ? "Canvas edge reached" : limitNotice === "minZoom" ? "Minimum zoom reached" : "Maximum zoom reached")}</div> : null}
+        <Controls position="bottom-left" showZoom={false} showFitView={false} showInteractive={false} aria-label="Canvas controls">
+          <ControlButton onClick={handleZoomIn} title="Zoom in" aria-label="Zoom in"><Plus aria-hidden="true" size={15} strokeWidth={1.7} /></ControlButton>
+          <ControlButton onClick={handleZoomOut} title="Zoom out" aria-label="Zoom out"><Minus aria-hidden="true" size={15} strokeWidth={1.7} /></ControlButton>
+          <ControlButton onClick={() => fitView({ padding: 0.3, duration: 300 })} title="Center map" aria-label="Center map"><Focus aria-hidden="true" size={14} strokeWidth={1.65} /></ControlButton>
+          <ControlButton onClick={toggleFullscreen} title={isFullscreen ? "Exit fullscreen" : "Fullscreen"} aria-label={isFullscreen ? "Exit fullscreen" : "Fullscreen"}>
+            {isFullscreen ? <Minimize2 aria-hidden="true" size={14} strokeWidth={1.65} /> : <Maximize2 aria-hidden="true" size={14} strokeWidth={1.65} />}
+          </ControlButton>
+        </Controls>
+        <MiniMap position="bottom-right" nodeColor="#777777" maskColor="rgba(245, 245, 245, .78)" />
+        <ViewportPortal>
+          {dragBoundaryHit ? <CanvasBoundary sides={dragBoundarySides} /> : null}
+          {dragPreview ? <DragPreview nodes={nodes} nodeId={dragPreview.nodeId} position={{ x: dragPreview.x, y: dragPreview.y }} /> : null}
+          {dragPreview ? <DragMeasurements nodes={nodes} nodeId={dragPreview.nodeId} position={{ x: dragPreview.x, y: dragPreview.y }} /> : null}
+          {Object.entries(cursors).map(([id, cursor]) => (
+            <div className="remote-cursor" key={id} style={{ left: cursor.x, top: cursor.y }} aria-hidden="true">
+              <svg className="remote-cursor-arrow" viewBox="0 0 24 32" aria-hidden="true">
+                <path d="M2.5 2.5v26l7.1-6.7 5.4 9.2 3.2-1.9-5.3-9.1h8.6L2.5 2.5Z" fill={cursor.color} style={{ stroke: getPresenceTextColor(cursor.color) }} />
+              </svg>
+              <span className="remote-cursor-name" style={{ backgroundColor: cursor.color, color: getPresenceTextColor(cursor.color) }}>{cursor.label}</span>
+            </div>
+          ))}
+        </ViewportPortal>
+      </ReactFlow>
+    </div>
+  );
+}
+
+function CanvasBoundary({ sides }: { sides: CanvasBoundarySide[] }) {
+  return (
+    <div
+      className="studio-canvas-boundary is-hit"
+      style={{ left: 0, top: 0, width: CANVAS_WIDTH, height: CANVAS_HEIGHT }}
+      aria-hidden="true"
+    >
+      {sides.map((side) => <span className={`studio-canvas-boundary-edge studio-canvas-boundary-edge--${side}`} key={side} />)}
+      <span className="studio-canvas-boundary-label">{sides.map((side) => `${side[0].toUpperCase()}${side.slice(1)}`).join(" + ")} edge</span>
+    </div>
+  );
+}
+
+function DragPreview({ nodes, nodeId, position }: { nodes: GraphNode[]; nodeId: string; position: { x: number; y: number } }) {
+  const node = nodes.find((item) => item.id === nodeId);
+  if (!node) return null;
+  const { width, height } = getNodeLayout(node);
+
+  return (
+    <div className={`graph-node-drag-preview graph-node-drag-preview--${node.kind}`} style={{ left: position.x - width / 2, top: position.y - height / 2, width, height }}>
+      <span>Drop to move</span>
+    </div>
+  );
+}
+
+function DragMeasurements({ nodes, nodeId, position }: { nodes: GraphNode[]; nodeId: string; position: { x: number; y: number } }) {
+  const node = nodes.find((item) => item.id === nodeId);
+  if (!node) return null;
+
+  const movingRect = getNodeRect(node, position);
+  const staticRects = nodes
+    .filter((item) => item.id !== nodeId)
+    .map((item) => getNodeRect(item, { x: item.x, y: item.y }));
+  if (!staticRects.length) return null;
+
+  const alignmentGroups: AlignmentGuide[] = [];
+  const alignmentAnchors: Array<AlignmentGuide["anchor"]> = ["left", "center", "right"];
+  const xValue = (rect: NodeRect, anchor: AlignmentGuide["anchor"]) => anchor === "left" ? rect.left : anchor === "right" ? rect.right : rect.centerX;
+  const yValue = (rect: NodeRect, anchor: AlignmentGuide["anchor"]) => anchor === "left" ? rect.top : anchor === "right" ? rect.bottom : rect.centerY;
+
+  for (const anchor of alignmentAnchors) {
+    const movingValue = xValue(movingRect, anchor);
+    const matches = staticRects.filter((rect) => Math.abs(xValue(rect, anchor) - movingValue) <= ALIGNMENT_TOLERANCE);
+    if (matches.length) {
+      const value = matches.reduce((sum, rect) => sum + xValue(rect, anchor), movingValue) / (matches.length + 1);
+      alignmentGroups.push({
+        axis: "x",
+        anchor,
+        value,
+        start: Math.min(movingRect.top, ...matches.map((rect) => rect.top)) - 28,
+        end: Math.max(movingRect.bottom, ...matches.map((rect) => rect.bottom)) + 28,
+        matches,
+      });
+    }
+  }
+
+  for (const anchor of alignmentAnchors) {
+    const movingValue = yValue(movingRect, anchor);
+    const matches = staticRects.filter((rect) => Math.abs(yValue(rect, anchor) - movingValue) <= ALIGNMENT_TOLERANCE);
+    if (matches.length) {
+      const value = matches.reduce((sum, rect) => sum + yValue(rect, anchor), movingValue) / (matches.length + 1);
+      alignmentGroups.push({
+        axis: "y",
+        anchor,
+        value,
+        start: Math.min(movingRect.left, ...matches.map((rect) => rect.left)) - 28,
+        end: Math.max(movingRect.right, ...matches.map((rect) => rect.right)) + 28,
+        matches,
+      });
+    }
+  }
+
+  const bestGuideForAxis = (axis: AlignmentGuide["axis"]) => alignmentGroups
+    .filter((guide) => guide.axis === axis)
+    .sort((left, right) => right.matches.length - left.matches.length || (left.anchor === "center" ? -1 : right.anchor === "center" ? 1 : 0) || Math.abs(left.value - (axis === "x" ? movingRect.centerX : movingRect.centerY)) - Math.abs(right.value - (axis === "x" ? movingRect.centerX : movingRect.centerY)))[0];
+  const alignmentGuides = [bestGuideForAxis("x"), bestGuideForAxis("y")].filter((guide): guide is AlignmentGuide => Boolean(guide));
+
+  const horizontalNeighbors = staticRects.filter((rect) => intervalOverlap(movingRect.top, movingRect.bottom, rect.top, rect.bottom) > 12);
+  const verticalNeighbors = staticRects.filter((rect) => intervalOverlap(movingRect.left, movingRect.right, rect.left, rect.right) > 12);
+  const leftNeighbor = horizontalNeighbors
+    .map((rect) => ({ rect, gap: movingRect.left - rect.right }))
+    .filter((item) => item.gap >= MEASUREMENT_MIN_GAP)
+    .sort((left, right) => left.gap - right.gap)[0];
+  const rightNeighbor = horizontalNeighbors
+    .map((rect) => ({ rect, gap: rect.left - movingRect.right }))
+    .filter((item) => item.gap >= MEASUREMENT_MIN_GAP)
+    .sort((left, right) => left.gap - right.gap)[0];
+  const topNeighbor = verticalNeighbors
+    .map((rect) => ({ rect, gap: movingRect.top - rect.bottom }))
+    .filter((item) => item.gap >= MEASUREMENT_MIN_GAP)
+    .sort((left, right) => left.gap - right.gap)[0];
+  const bottomNeighbor = verticalNeighbors
+    .map((rect) => ({ rect, gap: rect.top - movingRect.bottom }))
+    .filter((item) => item.gap >= MEASUREMENT_MIN_GAP)
+    .sort((left, right) => left.gap - right.gap)[0];
+
+  const gapMeasurements: GapMeasurement[] = [];
+  const addHorizontalMeasurement = (item: { rect: NodeRect; gap: number } | undefined, side: "left" | "right") => {
+    if (!item) return;
+    const overlapStart = Math.max(movingRect.top, item.rect.top);
+    const overlapEnd = Math.min(movingRect.bottom, item.rect.bottom);
+    const lineY = (overlapStart + overlapEnd) / 2;
+    const start = side === "left" ? item.rect.right : movingRect.right;
+    const end = side === "left" ? movingRect.left : item.rect.left;
+    gapMeasurements.push({ orientation: "horizontal", start, end, cross: lineY, labelX: (start + end) / 2, labelY: lineY - 8, textAnchor: "middle" });
+  };
+  const addVerticalMeasurement = (item: { rect: NodeRect; gap: number } | undefined, side: "top" | "bottom") => {
+    if (!item) return;
+    const overlapStart = Math.max(movingRect.left, item.rect.left);
+    const overlapEnd = Math.min(movingRect.right, item.rect.right);
+    const lineX = (overlapStart + overlapEnd) / 2;
+    const start = side === "top" ? item.rect.bottom : movingRect.bottom;
+    const end = side === "top" ? movingRect.top : item.rect.top;
+    gapMeasurements.push({ orientation: "vertical", start, end, cross: lineX, labelX: lineX + 8, labelY: (start + end) / 2, textAnchor: "start" });
+  };
+  addHorizontalMeasurement(leftNeighbor, "left");
+  addHorizontalMeasurement(rightNeighbor, "right");
+  addVerticalMeasurement(topNeighbor, "top");
+  addVerticalMeasurement(bottomNeighbor, "bottom");
+
+  return (
+    <svg className="graph-drag-measurements" width="1" height="1" aria-hidden="true">
+      {alignmentGuides.map((guide) => guide.axis === "x" ? (
+        <g key={`align-x-${guide.anchor}`}>
+          <line className="graph-align-line" x1={guide.value} y1={guide.start} x2={guide.value} y2={guide.end} />
+          <text className="graph-align-value" x={guide.value + 8} y={guide.start + 12} textAnchor="start">{guide.matches.length > 1 ? `Aligned · ${guide.matches.length + 1} nodes` : `Align ${guide.anchor}`}</text>
+        </g>
+      ) : (
+        <g key={`align-y-${guide.anchor}`}>
+          <line className="graph-align-line" x1={guide.start} y1={guide.value} x2={guide.end} y2={guide.value} />
+          <text className="graph-align-value" x={guide.start + 8} y={guide.value - 8} textAnchor="start">{guide.matches.length > 1 ? `Aligned · ${guide.matches.length + 1} nodes` : `Align ${guide.anchor}`}</text>
+        </g>
+      ))}
+      {gapMeasurements.map((measurement, index) => measurement.orientation === "horizontal" ? (
+        <g key={`gap-horizontal-${index}`}>
+          <line className="graph-measure-line" x1={measurement.start} y1={measurement.cross} x2={measurement.end} y2={measurement.cross} />
+          <text className="graph-measure-value" x={measurement.labelX} y={measurement.labelY} textAnchor={measurement.textAnchor}>{Math.round(Math.abs(measurement.end - measurement.start))} px</text>
+        </g>
+      ) : (
+        <g key={`gap-vertical-${index}`}>
+          <line className="graph-measure-line" x1={measurement.cross} y1={measurement.start} x2={measurement.cross} y2={measurement.end} />
+          <text className="graph-measure-value" x={measurement.labelX} y={measurement.labelY} textAnchor={measurement.textAnchor}>{Math.round(Math.abs(measurement.end - measurement.start))} px</text>
+        </g>
+      ))}
+    </svg>
+  );
+}

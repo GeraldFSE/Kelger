@@ -1,0 +1,269 @@
+import { presenceAvatars, type PresenceAvatarId } from "@/lib/presence";
+
+export type StudyCondition = "conventional" | "reactive" | "autonomous";
+
+export type StudyEnvironment = {
+  id: StudyCondition;
+  label: string;
+  shortLabel: string;
+  description: string;
+  support: string;
+  test: string;
+};
+
+export type StudyAssignment = {
+  sessionId: string;
+  participantCode: string;
+  condition: StudyCondition;
+  updatedAt: string;
+};
+
+export type StudyUser = {
+  id: string;
+  email: string;
+  name: string;
+  avatar: PresenceAvatarId;
+  color: string;
+  lastSeenAt: string;
+};
+
+export type StudyUserAssignment = {
+  userId: string;
+  participantCode: string;
+  condition: StudyCondition;
+  updatedAt: string;
+};
+
+type StudyConfig = {
+  defaultCondition: StudyCondition;
+  assignments: Record<string, StudyAssignment>;
+  userAssignments: Record<string, StudyUserAssignment>;
+  users: Record<string, StudyUser>;
+};
+
+const STUDY_CONFIG_KEY = "utc2704:study-config";
+const DEFAULT_CONDITION: StudyCondition = "conventional";
+
+export const STUDY_ENVIRONMENTS: readonly StudyEnvironment[] = [
+  {
+    id: "conventional",
+    label: "Conventional",
+    shortLabel: "Editor only",
+    description: "Editor, validation, and simulation are available without graph-aware guidance.",
+    support: "No graph-aware help",
+    test: "Baseline modelling and Systems Thinking performance.",
+  },
+  {
+    id: "reactive",
+    label: "Reactive",
+    shortLabel: "Ask for help",
+    description: "Graph-aware support appears after the learner explicitly asks for help.",
+    support: "Learner-initiated help",
+    test: "Whether grounded help improves recovery while preserving agency.",
+  },
+  {
+    id: "autonomous",
+    label: "Autonomous",
+    shortLabel: "Context-aware",
+    description: "A policy evaluates relevant modelling events and may stay silent when evidence is weak.",
+    support: "Policy-controlled intervention",
+    test: "Whether timely intervention helps without interrupting productive struggle.",
+  },
+] as const;
+
+const CONDITIONS = new Set<StudyCondition>(STUDY_ENVIRONMENTS.map((environment) => environment.id));
+
+function isCondition(value: unknown): value is StudyCondition {
+  return typeof value === "string" && CONDITIONS.has(value as StudyCondition);
+}
+
+function isAssignment(value: unknown): value is StudyAssignment {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const assignment = value as Partial<StudyAssignment>;
+  return typeof assignment.sessionId === "string"
+    && Boolean(assignment.sessionId.trim())
+    && typeof assignment.participantCode === "string"
+    && isCondition(assignment.condition)
+    && typeof assignment.updatedAt === "string";
+}
+
+function isUserAssignment(value: unknown): value is StudyUserAssignment {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const assignment = value as Partial<StudyUserAssignment>;
+  return typeof assignment.userId === "string"
+    && Boolean(assignment.userId.trim())
+    && typeof assignment.participantCode === "string"
+    && isCondition(assignment.condition)
+    && typeof assignment.updatedAt === "string";
+}
+
+function isStudyUser(value: unknown): value is StudyUser {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const user = value as Partial<StudyUser>;
+  return typeof user.id === "string"
+    && Boolean(user.id.trim())
+    && typeof user.email === "string"
+    && typeof user.name === "string"
+    && typeof user.avatar === "string"
+    && presenceAvatars.some((avatar) => avatar.id === user.avatar)
+    && typeof user.color === "string"
+    && /^#[0-9a-f]{6}$/i.test(user.color)
+    && typeof user.lastSeenAt === "string";
+}
+
+function emptyConfig(): StudyConfig {
+  return { defaultCondition: DEFAULT_CONDITION, assignments: {}, userAssignments: {}, users: {} };
+}
+
+function readConfig(): StudyConfig {
+  if (typeof window === "undefined") return emptyConfig();
+  try {
+    const raw = window.localStorage.getItem(STUDY_CONFIG_KEY);
+    if (!raw) return emptyConfig();
+    const parsed = JSON.parse(raw) as Partial<StudyConfig>;
+    const assignments = parsed.assignments && typeof parsed.assignments === "object" && !Array.isArray(parsed.assignments)
+      ? Object.fromEntries(Object.entries(parsed.assignments).filter(([, assignment]) => isAssignment(assignment)))
+      : {};
+    const userAssignments = parsed.userAssignments && typeof parsed.userAssignments === "object" && !Array.isArray(parsed.userAssignments)
+      ? Object.fromEntries(Object.entries(parsed.userAssignments).filter(([, assignment]) => isUserAssignment(assignment)))
+      : {};
+    const users = parsed.users && typeof parsed.users === "object" && !Array.isArray(parsed.users)
+      ? Object.fromEntries(Object.entries(parsed.users).filter(([, user]) => isStudyUser(user)))
+      : {};
+    return {
+      defaultCondition: isCondition(parsed.defaultCondition) ? parsed.defaultCondition : DEFAULT_CONDITION,
+      assignments,
+      userAssignments,
+      users,
+    };
+  } catch {
+    return emptyConfig();
+  }
+}
+
+function writeConfig(config: StudyConfig) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(STUDY_CONFIG_KEY, JSON.stringify(config));
+    window.dispatchEvent(new CustomEvent("utc2704:study-config-changed"));
+  } catch {
+    // The in-memory UI still reflects the change if browser storage is unavailable.
+  }
+}
+
+export function getStudyEnvironment(condition: StudyCondition) {
+  return STUDY_ENVIRONMENTS.find((environment) => environment.id === condition) ?? STUDY_ENVIRONMENTS[0];
+}
+
+export function getDefaultStudyCondition() {
+  return readConfig().defaultCondition;
+}
+
+export function setDefaultStudyCondition(condition: StudyCondition) {
+  if (!isCondition(condition)) return;
+  const config = readConfig();
+  writeConfig({ ...config, defaultCondition: condition });
+}
+
+export function getStudyAssignment(sessionId: string) {
+  const assignment = readConfig().assignments[sessionId];
+  return assignment && isAssignment(assignment) ? assignment : null;
+}
+
+export function getStudyUserAssignment(userId: string) {
+  const assignment = readConfig().userAssignments[userId];
+  return assignment && isUserAssignment(assignment) ? assignment : null;
+}
+
+export function listStudyUserAssignments() {
+  return Object.values(readConfig().userAssignments)
+    .filter(isUserAssignment)
+    .sort((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt));
+}
+
+export function rememberStudyUser(user: { id: string; email: string; name: string; avatar: PresenceAvatarId; color: string; lastSeenAt?: string }) {
+  const cleanId = user.id.trim();
+  if (!cleanId || !user.email.trim()) return null;
+  const config = readConfig();
+  const entry: StudyUser = {
+    id: cleanId,
+    email: user.email.trim().toLowerCase(),
+    name: user.name.trim() || user.email.split("@")[0]?.trim() || "User",
+    avatar: user.avatar,
+    color: user.color,
+    lastSeenAt: user.lastSeenAt ?? new Date().toISOString(),
+  };
+  writeConfig({ ...config, users: { ...config.users, [cleanId]: entry } });
+  return entry;
+}
+
+export function listStudyUsers() {
+  return Object.values(readConfig().users)
+    .filter(isStudyUser)
+    .sort((left, right) => Date.parse(right.lastSeenAt) - Date.parse(left.lastSeenAt) || left.name.localeCompare(right.name));
+}
+
+export function setStudyUserAssignment(userId: string, condition: StudyCondition, participantCode: string) {
+  const cleanUserId = userId.trim();
+  if (!cleanUserId || !isCondition(condition)) return null;
+  const config = readConfig();
+  const cleanCode = participantCode.trim().slice(0, 48);
+  const assignment: StudyUserAssignment = {
+    userId: cleanUserId,
+    participantCode: cleanCode || `P-${cleanUserId.replace(/[^a-z0-9]/gi, "").slice(-8).toUpperCase()}`,
+    condition,
+    updatedAt: new Date().toISOString(),
+  };
+  writeConfig({
+    ...config,
+    userAssignments: { ...config.userAssignments, [cleanUserId]: assignment },
+  });
+  return assignment;
+}
+
+export function clearStudyUserAssignment(userId: string) {
+  const config = readConfig();
+  if (!config.userAssignments[userId]) return;
+  const userAssignments = { ...config.userAssignments };
+  delete userAssignments[userId];
+  writeConfig({ ...config, userAssignments });
+}
+
+export function getStudyCondition(sessionId: string, userId?: string): StudyCondition {
+  if (userId) {
+    const userAssignment = getStudyUserAssignment(userId);
+    if (userAssignment) return userAssignment.condition;
+  }
+  return getStudyAssignment(sessionId)?.condition ?? getDefaultStudyCondition();
+}
+
+export function listStudyAssignments() {
+  return Object.values(readConfig().assignments)
+    .filter(isAssignment)
+    .sort((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt));
+}
+
+export function setStudyAssignment(sessionId: string, condition: StudyCondition, participantCode: string) {
+  const cleanSessionId = sessionId.trim();
+  if (!cleanSessionId || !isCondition(condition)) return null;
+  const config = readConfig();
+  const assignment: StudyAssignment = {
+    sessionId: cleanSessionId,
+    participantCode: participantCode.trim().slice(0, 48) || `P-${cleanSessionId.replace(/^session-/, "").slice(0, 8).toUpperCase()}`,
+    condition,
+    updatedAt: new Date().toISOString(),
+  };
+  writeConfig({
+    ...config,
+    assignments: { ...config.assignments, [cleanSessionId]: assignment },
+  });
+  return assignment;
+}
+
+export function clearStudyAssignment(sessionId: string) {
+  const config = readConfig();
+  if (!config.assignments[sessionId]) return;
+  const assignments = { ...config.assignments };
+  delete assignments[sessionId];
+  writeConfig({ ...config, assignments });
+}
