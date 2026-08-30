@@ -6,7 +6,7 @@ Start with `AGENTS.md`, then read the relevant sections of `PRD.md` and `design.
 
 Build a clear UTC2704 experience: a public landing site at `/` that explains the programme, a calm, dependable Studio at `/studio` where learners construct CLDs and SFDs, and a facilitator console at `/admin` for routing individual projects into explicit study conditions.
 
-The landing site is narrative and public. The Studio is the learner product. Account analytics is a read-only learner summary, while the admin console and admin analytics are separate research-operations surfaces. Keep their layouts, loading behavior, and responsibilities distinct even though they share brand tokens and navigation.
+The landing site is narrative and public. The Studio is the learner product. Account analytics is a read-only learner summary, while the admin console and admin analytics are separate research-operations surfaces. Keep their layouts, loading behavior, and responsibilities distinct even though they share brand tokens and navigation. The signed-in avatar is the single global account menu; avoid duplicate top-level account links.
 
 The attached research proposal is evidence for the product direction. Treat its research questions, intervention ladder, study conditions, and measures as deliberate constraints where the PRD adopts them. Treat its proposed methodology as study context, not as permission to add unreviewed data collection or claims.
 

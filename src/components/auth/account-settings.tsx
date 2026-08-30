@@ -5,9 +5,9 @@ import Link from "next/link";
 
 import { sendPasswordResetEmailAction } from "@/app/actions/auth";
 import { useAuth } from "@/app/providers";
-import { AccountTabs } from "@/components/analytics/analytics-ui";
 import { BrandMark } from "@/components/brand-mark";
 import { PresenceAvatarGlyph } from "@/components/presence-avatar";
+import { UserMenu } from "@/components/site-nav";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { getPasswordValidationError, PASSWORD_REQUIREMENTS } from "@/lib/auth-validation";
@@ -138,13 +138,17 @@ export function AccountSettings() {
   return (
     <main className="account-shell">
       <header className="account-header">
-        <Link className="brand-lockup" href="/studio" aria-label="Back to projects">
+        <Link className="brand-lockup" href="/" aria-label="Nodal home">
           <span className="brand-mark" aria-hidden="true"><BrandMark /></span>
           <span className="brand-kicker">NODAL</span>
         </Link>
         <div className="account-header-links">
-          <AccountTabs active="account" />
-          <Link className="nav-text-link" href="/studio">Back to projects</Link>
+          <nav className="account-header-nav" aria-label="Main navigation">
+            <Link className="nav-text-link" href="/studio">Projects</Link>
+            <Link className="nav-text-link is-active" href="/account" aria-current="page">Account</Link>
+            <Link className="nav-text-link" href="/admin">Admin</Link>
+          </nav>
+          <UserMenu />
         </div>
       </header>
 
@@ -212,7 +216,7 @@ export function AccountSettings() {
                     </div>
                     <label className="account-custom-color">
                       <span>Custom</span>
-                      <input type="color" value={color} onChange={(event) => setColor(event.target.value)} aria-label="Choose a custom cursor color" />
+                      <Input type="color" value={color} onChange={(event) => setColor(event.target.value)} aria-label="Choose a custom cursor color" />
                     </label>
                   </div>
                 </div>

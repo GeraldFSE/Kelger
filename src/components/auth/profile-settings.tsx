@@ -48,7 +48,7 @@ export function ProfileSettings() {
   return (
     <main className="profile-shell">
       <header className="profile-header">
-        <Link className="brand-lockup" href="/studio" aria-label="Back to projects">
+        <Link className="brand-lockup" href="/" aria-label="Nodal home">
           <span className="brand-mark" aria-hidden="true"><BrandMark /></span>
           <span className="brand-kicker">NODAL</span>
         </Link>
@@ -102,7 +102,7 @@ export function ProfileSettings() {
                   ))}
                   <label className="profile-custom-color">
                     Custom
-                    <input type="color" value={color} onChange={(event) => setColor(event.target.value)} aria-label="Choose a custom cursor color" />
+                    <Input type="color" value={color} onChange={(event) => setColor(event.target.value)} aria-label="Choose a custom cursor color" />
                   </label>
                 </div>
               </div>

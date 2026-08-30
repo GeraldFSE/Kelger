@@ -135,7 +135,8 @@ Header:
 - Editable project title with a visible check/done action.
 - Save state: `Saving` with a spinner during the debounced local write, then `Saved` with a checkmark.
 - Connected people in the top-right as small circular avatars. The current user is distinguished by a subtle outline only; do not add a `You` badge unless needed for accessibility.
-- Help, a restrained overflow menu, Share, and the primary `Simulate` action.
+- The signed-in user's circular avatar is the final top-right control and opens the shared account menu with Projects, Account, Analytics, Admin, and Sign out.
+- Help, a restrained overflow menu, Share, and the primary `Simulate` action sit immediately before the account avatar.
 - Do not add a row of unrelated controls above the header.
 
 Canvas:
@@ -193,10 +194,12 @@ The admin page is a quiet study-operations table. Use `project` everywhere in th
 
 - Show the three study environments in a simple comparison row.
 - Show the current default environment.
-- Assign a pseudonymous participant code to each local project.
+- Assign one of the three support modes to each local project.
 - Make the environment assignment visible in the project header.
 - Explain that local assignments are stored on the current device until authenticated persistence is added.
 - Avoid a second dashboard, decorative icons, or colourful condition cards.
+
+The shared site navigation keeps the brand at left and the current user's avatar at right. The avatar menu is the single entry point for Projects, Account, Analytics, Admin, and Sign out; do not add duplicate Account or Back links beside it.
 
 ## Analytics at `/account/analytics` and `/admin/analytics`
 

@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useAuth } from "@/app/providers";
 import { AccountTabs, AnalyticsBar, AnalyticsMetric, AnalyticsPanel } from "@/components/analytics/analytics-ui";
 import { BrandMark } from "@/components/brand-mark";
+import { UserMenu } from "@/components/site-nav";
 import { listLocalSessions, type LocalSession } from "@/lib/session-registry";
 import { buildModelAnalytics, formatAnalyticsDate } from "@/lib/analytics";
 
@@ -31,13 +32,13 @@ export function AccountAnalytics() {
   return (
     <main className="account-shell analytics-shell">
       <header className="account-header">
-        <Link className="brand-lockup" href="/studio" aria-label="Back to projects">
+        <Link className="brand-lockup" href="/" aria-label="Nodal home">
           <span className="brand-mark" aria-hidden="true"><BrandMark /></span>
           <span className="brand-kicker">NODAL</span>
         </Link>
         <div className="account-header-links">
           <AccountTabs active="analytics" />
-          <Link className="nav-text-link" href="/studio">Projects</Link>
+          <UserMenu />
         </div>
       </header>
 

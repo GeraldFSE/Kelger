@@ -5,8 +5,8 @@ import { cn } from "@/lib/utils";
 export function AccountTabs({ active }: { active: "account" | "analytics" }) {
   return (
     <nav className="analytics-tabs" aria-label="Account navigation">
-      <Link className={cn(active === "account" && "is-active")} href="/account">Account</Link>
-      <Link className={cn(active === "analytics" && "is-active")} href="/account/analytics">Analytics</Link>
+      <Link aria-current={active === "account" ? "page" : undefined} className={cn(active === "account" && "is-active")} href="/account">Account</Link>
+      <Link aria-current={active === "analytics" ? "page" : undefined} className={cn(active === "analytics" && "is-active")} href="/account/analytics">Analytics</Link>
     </nav>
   );
 }
@@ -14,8 +14,8 @@ export function AccountTabs({ active }: { active: "account" | "analytics" }) {
 export function AdminTabs({ active }: { active: "admin" | "analytics" }) {
   return (
     <nav className="analytics-tabs" aria-label="Administration navigation">
-      <Link className={cn(active === "admin" && "is-active")} href="/admin">Administration</Link>
-      <Link className={cn(active === "analytics" && "is-active")} href="/admin/analytics">Analytics</Link>
+      <Link aria-current={active === "admin" ? "page" : undefined} className={cn(active === "admin" && "is-active")} href="/admin">Administration</Link>
+      <Link aria-current={active === "analytics" ? "page" : undefined} className={cn(active === "analytics" && "is-active")} href="/admin/analytics">Analytics</Link>
     </nav>
   );
 }

@@ -12,8 +12,8 @@ Use a project-scoped relational model. Names below are the target contract; they
 | `studio_nodes` | `id`, `session_id`, `kind`, `label`, `detail`, `value`, `initial_value`, `equation`, `x`, `y`, `created_at`, `updated_at` | One row per variable, stock, flow, cloud, or loop. |
 | `studio_edges` | `id`, `session_id`, `from_node_id`, `to_node_id`, `polarity`, `label`, `connection_style`, `created_at`, `updated_at` | One row per directed causal connection. |
 | `studio_model_operations` | `operation_id`, `session_id`, `actor_id`, `client_id`, `base_revision`, `server_revision`, `operation_type`, `payload`, `schema_version`, `occurred_at` | Append-only audit and replay record for accepted model mutations. |
-| `studio_study_assignments` | `session_id`, `participant_code`, `condition`, `config_revision`, `updated_at`, `updated_by` | Versioned facilitator routing for the conventional, reactive, or autonomous study condition. Keep participant codes pseudonymous. |
-| `studio_study_user_assignments` | `user_id`, `participant_code`, `condition`, `config_revision`, `updated_at`, `updated_by` | Versioned facilitator routing that overrides a project fallback for one signed-in user. Keep participant codes pseudonymous. |
+| `studio_study_assignments` | `session_id`, `condition`, `config_revision`, `updated_at`, `updated_by` | Versioned facilitator routing for the conventional, reactive, or autonomous study condition. |
+| `studio_study_user_assignments` | `user_id`, `condition`, `config_revision`, `updated_at`, `updated_by` | Versioned facilitator routing that overrides a project fallback for one signed-in user. |
 
 `session_id` is required on both entity tables even though the edge endpoints also identify a project. This keeps tenant/project filtering explicit and makes project-scoped queries and row-level security indexable.
 

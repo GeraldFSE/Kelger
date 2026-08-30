@@ -47,7 +47,7 @@ The studio has two connected product capabilities:
 | `/studio` | Studio entry | Create a project or continue to a recent project | Public entry; project permissions apply after entry |
 | `/studio/[sessionId]` | Studio project | Build, collaborate, validate, simulate, and receive grounded support | Project member or permitted participant |
 | `/account/analytics` | Account analytics | Review a read-only local summary of the user's available project activity | Signed-in user |
-| `/admin` | Study administration | Set a default condition and assign a pseudonymous participant code plus condition to an individual project | Facilitator/researcher prototype; local-only until authenticated backend access exists |
+| `/admin` | Study administration | Set a default condition and assign a support condition to an individual project | Facilitator/researcher prototype; local-only until authenticated backend access exists |
 | `/admin/analytics` | Study analytics | Review read-only local summaries of users, routing, project activity, and model readiness | Facilitator/researcher prototype; local-only until authenticated backend access exists |
 
 The landing site is a programme-level narrative surface, not a second dashboard. It should contain no live editing canvas and should not require a database read for its first meaningful paint. The studio is the product surface and should open directly into an actionable project flow.
@@ -140,12 +140,12 @@ Projects belong to individual accounts or local individual identities. There is 
 - P0 `PROJECT-03`: The project shows connection state, active collaborators, and the last server-confirmed revision.
 - P0 `PROJECT-04`: A user can close and reopen a project without losing the persisted model.
 - P1 `PROJECT-05`: Facilitators can create a task with instructions, a reference model or rubric, time allowance, and enabled research condition.
-- P1 `PROJECT-06`: Study participants can use a pseudonymous participant code; personal identifiers are not required in model traces.
+- P1 `PROJECT-06`: Model traces use only the project and signed-in account identifiers needed for approved analysis; unnecessary personal identifiers stay out of the model data.
 
 ### Study administration
 
 - P1 `STUDY-ADMIN-01`: A facilitator can choose the default study condition for new local projects.
-- P1 `STUDY-ADMIN-02`: A facilitator can assign `conventional`, `reactive`, or `autonomous` plus a pseudonymous participant code to an individual project.
+- P1 `STUDY-ADMIN-02`: A facilitator can assign `conventional`, `reactive`, or `autonomous` to an individual project.
 - P1 `STUDY-ADMIN-03`: The active condition is visible in the Studio project so routing can be verified without relying on colour alone.
 - P1 `STUDY-ADMIN-04`: The local prototype must clearly identify that browser storage is not an authentication boundary; production administration requires facilitator auth, RLS, revisioned configuration, and an audit trail.
 
@@ -372,7 +372,6 @@ type InterventionDecision = {
 
 type StudyAssignment = {
   sessionId: string;
-  participantCode: string;
   condition: "conventional" | "reactive" | "autonomous";
   configRevision: number;
   updatedAt: string;
@@ -428,7 +427,7 @@ These are measurement capabilities, not promises of results.
 ### Phase 3 - grounded tutor and reactive support
 
 - Add task context, model-grounded questions, intervention ladder, scoped patch preview, and reactive condition.
-- Add facilitator study-condition assignment, pseudonymous participant codes, consent boundaries, and trace export scaffolding.
+- Add facilitator study-condition assignment, consent boundaries, and trace export scaffolding.
 - Add consent, trace schema, export, and facilitator review basics.
 
 ### Phase 4 - autonomous research condition

@@ -49,9 +49,8 @@ The `/admin` page is a local prototype of the facilitator console. An administra
 
 - choose the default condition for new projects;
 - see signed-in users known to the current browser, including their name, email, avatar, and last-seen time;
-- assign a condition and pseudonymous participant code to an individual user;
+- assign a condition to an individual user when a user-specific override is needed;
 - assign a condition to an individual project;
-- give the project a pseudonymous participant code; and
 - see the effective assigned condition reflected in the Studio header.
 
 User assignments take precedence over project assignments, which take precedence over the default condition. This makes participant routing explicit while preserving a useful project fallback for local testing.
@@ -62,8 +61,8 @@ The current console stores configuration in browser `localStorage` so the team c
 flowchart LR
     Admin[Facilitator / researcher] --> Console[Admin console<br/>/admin]
     Console --> Config[Versioned study configuration]
-    Config --> UserAssignment[User assignment<br/>participant code + condition]
-    Config --> ProjectAssignment[Project fallback<br/>participant code + condition]
+    Config --> UserAssignment[User assignment<br/>condition override]
+    Config --> ProjectAssignment[Project fallback<br/>condition]
     UserAssignment --> Routing{User assignment exists?}
     ProjectAssignment --> Routing
     Routing --> Session[Individual Studio project]

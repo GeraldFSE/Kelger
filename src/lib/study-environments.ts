@@ -13,7 +13,6 @@ export type StudyEnvironment = {
 
 export type StudyAssignment = {
   sessionId: string;
-  participantCode: string;
   condition: StudyCondition;
   updatedAt: string;
 };
@@ -29,7 +28,6 @@ export type StudyUser = {
 
 export type StudyUserAssignment = {
   userId: string;
-  participantCode: string;
   condition: StudyCondition;
   updatedAt: string;
 };
@@ -77,24 +75,26 @@ function isCondition(value: unknown): value is StudyCondition {
   return typeof value === "string" && CONDITIONS.has(value as StudyCondition);
 }
 
-function isAssignment(value: unknown): value is StudyAssignment {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+function parseAssignment(value: unknown): StudyAssignment | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const assignment = value as Partial<StudyAssignment>;
-  return typeof assignment.sessionId === "string"
-    && Boolean(assignment.sessionId.trim())
-    && typeof assignment.participantCode === "string"
-    && isCondition(assignment.condition)
-    && typeof assignment.updatedAt === "string";
+  if (typeof assignment.sessionId !== "string" || !assignment.sessionId.trim() || !isCondition(assignment.condition) || typeof assignment.updatedAt !== "string") return null;
+  return { sessionId: assignment.sessionId, condition: assignment.condition, updatedAt: assignment.updatedAt };
+}
+
+function parseUserAssignment(value: unknown): StudyUserAssignment | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const assignment = value as Partial<StudyUserAssignment>;
+  if (typeof assignment.userId !== "string" || !assignment.userId.trim() || !isCondition(assignment.condition) || typeof assignment.updatedAt !== "string") return null;
+  return { userId: assignment.userId, condition: assignment.condition, updatedAt: assignment.updatedAt };
+}
+
+function isAssignment(value: unknown): value is StudyAssignment {
+  return parseAssignment(value) !== null;
 }
 
 function isUserAssignment(value: unknown): value is StudyUserAssignment {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
-  const assignment = value as Partial<StudyUserAssignment>;
-  return typeof assignment.userId === "string"
-    && Boolean(assignment.userId.trim())
-    && typeof assignment.participantCode === "string"
-    && isCondition(assignment.condition)
-    && typeof assignment.updatedAt === "string";
+  return parseUserAssignment(value) !== null;
 }
 
 function isStudyUser(value: unknown): value is StudyUser {
@@ -122,10 +122,16 @@ function readConfig(): StudyConfig {
     if (!raw) return emptyConfig();
     const parsed = JSON.parse(raw) as Partial<StudyConfig>;
     const assignments = parsed.assignments && typeof parsed.assignments === "object" && !Array.isArray(parsed.assignments)
-      ? Object.fromEntries(Object.entries(parsed.assignments).filter(([, assignment]) => isAssignment(assignment)))
+      ? Object.fromEntries(Object.entries(parsed.assignments as Record<string, unknown>).flatMap(([key, value]) => {
+        const assignment = parseAssignment(value);
+        return assignment ? [[key, assignment]] : [];
+      }))
       : {};
     const userAssignments = parsed.userAssignments && typeof parsed.userAssignments === "object" && !Array.isArray(parsed.userAssignments)
-      ? Object.fromEntries(Object.entries(parsed.userAssignments).filter(([, assignment]) => isUserAssignment(assignment)))
+      ? Object.fromEntries(Object.entries(parsed.userAssignments as Record<string, unknown>).flatMap(([key, value]) => {
+        const assignment = parseUserAssignment(value);
+        return assignment ? [[key, assignment]] : [];
+      }))
       : {};
     const users = parsed.users && typeof parsed.users === "object" && !Array.isArray(parsed.users)
       ? Object.fromEntries(Object.entries(parsed.users).filter(([, user]) => isStudyUser(user)))
@@ -203,14 +209,12 @@ export function listStudyUsers() {
     .sort((left, right) => Date.parse(right.lastSeenAt) - Date.parse(left.lastSeenAt) || left.name.localeCompare(right.name));
 }
 
-export function setStudyUserAssignment(userId: string, condition: StudyCondition, participantCode: string) {
+export function setStudyUserAssignment(userId: string, condition: StudyCondition) {
   const cleanUserId = userId.trim();
   if (!cleanUserId || !isCondition(condition)) return null;
   const config = readConfig();
-  const cleanCode = participantCode.trim().slice(0, 48);
   const assignment: StudyUserAssignment = {
     userId: cleanUserId,
-    participantCode: cleanCode || `P-${cleanUserId.replace(/[^a-z0-9]/gi, "").slice(-8).toUpperCase()}`,
     condition,
     updatedAt: new Date().toISOString(),
   };
@@ -243,13 +247,12 @@ export function listStudyAssignments() {
     .sort((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt));
 }
 
-export function setStudyAssignment(sessionId: string, condition: StudyCondition, participantCode: string) {
+export function setStudyAssignment(sessionId: string, condition: StudyCondition) {
   const cleanSessionId = sessionId.trim();
   if (!cleanSessionId || !isCondition(condition)) return null;
   const config = readConfig();
   const assignment: StudyAssignment = {
     sessionId: cleanSessionId,
-    participantCode: participantCode.trim().slice(0, 48) || `P-${cleanSessionId.replace(/^session-/, "").slice(0, 8).toUpperCase()}`,
     condition,
     updatedAt: new Date().toISOString(),
   };

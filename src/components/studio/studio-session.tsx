@@ -8,6 +8,7 @@ import { toast } from "sonner";
 
 import { useAuth } from "@/app/providers";
 import { PresenceAvatarGlyph } from "@/components/presence-avatar";
+import { UserMenu } from "@/components/site-nav";
 import { GraphCanvas } from "@/components/studio/graph-canvas";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -15,6 +16,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { Input } from "@/components/ui/input";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import { Textarea } from "@/components/ui/textarea";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { CANVAS_HEIGHT, CANVAS_PADDING, CANVAS_WIDTH, snapCanvasPoint } from "@/lib/canvas";
 import type { GraphEdge, GraphNode } from "@/lib/demo-model";
 import { getPresenceTextColor, useCollaborativeSession, type Collaborator, type SessionPrivacy } from "@/lib/collaborative-session";
@@ -213,6 +215,7 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
   const [selectedEdgeId, setSelectedEdgeId] = useState("");
   const [pendingConnection, setPendingConnection] = useState<PendingConnection | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
+  const [clearCanvasOpen, setClearCanvasOpen] = useState(false);
   const [shareUrl, setShareUrl] = useState("");
   const [linkCopied, setLinkCopied] = useState(false);
   const importInputRef = useRef<HTMLInputElement>(null);
@@ -376,6 +379,29 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
     } catch {
       announce("Import failed: choose a readable JSON model file.");
     }
+  }
+
+  function clearCanvas() {
+    if (!nodes.length && !edges.length) {
+      setClearCanvasOpen(false);
+      announce("Canvas is already empty");
+      return;
+    }
+
+    importSnapshot({ title: sessionTitle, nodes: [], edges: [] });
+    setSelectedId("");
+    setEditingNodeId("");
+    setPanelOpen(false);
+    setNodeMenu(null);
+    setEdgeMenu(null);
+    setSelectedEdgeId("");
+    setPendingLinkId(null);
+    setPendingConnection(null);
+    setActiveTool("select");
+    setSimulation(null);
+    setSimulationOpen(false);
+    setClearCanvasOpen(false);
+    announce("Canvas cleared for everyone in this project");
   }
 
   function openTitleEditor() {
@@ -810,9 +836,8 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
               <DropdownMenuItem asChild>
                 <Link href="/studio">Back to dashboard</Link>
               </DropdownMenuItem>
-              <DropdownMenuSeparator />
               <DropdownMenuItem asChild>
-                <Link href="/account">Account</Link>
+                <Link href="/">Back to landing page</Link>
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuLabel>Project file</DropdownMenuLabel>
@@ -824,6 +849,10 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
               <DropdownMenuItem onSelect={exportModel}>
                 <span>Export JSON</span>
                 <DropdownMenuShortcut>⌘ E</DropdownMenuShortcut>
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem disabled={!nodes.length && !edges.length} onSelect={() => setClearCanvasOpen(true)}>
+                Clear canvas
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -862,9 +891,9 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
                 </Button>
               </div>
             ) : (
-              <button type="button" className="studio-title-button" onClick={openTitleEditor} aria-label={`Edit project title: ${sessionTitle}`}>
+              <Button type="button" variant="ghost" size="sm" className="studio-title-button" onClick={openTitleEditor} aria-label={`Edit project title: ${sessionTitle}`}>
                 <strong>{sessionTitle}</strong>
-              </button>
+              </Button>
             )}
           </div>
           <div className={cn("studio-header-status", isSaving ? "is-saving" : "is-saved")} aria-live="polite">
@@ -883,10 +912,11 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
           </span>
           <Button size="sm" variant="secondary" onClick={openShareDialog}>Share</Button>
           <Button className="studio-simulate-button" size="sm" variant="dark" onClick={runSimulation} disabled={isSimulating}> {isSimulating ? <LoaderCircle className="spin-icon" size={14} /> : null} {isSimulating ? "Running" : "Simulate"}</Button>
+          <UserMenu />
         </div>
       </header>
 
-      <input ref={importInputRef} className="studio-file-input" type="file" accept="application/json,.json" onChange={(event) => void handleImportFile(event)} aria-label="Import model JSON file" />
+      <Input ref={importInputRef} className="studio-file-input" type="file" accept="application/json,.json" onChange={(event) => void handleImportFile(event)} aria-label="Import model JSON file" />
 
       <main className="studio-stage" id="main-content">
         <aside className="studio-tools" aria-label="Canvas tools">
@@ -969,6 +999,20 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
       {pendingConnection ? <PolarityPopover position={{ x: pendingConnection.x, y: pendingConnection.y }} onChoose={saveConnectionPolarity} onCancel={cancelConnectionPolarity} /> : null}
 
       <ShareDialog open={shareOpen} shareUrl={shareUrl} linkCopied={linkCopied} privacy={privacy} onCopy={() => void copySessionLink()} onPrivacyChange={changePrivacy} onClose={() => setShareOpen(false)} />
+      <Dialog open={clearCanvasOpen} onOpenChange={setClearCanvasOpen}>
+        <DialogContent aria-describedby="clear-canvas-description">
+          <DialogHeader>
+            <DialogTitle>Clear canvas?</DialogTitle>
+            <DialogDescription id="clear-canvas-description">
+              This removes all {nodes.length === 1 ? "node" : "nodes"} and {edges.length === 1 ? "arrow" : "arrows"} from this project for everyone connected.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="secondary" onClick={() => setClearCanvasOpen(false)}>Cancel</Button>
+            <Button type="button" variant="dark" onClick={clearCanvas}>Clear canvas</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <SimulationPanel result={simulation} open={simulationOpen} onClose={() => setSimulationOpen(false)} />
       <HotkeysDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
 
@@ -1084,7 +1128,7 @@ function NodeDropdownMenu({ node, position, onEdit, onOpenInspector, onStartLink
   return (
     <DropdownMenu open onOpenChange={(open) => { if (!open) onClose(); }} modal={false}>
       <DropdownMenuTrigger asChild>
-        <button type="button" className="node-dropdown-anchor" style={{ left: position.x, top: position.y }} tabIndex={-1} aria-hidden="true" />
+        <Button type="button" variant="ghost" size="icon" className="node-dropdown-anchor" style={{ left: position.x, top: position.y }} tabIndex={-1} aria-hidden="true" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" side="bottom" aria-label={`Actions for ${node.label}`}>
         <DropdownMenuLabel>{node.label.replace(/\s+/g, " ")}</DropdownMenuLabel>
@@ -1222,6 +1266,7 @@ function SimulationPanel({ result, open, onClose }: { result: SimulationResult |
 
 function PresenceStack({ members }: { members: Collaborator[] }) {
   const rootRef = useRef<HTMLDivElement>(null);
+  const otherMembers = members.filter((member) => !member.isSelf);
 
   function setShifts(activeIdx: number | null, phase: "in" | "out") {
     if (!rootRef.current) return;
@@ -1253,11 +1298,13 @@ function PresenceStack({ members }: { members: Collaborator[] }) {
     return <PresenceAvatarGlyph avatar={member.avatar ?? "person"} />;
   }
 
+  if (!otherMembers.length) return null;
+
   return (
     <div className="connected-people" aria-label={`${members.length} connected ${members.length === 1 ? "person" : "people"}`}>
       <span className="connected-people-copy"><span>Connected</span><strong>{members.length}</strong></span>
       <div className="t-avatar-group connected-people-stack" ref={rootRef} onMouseLeave={() => setShifts(null, "out")}>
-        {members.map((member, index) => (
+        {otherMembers.map((member, index) => (
           <span
             className={`t-avatar presence-avatar${member.isSelf ? " presence-avatar--self" : ""}`}
             key={member.id}
