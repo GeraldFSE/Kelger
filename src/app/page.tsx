@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { ArrowUpRight, BookOpen, BrainCircuit, ChevronRight, CircleDot, GitBranch, UsersRound } from "lucide-react";
+import { ArrowUpRight, BookOpen, ChevronRight, CircleDot, GitBranch, MessageCircle, UsersRound } from "lucide-react";
 
 import { SiteNav } from "@/components/site-nav";
 import { Button } from "@/components/ui/button";
@@ -65,7 +65,7 @@ function TrackCard({
       <h3>{title}</h3>
       <p>{description}</p>
       <a className="t-learn track-link" href={href}>
-        <span>Explore the track</span>
+        <span>View the setup</span>
         <span className="t-learn-chevron" aria-hidden="true">
           <svg viewBox="0 0 16 16" width="16" height="16">
             <path className="t-learn-arm t-learn-arm-top" d="M6 4L10 8" />
@@ -90,7 +90,7 @@ export default function LandingPage() {
             </div>
             <h1 className="t-stagger-line t-stagger-line--2">Learn systems by making them visible.</h1>
             <p className="hero-lede t-stagger-line t-stagger-line--2">
-              Nodal is exploring whether an AI that understands a learner&apos;s model can choose better moments and better levels of support for Systems Thinking.
+              Nodal is exploring whether integrating model-aware AI adds value during Systems Thinking and System Dynamics modelling.
             </p>
             <div className="hero-actions t-stagger-line t-stagger-line--2">
               <Button asChild size="lg" variant="dark">
@@ -113,27 +113,27 @@ export default function LandingPage() {
         <section className="signal-strip page-section" aria-label="Project summary">
           <div>
             <span className="signal-strip-label">The question</span>
-            <strong>When should an AI intervene?</strong>
+            <strong>Does AI integration add value?</strong>
           </div>
           <div>
             <span className="signal-strip-label">The medium</span>
             <strong>A CLD + SFD model canvas</strong>
           </div>
           <div>
-            <span className="signal-strip-label">The posture</span>
-            <strong>Support without replacing reasoning</strong>
+            <span className="signal-strip-label">The comparison</span>
+            <strong>Same task, three access levels</strong>
           </div>
         </section>
 
         <section className="research-section page-section" id="research">
           <div className="section-heading">
-            <span className="eyebrow">One programme, two lenses</span>
-            <h2>Conversation and canvas belong in the same loop.</h2>
+            <span className="eyebrow">One study</span>
+            <h2>The question is how much integration helps.</h2>
             <p>
-              One project studies how an AI tutor can adapt its scaffolding to a learner. Team 2 studies how a modelling environment can use the live graph and task history to decide when a learner needs help. Together, they point toward a learning environment that understands both the person and the model.
+              Simfella keeps the modelling task, collaborative editor, validation, simulation, instructions, and time allowance consistent while changing how AI is available to the learner.
             </p>
             <p>
-              The Team 2 comparison keeps the task, editor, diagnostics, instructions, and time allowance the same while varying support: conventional, reactive after an explicit request, or autonomous context-aware intervention. We are testing model quality, Systems Thinking reasoning, independent recovery, transfer, reliance, and whether interventions were warranted—not claiming an outcome in advance.
+              We compare no AI, ChatGPT in a separate window, and an integrated assistant that receives structured model context and can highlight relevant nodes or links. We measure model quality, sensitivity and delay reasoning, error correction, transfer, cognitive load, and trust without claiming an outcome in advance.
             </p>
           </div>
           <div className="bridge-diagram" aria-label="The learner and model inform one another">
@@ -156,22 +156,29 @@ export default function LandingPage() {
 
         <section className="tracks-section page-section" id="tracks">
           <div className="section-heading compact">
-            <span className="eyebrow">The two tracks</span>
-            <h2>Two ways to make support more intelligent.</h2>
+            <span className="eyebrow">The three conditions</span>
+            <h2>One task. Three ways to work.</h2>
           </div>
           <div className="tracks-grid">
             <TrackCard
               number="01"
-              icon={<BrainCircuit size={22} />}
-              title="Adaptive Socratic tutor"
-              description="A learner-aware tutor adjusts the amount of scaffolding as understanding develops, moving from foundational explanations toward more open questions."
+              icon={<CircleDot size={22} />}
+              title="No AI"
+              description="The control condition: the collaborative editor, validation, and SFD simulation without AI support."
               href="#research"
             />
             <TrackCard
               number="02"
+              icon={<MessageCircle size={22} />}
+              title="External AI"
+              description="The same Simfella task alongside ordinary ChatGPT in a separate window, without model files or screenshots in the pilot."
+              href="#research"
+            />
+            <TrackCard
+              number="03"
               icon={<GitBranch size={22} />}
-              title="Context-aware modelling"
-              description="A graph-aware intervention policy reads the evolving model and project history to decide whether to observe, prompt, hint, explain, or offer a specific correction."
+              title="Integrated AI"
+              description="A model-aware assistant receives live structured context, asks Socratic questions, and highlights relevant graph elements."
               href="/studio"
             />
           </div>

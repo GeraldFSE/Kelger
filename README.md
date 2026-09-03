@@ -1,35 +1,28 @@
 # Nodal
 
-Nodal is a research instrument for the UTC2704 programme. It combines Team 2's collaborative modelling environment with the wider programme's AI tutoring direction:
+Nodal is the Simfella Learning Studio: a collaborative causal-loop and stock-and-flow modelling tool for a single three-person pilot study. It is designed to test whether model-aware AI integration adds value during Systems Thinking and System Dynamics work.
 
-- `/` is the public landing page for the programme, research question, and two project tracks.
-- `/studio` is the project entry screen for the collaborative modelling product.
-- `/studio/[sessionId]` is the interactive Studio: a shared causal loop and stock-and-flow diagram editor, local simulation runner, model inspector, issue list, and grounded guide prompt.
-- `/account/analytics` is the signed-in user's local activity summary.
-- `/admin` is the local study administration console for assigning a research condition to signed-in users and individual projects.
-- `/admin/analytics` is the local study-operations summary for routing and model readiness.
+## Product surfaces
 
-## Research focus
+- `/` — public study overview and entry point.
+- `/studio` — signed-in project list.
+- `/studio/[sessionId]` — collaborative CLD/SFD editor, validation, simulation, sensitivity and delay comparisons.
+- `/account` and `/account/analytics` — account settings and a read-only local activity summary.
+- `/admin` and `/admin/analytics` — facilitator routing and study-readiness summaries.
 
-The product is not being evaluated simply as a nicer Vensim replacement, and the study is not asking whether an LLM can generate a complete model. The editor, collaboration, validation, and SFD simulation provide the instrument. Team 2's research question is:
+## Study comparison
 
-> How should an AI use model state, temporal context, and project history to decide when and how to intervene during Systems Dynamics modelling?
+The same task, editor, collaboration, diagnostics, simulation controls, instructions, and time allowance are used in all conditions:
 
-The controlled comparison is between three support conditions using the same modelling task, interface, diagnostics, instructions, and time allowance:
-
-| Condition | Support |
+| Condition | AI access |
 | --- | --- |
-| Conventional | Editor, validation, and simulation; no graph-aware AI guidance |
-| Reactive | Graph-aware help only after the learner explicitly asks |
-| Autonomous | The policy evaluates relevant events and possible impasse; it may choose to observe silently |
+| `no_ai` | Control: no AI support. |
+| `external_ai` | ChatGPT in a separate window; the pilot does not provide model files or screenshots. |
+| `integrated_ai` | Model-aware support from the current graph, revision, diagnostics, task stage, predictions, and simulation summaries. Relevant nodes and links can be highlighted. |
 
-The outcomes of interest are model quality, Systems Thinking reasoning, independent recovery, transfer to a new problem, AI reliance, and whether interventions were judged necessary. The proposal describes the main three-condition evaluation as individual-use; collaboration is a product capability and should be held constant or studied separately rather than accidentally becoming a second experimental variable. See [Study environments](./docs/study-environments.md) for the fuller rationale and measurement boundary.
+The study tests model quality, sensitivity and delay reasoning, error correction, transfer, cognitive load, usefulness, trust, and feasibility. It does not claim an outcome in advance or aim for complete Vensim parity.
 
-The initial implementation keeps the browser experience intentionally small and readable. The Studio is canvas-first: a single dotted field, a compact tool dock, optional context panels, and a simulation result sheet keep the model in focus. It supports shared model operations: adding, moving, renaming, and connecting variables are broadcast to other open clients, applied idempotently, and persisted in the browser for reloads. The canvas can be panned and zoomed, collaborators appear as avatars in the top-right editor header, and their live canvas cursors carry their names. The built-in 24-step SFD simulation uses deterministic Euler integration: stocks hold initial levels, flow equations are evaluated at each step, `flow → stock` adds a rate, and `stock → flow` subtracts a rate. It is available without a backend and reports equation and structure issues instead of inventing a trend. When InsForge is configured, the same operation, cursor, and presence messages also use the `studio:<sessionId>` realtime channel for cross-device projects.
-
-The current prototype also provides a functional local configuration and support seam for the experiment. `/admin` lists signed-in users known to the current browser, assigns user overrides when needed, and applies one of the three conditions to each project. A user assignment takes precedence when that user opens the Studio. Reactive requests and autonomous checks now pass through the local rule policy and Ollama phrasing route. The offline-trained classifier, consented research trace, and secure cross-device administration remain the next research slice rather than being implied by the local prototype.
-
-Models can be exported as versioned JSON from the Studio's More menu (`⌘ / Ctrl + E`) and imported into another project (`⌘ / Ctrl + I`). Import validates node and arrow references, preserves polarity, connection style, and SFD fields, and broadcasts the replacement model to connected collaborators.
+The primary study unit is the team assignment. A shared project must not be counted as multiple independent model outcomes; individual post-tests remain individual-level evidence.
 
 ## Run locally
 
@@ -38,23 +31,30 @@ pnpm install
 pnpm dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000), sign in, then choose Open studio. The Studio, project editor, Account, Analytics, and Admin routes require a signed-in identity. New projects start blank and persist locally without environment variables. Open `/profile` to change the display name, Fluent avatar, and cursor color shown to collaborators. Open `/account/analytics` for a personal local activity summary, or `/admin` and `/admin/analytics` to configure and review study routing for users and projects created in this browser.
+Open [http://localhost:3000](http://localhost:3000), sign in, and create a project. Without InsForge, the prototype uses a browser-local email/password account and same-origin collaboration. This is a development access gate, not production authentication.
 
-For InsForge integration, copy `.env.example` to `.env.local`, provide the project URL and public key, and enable a `studio:*` realtime channel pattern in the InsForge project. Sign-in and profile updates use InsForge Auth and SSR cookies. The integration boundary is in `src/lib/insforge.ts`; the collaboration adapter is in `src/lib/collaborative-session.ts`. If InsForge is not configured, the sign-in screen provides an email/password account stored locally with a browser-side password hash, while same-origin tabs use `BroadcastChannel` plus local storage automatically. Local sign-in is suitable for the prototype only and is not a production security boundary.
+For integrated AI, start Ollama locally. The default low-resource model is `llama3.2:latest`; configure `OLLAMA_MODEL` and optionally `OLLAMA_BASE_URL` in `.env.local`. The browser calls only `/api/intervention`; the Ollama provider remains server-side. If Ollama is unavailable or its response fails validation, the Studio shows an unavailable error and supplies no hidden substitute AI message.
 
-The reactive and autonomous guide uses a local Ollama server when available. Ollama defaults to the installed `llama3.2:latest` model, a small local model that keeps memory and response cost low while following the support instructions more reliably than the smaller legacy models. Start Ollama before `pnpm dev`; set `OLLAMA_MODEL` in `.env.local` only if a different local model is needed. The browser never calls Ollama directly: `/api/intervention` chooses the approved intervention level and asks Ollama only to phrase that scoped response. If Ollama is unavailable or its output fails the safety shape, the safe local fallback keeps the guide usable and labels the response as a fallback.
+## Checks
 
-## Project map
+```bash
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm build
+```
 
-- [PRD.md](./PRD.md) — product requirements, scope, acceptance criteria, and delivery slices.
-- [design.md](./design.md) — visual system, page structure, typography, color, and motion decisions.
-- [AGENTS.md](./AGENTS.md) — repository conventions for future contributors and agents.
-- [CLAUDE.md](./CLAUDE.md) — concise implementation context for coding assistants.
-- [docs/architecture.md](./docs/architecture.md) — route, collaboration, and intervention flow diagrams.
-- [docs/persistence.md](./docs/persistence.md) — normalized node/arrow persistence contract, indexes, batch mutations, and InsForge migration boundary.
-- [docs/study-environments.md](./docs/study-environments.md) — research differentiation, testable conditions, and the local admin assignment workflow.
-- [canopy.json](./canopy.json) — architecture-as-code map for Canopy.
+## Documentation
+
+- [PRD.md](./PRD.md) — current requirements, task pack, study contracts, and delivery plan.
+- [design.md](./design.md) — visual system and interaction rules.
+- [AGENTS.md](./AGENTS.md) — repository conventions.
+- [CLAUDE.md](./CLAUDE.md) — implementation context.
+- [docs/architecture.md](./docs/architecture.md) — route and domain boundaries.
+- [docs/persistence.md](./docs/persistence.md) — scalable project/node/edge persistence contract.
+- [docs/collaboration.md](./docs/collaboration.md) — realtime and offline collaboration behavior.
+- [docs/study-environments.md](./docs/study-environments.md) — research rationale and condition enforcement.
 
 ## Technical direction
 
-Next.js App Router, TypeScript, React Flow, shadcn/ui patterns, Tailwind CSS, and an SVG-first graph surface form the current frontend. InsForge is the planned backend for authentication, project persistence, realtime collaboration, study assignments, storage, and server-side functions. The product does not require the existing Go/Docker runtime for the web prototype.
+Next.js App Router, TypeScript, React Flow, shadcn/ui patterns, Tailwind CSS, and SVG-first graph rendering form the current frontend. InsForge is the planned backend for authenticated project persistence, collaboration, study assignments, and consented research events. The existing Go/Vite tree is migration reference material, not a required runtime for the web prototype.

@@ -4,7 +4,7 @@ Start with `AGENTS.md`, then read the relevant sections of `PRD.md` and `design.
 
 ## Mission
 
-Build a clear UTC2704 experience: a public landing site at `/` that explains the programme, a calm, dependable Studio at `/studio` where learners construct CLDs and SFDs, and a facilitator console at `/admin` for routing individual projects into explicit study conditions.
+Build a clear UTC2704 experience: a public landing site at `/` that explains the pilot, a calm, dependable Studio at `/studio` where teams construct CLDs and SFDs, and a facilitator console at `/admin` for routing projects into explicit study conditions.
 
 The landing site is narrative and public. The Studio is the learner product. Account analytics is a read-only learner summary, while the admin console and admin analytics are separate research-operations surfaces. Keep their layouts, loading behavior, and responsibilities distinct even though they share brand tokens and navigation. The signed-in avatar is the single global account menu; avoid duplicate top-level account links.
 
@@ -35,19 +35,19 @@ Use the SDK's SSR helpers for auth flows, and keep privileged clients and provid
 
 ## AI boundaries
 
-The intervention classifier/policy chooses exactly one of:
+The intervention policy chooses exactly one of:
 
 ```text
-observe -> metacognitive_prompt -> socratic_question -> targeted_hint -> explanation -> direct_correction
+metacognitive_prompt -> socratic_question -> targeted_hint
 ```
 
-The LLM only phrases the selected action against structured context. It must not escalate the level, change target IDs, produce a complete model, or mutate the graph silently. Any scoped correction must be previewed and explicitly accepted. Autonomous mode must be able to choose `observe` and should include cooldowns and progress evidence to avoid unnecessary interruption.
+The LLM only phrases the selected action against structured context. It must not escalate the level, change target IDs, produce a complete model, or mutate the graph silently. If the local AI is unavailable, show a neutral error and provide no hidden substitute message.
 
 For local development, the server-only `/api/intervention` route uses Ollama with `llama3.2:latest` by default. Keep the deterministic policy as the action selector, bound the graph context, and return a clearly labelled local fallback when Ollama is unavailable or its response fails validation.
 
-Keep `conventional`, `reactive`, and `autonomous` study conditions explicit and testable. Do not collect or expose personal data beyond what the approved study workflow needs.
+Keep `no_ai`, `external_ai`, and `integrated_ai` study conditions explicit and testable. Do not collect or expose personal data beyond what the approved study workflow needs.
 
-The central Team 2 question is whether model state, temporal context, and project history can help an intervention policy decide when to observe, when to intervene, and how strongly to scaffold Systems Dynamics modelling. The proposal's main three-condition evaluation is individual-use; treat collaboration as a platform capability or a separately specified factor.
+The study question is whether model-aware AI integration adds value beyond no AI and separate-window ChatGPT during collaborative Systems Dynamics modelling. The primary unit is a team-created model; individual post-tests remain individual-level evidence.
 
 ## Frontend and motion
 

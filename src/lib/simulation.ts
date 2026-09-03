@@ -12,6 +12,14 @@ export type SimulationSeries = {
   values: number[];
 };
 
+export type SimulationOptions = {
+  /** An editable variable whose numeric value should be overridden for this run. */
+  parameterId?: string;
+  parameterValue?: number;
+  /** A deterministic global delay, in the model's time units. */
+  delay?: number;
+};
+
 export type SimulationResult = {
   points: SimulationPoint[];
   series: SimulationSeries[];
@@ -252,7 +260,7 @@ function emptyResult(errors: string[] = [], warnings: string[] = []): Simulation
  * - Other arrows are causal links and make named values available to formulas,
  *   but do not directly change a stock.
  */
-export function simulateModel(nodes: GraphNode[], edges: GraphEdge[], steps = 24, timeStep = 1): SimulationResult {
+export function simulateModel(nodes: GraphNode[], edges: GraphEdge[], steps = 24, timeStep = 1, options: SimulationOptions = {}): SimulationResult {
   const stockNodes = nodes.filter((node) => node.kind === "stock");
   const flowNodes = nodes.filter((node) => node.kind === "flow");
   const safeSteps = Math.min(240, Math.max(1, Math.round(steps)));
@@ -270,6 +278,14 @@ export function simulateModel(nodes: GraphNode[], edges: GraphEdge[], steps = 24
     const numericValue = parseNumeric(node.value);
     if (numericValue !== null) addNodeValues(staticValues, node, numericValue);
   }
+  const parameter = options.parameterId ? nodes.find((node) => node.id === options.parameterId) : undefined;
+  if (parameter && parameter.kind === "variable" && typeof options.parameterValue === "number" && Number.isFinite(options.parameterValue)) {
+    addNodeValues(staticValues, parameter, options.parameterValue);
+  }
+  const delay = typeof options.delay === "number" && Number.isFinite(options.delay) ? Math.max(0, Math.min(240, options.delay)) : 0;
+  const delaySteps = Math.round(delay / safeTimeStep);
+  const delayedFlowHistory = new Map<string, number[]>();
+  if (delay > 0) warnings.push(`Flow effects are delayed by ${delay} time unit${delay === 1 ? "" : "s"}.`);
   for (const node of stockNodes) {
     const initialValue = parseNumeric(node.initialValue);
     const legacyValue = parseNumeric(node.value);
@@ -341,12 +357,19 @@ export function simulateModel(nodes: GraphNode[], edges: GraphEdge[], steps = 24
       time,
       values: Object.fromEntries([...values.entries()].filter(([key]) => key !== "dt" && key !== "time_step")),
     });
-    flowValuesAtPoint.push(flowValues);
+    const appliedFlowValues = new Map<string, number>();
+    for (const [flowId, flowValue] of flowValues) {
+      const history = delayedFlowHistory.get(flowId) ?? [];
+      history.push(flowValue);
+      delayedFlowHistory.set(flowId, history);
+      appliedFlowValues.set(flowId, delaySteps > 0 && step < delaySteps ? 0 : history[Math.max(0, step - delaySteps)] ?? flowValue);
+    }
+    flowValuesAtPoint.push(appliedFlowValues);
     if (step === safeSteps) break;
 
     for (const stock of stockNodes) {
-      const inflow = (inflows.get(stock.id) ?? []).reduce((sum, flowId) => sum + (flowValues.get(flowId) ?? 0), 0);
-      const outflow = (outflows.get(stock.id) ?? []).reduce((sum, flowId) => sum + (flowValues.get(flowId) ?? 0), 0);
+      const inflow = (inflows.get(stock.id) ?? []).reduce((sum, flowId) => sum + (appliedFlowValues.get(flowId) ?? 0), 0);
+      const outflow = (outflows.get(stock.id) ?? []).reduce((sum, flowId) => sum + (appliedFlowValues.get(flowId) ?? 0), 0);
       currentStocks.set(stock.id, (currentStocks.get(stock.id) ?? 0) + (inflow - outflow) * safeTimeStep);
     }
   }

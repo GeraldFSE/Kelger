@@ -1,73 +1,73 @@
-# Study environments
+# Study conditions and facilitator routing
 
-## What is different about this software?
+## Product difference
 
-Nodal is not only a diagram editor and not only a chatbot. It combines three things in one study surface:
+Nodal combines one collaborative CLD/SFD canvas, deterministic simulation, validation, and a controlled AI-access comparison. The study has one pilot team structure; it is not an integration of separate research groups or product tracks.
 
-1. A shared causal-loop and stock-and-flow canvas where two learners can build the same model together.
-2. A deterministic SFD simulation that makes the consequences of the model inspectable while the learners are still working.
-3. A graph-aware support layer whose timing and strength can be controlled as an experimental condition.
+A generic chatbot can answer a question, but it cannot see whether a learner connected a flow to the correct stock, introduced a feedback link, or produced behaviour that conflicts with the diagram. The integrated condition makes that model state available to the assistant while keeping the learner responsible for the model.
 
-That combination lets the team compare support around the learner's actual model state. A generic tutor can answer a question, but it does not know whether the learner has connected a flow to the correct stock, introduced a feedback loop, or produced a simulation that behaves inconsistently with the diagram.
+## Research question
 
-The intended contribution is therefore not a claim that AI is better. It is a controlled way to study whether model-grounded, appropriately timed support helps learners reason about systems while preserving learner agency.
+> Does integrating model-aware AI into a collaborative Systems Thinking modelling tool improve model quality, sensitivity and delay reasoning, error correction, transfer, and learner experience compared with no AI or external ChatGPT access?
 
-## What we want to test
+The comparison is exploratory and feasibility-focused. The repository must not present these outcomes as findings.
 
-The primary research question is:
+## Conditions
 
-> When learners complete the same Systems Thinking modelling task, does graph-aware support improve model quality and recovery from difficulty compared with a conventional editor, and does the timing of support affect learner agency and reliance?
+All conditions use the same inventory task, project editor, collaborators, diagnostics, simulation, sensitivity controls, delay controls, tutorial, instructions, and time allowance.
 
-Useful secondary questions are:
-
-- Does reactive help, requested explicitly by a learner, help them recover without taking over their reasoning?
-- Does autonomous support identify moments where intervention is warranted, while choosing `observe` during productive struggle?
-- Do learners create more complete causal structures and more coherent SFD behaviour when support is grounded in the active graph?
-- In a separate follow-up study, what changes in the interaction process—not just the final model—when learners collaborate with a peer?
-
-These are hypotheses and evaluation questions, not product outcomes. The approved study protocol should define the task, sample, consent, measures, and analysis before any research claim is made.
-
-## Study conditions
-
-All three conditions should use the same editor, task, time allowance, diagnostics, and instructions unless a versioned study configuration explicitly says otherwise.
-
-The proposal's main three-condition evaluation is individual-use. The collaborative canvas remains important as the product foundation and may be evaluated in a separate collaboration study, but it should not vary between the first condition groups unless collaboration is intentionally added as a second factor.
-
-| Condition | Learner experience | What it isolates |
+| ID | Learner experience | Role in the study |
 | --- | --- | --- |
-| Conventional | Editor, validation, and simulation. No graph-aware AI guidance. | Baseline modelling performance and natural recovery. |
-| Reactive | Graph-aware help appears only after an explicit request. | The effect of grounded help when the learner controls timing. |
-| Autonomous | A policy evaluates relevant modelling events and possible impasse. It may choose `observe` and remain silent. | Whether context-aware timing improves support without unnecessary interruption. |
+| `no_ai` | Collaborative Simfella without AI support. | The only control condition. |
+| `external_ai` | Simfella plus ordinary ChatGPT in a separate window. In the first pilot, learners do not provide model files or screenshots to ChatGPT. | Tests generic external AI access. |
+| `integrated_ai` | Simfella's server-side Ollama route receives bounded model context and can return concise guidance plus node/link targets for visual highlighting. | Tests model-aware integration against both baselines. |
 
-The policy should choose one level from the intervention ladder—`observe`, `metacognitive_prompt`, `socratic_question`, `targeted_hint`, `explanation`, or `direct_correction`. The language model may phrase the selected action, but it must not silently modify the model or escalate the support level. Suggested graph changes remain previews until the learner accepts them.
+Study assignments are team-level: `sessionId`, `teamId`, `condition`, `taskVersion`, and `assignedAt`. A project assignment is the default for that project; a user override is available for facilitator testing, but must not silently split one team across conditions.
 
-In the current local prototype, a small deterministic policy (`local-rules-v1`) chooses the level and Ollama provides the wording. The default model is `llama3.2:latest`, a small model already available locally that is still practical on constrained hardware. If Ollama is unavailable or produces output outside the approved shape, the request falls back to a rule-based message and reports that fallback to the learner. This enables a usable pilot seam without pretending that a free-form LLM is the intervention policy.
+## What the product must expose
 
-## Admin workflow
+- An inventory model/task pack with a fixed version.
+- Add, move, edit, delete, polarity, labels, equations, parameters, initial values, validation, and collaboration.
+- Deterministic SFD simulation with parameter variation and delay values.
+- At least three parameter values and at least three delay values with labelled overlays.
+- Initial prediction and final explanation fields for both analyses.
+- Integrated AI context containing the current revision, graph, equations, parameters, delays, validation issues, recent changes, task stage, learner prediction, and simulation summaries.
+- Validated target IDs for AI focus. The AI cannot edit the model or generate a complete model.
+- Research-event export after consent and de-identification have been implemented in the backend.
 
-The `/admin` page is a local prototype of the facilitator console. An administrator can:
+## Integrated AI boundary
 
-- choose the default condition for new projects;
-- see signed-in users known to the current browser, including their name, email, avatar, and last-seen time;
-- assign a condition to an individual user when a user-specific override is needed;
-- assign a condition to an individual project;
-- see the effective assigned condition reflected in the Studio header.
+The deterministic local policy selects one approved prompt type: `metacognitive`, `socratic`, or `targeted_hint`. Ollama only phrases that bounded action. The API returns `message`, `targetNodeIds`, `targetLinkIds`, and `promptType`; target IDs are checked against the submitted model before rendering. The Studio shows a neutral unavailable error when Ollama cannot respond and does not substitute a hidden rule-based learner message.
 
-User assignments take precedence over project assignments, which take precedence over the default condition. This makes participant routing explicit while preserving a useful project fallback for local testing.
+The current development model is `llama3.2:latest`, configured server-side through `OLLAMA_MODEL`. Provider keys and privileged clients must never enter browser code.
 
-The current console stores configuration in browser `localStorage` so the team can test the workflow without an InsForge project. The user list is therefore limited to accounts that have signed in on that browser; it is not a cross-device directory or an authentication boundary. Before live participant use, move users and assignments to InsForge with facilitator authentication, project- and user-scoped RLS, an append-only configuration revision, and an audit trail. Do not place an admin key in the browser.
+## Facilitator workflow
+
+The local `/admin` console is a development seam. It lets a facilitator:
+
+1. choose the default condition;
+2. assign a condition to a project;
+3. optionally apply a user override for routing tests;
+4. inspect users, projects, and local readiness summaries.
+
+The current prototype stores this in browser `localStorage` and therefore only knows about accounts on the same browser. Before participant use, move the user directory, assignments, consent, and research events to authenticated InsForge tables with facilitator-only writes, RLS, revisions, and an audit trail.
 
 ```mermaid
 flowchart LR
-    Admin[Facilitator / researcher] --> Console[Admin console<br/>/admin]
-    Console --> Config[Versioned study configuration]
-    Config --> UserAssignment[User assignment<br/>condition override]
-    Config --> ProjectAssignment[Project fallback<br/>condition]
-    UserAssignment --> Routing{User assignment exists?}
-    ProjectAssignment --> Routing
-    Routing --> Session[Individual Studio project]
-    Session --> Experience[Same task + editor<br/>condition-specific support]
-    Experience --> Trace[Consented de-identified trace]
+  Facilitator --> Admin[/admin]
+  Admin --> Assignment[Team/project assignment]
+  Assignment --> Condition{no_ai / external_ai / integrated_ai}
+  Condition --> Task[Same task + same tool]
+  Task --> Evidence[Model, analysis, process and experience evidence]
+  Evidence --> Export[De-identified export]
 ```
 
-The condition indicator is intentionally visible in the Studio so a facilitator can verify routing and participants are not unknowingly moved between conditions. Reactive requests and autonomous checks are now functional through the local policy/Ollama seam. The indicator alone does not implement the intervention policy; the final offline-trained classifier and consented trace are still research-workflow work.
+## Measures and unit of analysis
+
+Direct evidence includes pre-test, individual no-AI post-test, model quality, sensitivity, delay, errors, and completion time. Process evidence includes revisions, parameter/delay changes, simulations, help requests, AI targets, highlights, and follow-on edits. Indirect evidence includes usefulness, perceived learning, confidence, cognitive load, trust, collaboration quality, and short comments.
+
+Team-created models are team-level observations. Individual post-tests are individual-level observations. Do not count multiple collaborators on one model as multiple independent model outcomes.
+
+## Scope boundary
+
+This pilot is not full Vensim parity, arbitrary Vensim import, complete-model generation, autonomous timing as an independent variable, custom model training, production analytics, or a claim that integrated AI improves learning. Those are explicitly outside the revised PRD unless separately approved.

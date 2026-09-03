@@ -27,14 +27,14 @@ export type AdminAnalytics = ModelAnalytics & {
 };
 
 const NODE_KINDS: GraphNodeKind[] = ["variable", "stock", "flow", "cloud", "loop"];
-const CONDITIONS: StudyCondition[] = ["conventional", "reactive", "autonomous"];
+const CONDITIONS: StudyCondition[] = ["no_ai", "external_ai", "integrated_ai"];
 
 function emptyNodeCounts(): Record<GraphNodeKind, number> {
   return { variable: 0, stock: 0, flow: 0, cloud: 0, loop: 0 };
 }
 
 function emptyConditionCounts(): Record<StudyCondition, number> {
-  return { conventional: 0, reactive: 0, autonomous: 0 };
+  return { no_ai: 0, external_ai: 0, integrated_ai: 0 };
 }
 
 export function buildModelAnalytics(sessions: LocalSession[]): ModelAnalytics {

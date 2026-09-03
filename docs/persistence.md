@@ -8,14 +8,16 @@ Use a project-scoped relational model. Names below are the target contract; they
 
 | Table | Important columns | Purpose |
 | --- | --- | --- |
-| `studio_sessions` | `id`, `owner_id`, `title`, `privacy`, `revision`, `created_at`, `updated_at` | One row per shareable project and its authoritative revision. |
+| `studio_projects` | `id`, `owner_id`, `title`, `privacy`, `revision`, `created_at`, `updated_at` | One row per shareable project and its authoritative revision. |
 | `studio_nodes` | `id`, `session_id`, `kind`, `label`, `detail`, `value`, `initial_value`, `equation`, `x`, `y`, `created_at`, `updated_at` | One row per variable, stock, flow, cloud, or loop. |
 | `studio_edges` | `id`, `session_id`, `from_node_id`, `to_node_id`, `polarity`, `label`, `connection_style`, `created_at`, `updated_at` | One row per directed causal connection. |
 | `studio_model_operations` | `operation_id`, `session_id`, `actor_id`, `client_id`, `base_revision`, `server_revision`, `operation_type`, `payload`, `schema_version`, `occurred_at` | Append-only audit and replay record for accepted model mutations. |
-| `studio_study_assignments` | `session_id`, `condition`, `config_revision`, `updated_at`, `updated_by` | Versioned facilitator routing for the conventional, reactive, or autonomous study condition. |
+| `studio_study_assignments` | `session_id`, `team_id`, `condition`, `task_version`, `assigned_at`, `config_revision`, `updated_at`, `updated_by` | Versioned facilitator routing for the `no_ai`, `external_ai`, or `integrated_ai` condition. |
 | `studio_study_user_assignments` | `user_id`, `condition`, `config_revision`, `updated_at`, `updated_by` | Versioned facilitator routing that overrides a project fallback for one signed-in user. |
+| `studio_simulation_runs` | `id`, `session_id`, `model_revision`, `changed_variable`, `value`, `summary_metrics`, `occurred_at` | Bounded, labelled baseline, parameter, and delay run summaries for comparison graphs and study traces. |
+| `studio_research_events` | `id`, `session_id`, `team_id`, `participant_key`, `condition`, `task_version`, `event_type`, `payload`, `occurred_at` | Consent-gated, de-identified process and outcome events for the pilot export. |
 
-`session_id` is required on both entity tables even though the edge endpoints also identify a project. This keeps tenant/project filtering explicit and makes project-scoped queries and row-level security indexable.
+`session_id` is the existing client-facing project identifier and is required on both entity tables even though the edge endpoints also identify a project. This keeps tenant/project filtering explicit and makes project-scoped queries and row-level security indexable.
 
 ## Indexes and constraints
 
@@ -31,11 +33,13 @@ The first migration should add:
 - a unique key on `studio_model_operations (session_id, operation_id)` for idempotency;
 - a unique key on `studio_study_assignments (session_id)` and an index on `(condition, updated_at)` for bounded facilitator reads;
 - a unique key on `studio_study_user_assignments (user_id)` and an index on `(condition, updated_at)` for bounded facilitator reads;
-- foreign keys from nodes, edges, and operations to `studio_sessions`;
+- a unique key on `studio_simulation_runs (session_id, id)` and an index on `(session_id, occurred_at, id)` for bounded run reads;
+- an index on `studio_research_events (session_id, occurred_at, id)` and `(condition, event_type, occurred_at)` for facilitator exports;
+- foreign keys from nodes, edges, operations, simulation runs, and research events to `studio_projects`;
 - foreign keys from both edge endpoints to `studio_nodes`, with edge rows deleted when either endpoint is deleted;
 - checks for non-empty labels, finite coordinates, valid node kinds, valid polarity, and valid connection styles.
 
-Keep the current-revision update on `studio_sessions` inside the same transaction as the entity mutation and operation insert. A server-side mutation or RPC should reject a stale `base_revision`, or return a structured conflict for the client to reconcile.
+Keep the current-revision update on `studio_projects` inside the same transaction as the entity mutation and operation insert. A server-side mutation or RPC should reject a stale `base_revision`, or return a structured conflict for the client to reconcile.
 
 ## Mutation shape
 

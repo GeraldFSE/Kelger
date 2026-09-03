@@ -4,17 +4,17 @@
 
 The Studio should feel like a quiet modelling tool. The graph is the work surface; everything else should help a learner create, inspect, and revise a model without competing for attention.
 
-The product has two public surfaces:
+The product has one public landing surface and one signed-in product:
 
-- `/` introduces UTC2704, the two research tracks, and what the project is testing.
+- `/` introduces UTC2704, the three study conditions, and what the project is testing.
 - `/studio` is the modelling product. A learner creates or opens a project, builds a causal loop diagram or stock-and-flow diagram, and runs a local simulation.
 - `/account/analytics` is a signed-in, local-only summary of the learner's available project activity.
-- `/admin` is a small operations console for assigning an explicit study environment to an individual user or project.
+- `/admin` is a small operations console for assigning an explicit study condition to a project, with optional user overrides for routing tests.
 - `/admin/analytics` is a compact local summary of study routing and model readiness.
 
 The product term is **project**. Use it in headings, buttons, helper text, empty states, toasts, admin copy, and documentation. Technical identifiers such as `sessionId` may remain in routes and compatibility storage keys where changing them would break existing projects.
 
-Research framing: the editor, collaboration, validation, and stock-and-flow simulation are the instrument. Team 2 is exploring whether a support policy can use model state, task history, and learner-controlled requests to decide when to stay quiet and when to provide an appropriate level of help. The interface must describe this as an investigation, never as a proven learning benefit.
+Research framing: the editor, collaboration, validation, parameter/delay analyses, and stock-and-flow simulation are the instrument. The study is exploring whether integrated model-aware AI adds value beyond no AI and external ChatGPT access. The interface must describe this as an investigation, never as a proven learning benefit.
 
 ## Design principles
 
@@ -89,11 +89,11 @@ The landing page is a short project introduction, not a generic SaaS page.
 
 Structure:
 
-1. Header with the UTC2704 mark, `Research`, `The two tracks`, and `Open Studio`.
+1. Header with the UTC2704 mark, `Research`, `Three conditions`, and `Open Studio`.
 2. Hero with **Learn systems by making them visible**, one supporting sentence, and two clear links.
 3. Programme bridge explaining why tutoring and modelling belong together.
-4. Two short research-track sections: adaptive Socratic tutoring and context-aware modelling.
-5. Combined vision showing the learner and model as two linked ideas.
+4. Three short condition sections: no AI, external AI, and integrated AI.
+5. Combined vision showing the learner and model as linked ideas.
 6. Research posture explaining what is being built and what will be evaluated.
 7. Final `Open Studio` action.
 
@@ -186,15 +186,15 @@ The local SFD simulation is a small, honest result sheet:
 - Show errors before a result and never invent a trend for an invalid model.
 - Plot stock series in grayscale and provide readable labels plus a simple tabular fallback.
 
-Support is contextual rather than a floating chatbot. A message names the model element or issue it is about, cites the evidence, and offers one next action. Learner-requested support and context-aware support are separate study environments configured in `/admin`.
+Support is contextual rather than a floating chatbot. A message names the model element or issue it is about, cites the evidence, and offers one next action. Integrated AI receives structured model context and can highlight validated node or link targets; it never edits the model. The no-AI and external-AI conditions do not expose the integrated guide.
 
 ## Administration at `/admin`
 
 The admin page is a quiet study-operations table. Use `project` everywhere in the interface.
 
-- Show the three study environments in a simple comparison row.
+- Show the three study conditions in a simple comparison row.
 - Show the current default environment.
-- Assign one of the three support modes to each local project.
+- Assign one of the three AI-access conditions to each local project.
 - Make the environment assignment visible in the project header.
 - Explain that local assignments are stored on the current device until authenticated persistence is added.
 - Avoid a second dashboard, decorative icons, or colourful condition cards.

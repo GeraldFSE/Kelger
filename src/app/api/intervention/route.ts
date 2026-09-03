@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { DEFAULT_OLLAMA_MODEL, fallbackInterventionMessage, getGraphDiagnostics, graphContextForPrompt, normalizeInterventionRequest, safeTargetIds, chooseIntervention, type InterventionDecision, type InterventionRequest } from "@/lib/intervention";
+import { DEFAULT_OLLAMA_MODEL, getGraphDiagnostics, graphContextForPrompt, normalizeInterventionRequest, promptTypeForAction, safeTargetIds, chooseIntervention, type InterventionDecision, type InterventionRequest } from "@/lib/intervention";
 
 export const runtime = "nodejs";
 
@@ -17,20 +17,21 @@ function actionInstruction(action: InterventionDecision["action"]) {
     metacognitive_prompt: "Ask one reflective question that helps the learner inspect their own reasoning.",
     socratic_question: "Write exactly one concrete, answerable Systems Dynamics question ending with a question mark. Do not state the answer.",
     targeted_hint: "Write one narrow hint pointing to the supplied model issue. Do not provide the complete answer.",
-    explanation: "Give a short explanation of the supplied local issue and the relevant Systems Dynamics concept.",
-    direct_correction: "Describe only the supplied local correction as a reversible suggestion. Never rewrite the whole model.",
     observe: "Return no learner-facing message.",
   }[action];
 }
 
 function buildPrompt(request: InterventionRequest, decision: InterventionDecision, diagnostics: ReturnType<typeof getGraphDiagnostics>) {
   const approvedTargets = request.nodes
-    .filter((node) => decision.targetIds.includes(node.id))
+    .filter((node) => decision.targetNodeIds.includes(node.id))
     .map((node) => ({ id: node.id, label: node.label, kind: node.kind }));
+  const approvedLinks = request.edges
+    .filter((edge) => decision.targetLinkIds.includes(edge.id))
+    .map((edge) => ({ id: edge.id, from: edge.from, to: edge.to, polarity: edge.polarity }));
   return [
     "You are a concise Systems Dynamics learning assistant inside a modelling editor.",
-    `Approved support level: ${decision.action}. ${actionInstruction(decision.action)}`,
-    `Approved targets: ${JSON.stringify(approvedTargets)}. If a target is supplied, mention its exact label. Only refer to these targets or the supplied issue.`,
+    `Approved prompt type: ${decision.action}. ${actionInstruction(decision.action)}`,
+    `Approved targets: ${JSON.stringify({ nodes: approvedTargets, links: approvedLinks })}. If a target is supplied, mention its exact label. Only refer to these targets or the supplied issue.`,
     "Use only the JSON context below. Do not invent variables, links, equations, or learner history.",
     "Return plain text only, in at most 3 short sentences. No greeting, markdown, complete model, or generic motivational speech.",
     graphContextForPrompt(request, diagnostics),
@@ -70,7 +71,7 @@ function isSafePhrase(message: string, action: InterventionDecision["action"], r
   if (message.includes("```") || /\b(?:complete model|whole model|for example|e\.g\.|here is)\b/i.test(message)) return false;
   if ((action === "socratic_question" || action === "metacognitive_prompt") && !message.trim().endsWith("?")) return false;
   const targetLabels = request.nodes
-    .filter((node) => decision.targetIds.includes(node.id))
+    .filter((node) => decision.targetNodeIds.includes(node.id))
     .map((node) => node.label.trim().toLowerCase())
     .filter(Boolean);
   if (targetLabels.length && !targetLabels.some((label) => message.toLowerCase().includes(label))) return false;
@@ -85,24 +86,19 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid intervention request" }, { status: 400 });
   }
   if (!input) return NextResponse.json({ error: "Invalid intervention request" }, { status: 400 });
+  if (input.condition !== "integrated_ai") return NextResponse.json({ error: "Integrated AI is not enabled for this condition" }, { status: 403 });
 
   const diagnostics = input.diagnostics ?? getGraphDiagnostics(input.nodes, input.edges);
   const decision = chooseIntervention({ ...input, diagnostics });
-  const scopedDecision = { ...decision, targetIds: safeTargetIds(input, decision) };
+  const scopedDecision = { ...decision, ...safeTargetIds(input, decision) };
   if (scopedDecision.action === "observe") {
-    return NextResponse.json({ decision: scopedDecision, message: null, source: "policy" });
+    return NextResponse.json({ decision: scopedDecision, message: null, source: "policy", targetNodeIds: scopedDecision.targetNodeIds, targetLinkIds: scopedDecision.targetLinkIds, promptType: null });
   }
 
   const ollamaMessage = await phraseWithOllama(input, scopedDecision, diagnostics);
   if (ollamaMessage && isSafePhrase(ollamaMessage, scopedDecision.action, input, scopedDecision)) {
-    return NextResponse.json({ decision: scopedDecision, message: ollamaMessage, source: "ollama", model: ollamaModel() });
+    return NextResponse.json({ decision: scopedDecision, message: ollamaMessage, source: "ollama", model: ollamaModel(), targetNodeIds: scopedDecision.targetNodeIds, targetLinkIds: scopedDecision.targetLinkIds, promptType: promptTypeForAction(scopedDecision.action) });
   }
 
-  return NextResponse.json({
-    decision: scopedDecision,
-    message: fallbackInterventionMessage(input, scopedDecision, diagnostics),
-    source: "fallback",
-    model: ollamaModel(),
-    notice: "Local AI phrasing was unavailable or outside the safe response shape, so the local policy used a safe fallback message.",
-  });
+  return NextResponse.json({ error: "Integrated AI is unavailable. Start Ollama and try again.", code: "AI_UNAVAILABLE" }, { status: 503 });
 }

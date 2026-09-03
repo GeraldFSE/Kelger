@@ -6,11 +6,11 @@ This document shows the intended product shape behind the current prototype. A n
 
 ```mermaid
 flowchart LR
-    Landing[UTC2704 landing<br/>/] --> Research[Research + two tracks]
+    Landing[Public study overview<br/>/] --> Research[Research question + conditions]
     Landing --> StudioEntry[Studio entry<br/>/studio]
     StudioEntry --> Session[Project editor<br/>/studio/:sessionId]
     Identity[Sign-in<br/>/sign-in] --> AccountAnalytics[Account analytics<br/>/account/analytics]
-    Admin[Study admin console<br/>/admin] --> Config[Study condition assignment]
+    Admin[Facilitator console<br/>/admin] --> Config[Project condition assignment]
     AdminAnalytics[Admin analytics<br/>/admin/analytics] --> Config
     Config --> Session
     Research --> Session
@@ -20,11 +20,11 @@ flowchart LR
     Identity --> AdminAnalytics
 ```
 
-The landing page explains the programme and routes people into the product. The Studio entry page is the transition into work, while the project route owns the actual modelling experience.
+The landing page explains the single pilot study and routes people into the product. The Studio entry page is the transition into projects, while the project route owns the actual modelling experience.
 
 All product routes are gated by the shared authentication provider. With InsForge configured, identities use InsForge Auth and SSR cookies. Without it, the prototype uses a local email identity so offline work remains testable. Presence data is read from that identity; name, avatar, and cursor color are editable only on `/profile`.
 
-Study condition assignment and the research rationale are described in [Study environments](./study-environments.md). The current `/admin` console lists users known to the current browser and supports user-level overrides plus project fallbacks. It remains intentionally local-only until facilitator auth, a protected InsForge user directory, and InsForge RLS are configured.
+Study condition assignment and the research rationale are described in [Study conditions](./study-environments.md). The current `/admin` console lists users known to the current browser and supports project assignments plus optional user overrides for routing tests. It remains intentionally local-only until facilitator auth, a protected InsForge user directory, and InsForge RLS are configured.
 
 The analytics routes are read-only summaries over the same local project and study configuration. They do not create a second telemetry system: account analytics summarizes the signed-in user's available local project state, while admin analytics summarizes known users, routing, and model readiness. Cross-device analytics and consented research traces require a separately approved InsForge-backed data model.
 
@@ -64,37 +64,33 @@ flowchart LR
 
 Stocks are state variables with an initial level. Flow equations are evaluated against the current stock and numeric variable values at every time step, then the connected rates are integrated into the next stock level. Causal arrows that do not connect a flow and a stock remain available to formulas but do not change stock accounting. The local runner reports missing or invalid equations and incomplete stock-flow connections instead of fabricating a trend.
 
-## Context-aware intervention
+## Integrated AI support
 
 ```mermaid
 flowchart TD
-    Event[Model edit, pause, issue, or simulation result]
-    Context[Project context<br/>recent actions + model structure]
+    Event[Explicit help request or simulation]
+    Context[Structured project context<br/>graph + revision + task state]
     Policy[Frozen intervention policy]
-    Ladder{Choose one level}
-    Observe[Observe]
+    Ladder{Choose one prompt type}
     Prompt[Metacognitive prompt]
     Socratic[Socratic question]
     Hint[Targeted hint]
-    Explain[Explanation]
-    Correct[Direct correction]
-    Phrase[Optional server-side phrasing]
+    Phrase[Server-side Ollama phrasing]
+    Focus[Validated node/link focus]
     Trace[Consented study trace]
 
     Event --> Context --> Policy --> Ladder
-    Ladder --> Observe
     Ladder --> Prompt
     Ladder --> Socratic
     Ladder --> Hint
-    Ladder --> Explain
-    Ladder --> Correct
     Policy --> Phrase
     Phrase --> UI[Guide surface]
+    Policy --> Focus
     Policy --> Trace
 ```
 
-The policy chooses the support level and grounding targets. Any language model should phrase only that approved action; it must not invent graph facts, silently alter the model, or decide to skip the ladder. The trace stores the event, selected level, target node or edge, learner response, and outcome only after the appropriate consent flow.
+The policy chooses the prompt type and grounding targets. Ollama only phrases that approved action; it must not invent graph facts, silently alter the model, or produce a complete model. The trace stores the event, prompt, targets, learner response, and outcome only after the appropriate consent flow.
 
-The current local implementation keeps this boundary in `/api/intervention`: `local-rules-v1` selects the action, then a server-only Ollama call phrases it using the bounded graph context. The installed low-resource default is `llama3.2:latest`; malformed or unavailable model output receives an explicit safe fallback message. Reactive requests and autonomous event checks are functional, but this is not yet the offline-trained classifier proposed for the final autonomous evaluation.
+The current local implementation keeps this boundary in `/api/intervention`: `local-rules-v1` selects a prompt type, then a server-only Ollama call phrases it using bounded graph, revision, task-stage, prediction, and simulation context. The low-resource default is `llama3.2:latest`. Malformed or unavailable output returns a neutral error; there is no hidden rule-based learner message.
 
-The administration path is a routing seam for the experiment, not an intervention itself. The facilitator assigns a signed-in user or project to one condition, and the Studio exposes the effective condition for verification. User assignments override project assignments, which override the default. The evaluation boundary and measures are defined in [Study environments](./study-environments.md).
+The administration path is a routing seam for the experiment, not an intervention itself. The facilitator assigns a project/team to one of `no_ai`, `external_ai`, or `integrated_ai`, and the Studio exposes the effective condition for verification. The evaluation boundary and measures are defined in [Study conditions](./study-environments.md).

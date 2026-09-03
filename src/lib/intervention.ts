@@ -1,8 +1,9 @@
 import type { GraphEdge, GraphNode } from "@/lib/demo-model";
 
-export type StudyCondition = "conventional" | "reactive" | "autonomous";
-export type InterventionTrigger = "request" | "model_change" | "idle" | "simulation";
-export type InterventionAction = "observe" | "metacognitive_prompt" | "socratic_question" | "targeted_hint" | "explanation" | "direct_correction";
+export type StudyCondition = "no_ai" | "external_ai" | "integrated_ai";
+export type InterventionTrigger = "request" | "simulation";
+export type InterventionAction = "observe" | "metacognitive_prompt" | "socratic_question" | "targeted_hint";
+export type IntegratedAIPromptType = "metacognitive" | "socratic" | "targeted_hint";
 
 export type InterventionDiagnostics = {
   errors: string[];
@@ -14,8 +15,14 @@ export type InterventionRequest = {
   condition: StudyCondition;
   trigger: InterventionTrigger;
   question?: string;
-  inactivityMs?: number;
   selectedNodeId?: string;
+  modelRevision?: number;
+  taskStage?: string;
+  learnerPrediction?: string;
+  parameters?: Record<string, number>;
+  delays?: Record<string, number>;
+  recentChanges?: Array<Record<string, unknown>>;
+  simulationRuns?: Array<Record<string, unknown>>;
   nodes: GraphNode[];
   edges: GraphEdge[];
   diagnostics?: InterventionDiagnostics;
@@ -23,7 +30,8 @@ export type InterventionRequest = {
 
 export type InterventionDecision = {
   action: InterventionAction;
-  targetIds: string[];
+  targetNodeIds: string[];
+  targetLinkIds: string[];
   reasonCodes: string[];
   cooldownMs: number;
   policyVersion: string;
@@ -32,7 +40,10 @@ export type InterventionDecision = {
 export type InterventionResponse = {
   decision: InterventionDecision;
   message: string | null;
-  source: "ollama" | "fallback" | "policy";
+  source: "ollama" | "policy";
+  targetNodeIds?: string[];
+  targetLinkIds?: string[];
+  promptType?: IntegratedAIPromptType | null;
   model?: string;
   notice?: string;
 };
@@ -42,8 +53,6 @@ export const INTERVENTION_LADDER: readonly InterventionAction[] = [
   "metacognitive_prompt",
   "socratic_question",
   "targeted_hint",
-  "explanation",
-  "direct_correction",
 ] as const;
 
 export const POLICY_VERSION = "local-rules-v1";
@@ -74,65 +83,47 @@ export function getGraphDiagnostics(nodes: GraphNode[], edges: GraphEdge[]): Int
 }
 
 function selectedTargets(request: InterventionRequest, diagnostics: InterventionDiagnostics) {
-  if (request.selectedNodeId && request.nodes.some((node) => node.id === request.selectedNodeId)) return [request.selectedNodeId];
+  if (request.selectedNodeId && request.nodes.some((node) => node.id === request.selectedNodeId)) return { nodeIds: [request.selectedNodeId], linkIds: [] };
   if (diagnostics.errors.length) {
     const error = diagnostics.errors[0].toLowerCase();
     const target = request.nodes.find((node) => error.includes(node.label.toLowerCase()));
-    if (target) return [target.id];
+    if (target) return { nodeIds: [target.id], linkIds: [] };
   }
-  return request.nodes.slice(0, 1).map((node) => node.id);
+  return { nodeIds: request.nodes.slice(0, 1).map((node) => node.id), linkIds: [] };
 }
 
 export function chooseIntervention(request: InterventionRequest): InterventionDecision {
   const diagnostics = request.diagnostics ?? getGraphDiagnostics(request.nodes, request.edges);
-  const targetIds = selectedTargets(request, diagnostics);
-  const inactivityMs = request.inactivityMs ?? 0;
+  const targets = selectedTargets(request, diagnostics);
   const hasErrors = diagnostics.errors.length > 0;
-  const policyBase = { targetIds, cooldownMs: 15000, policyVersion: POLICY_VERSION };
+  const policyBase = { targetNodeIds: targets.nodeIds, targetLinkIds: targets.linkIds, cooldownMs: 0, policyVersion: POLICY_VERSION };
 
-  if (request.condition === "conventional") {
-    return { ...policyBase, action: "observe", reasonCodes: ["conventional_condition"] };
+  if (request.condition !== "integrated_ai") {
+    return { ...policyBase, action: "observe", reasonCodes: ["integrated_ai_only"] };
   }
 
   if (request.trigger === "request") {
-    if (request.condition === "reactive" && !request.question?.trim()) {
-      return { ...policyBase, action: "targeted_hint", reasonCodes: ["explicit_hint_request"] };
-    }
     if (hasErrors) {
       return { ...policyBase, action: "targeted_hint", reasonCodes: ["explicit_request", "diagnostic_present"] };
     }
     return { ...policyBase, action: "socratic_question", reasonCodes: ["explicit_request"] };
   }
 
-  if (request.condition === "reactive") {
-    return { ...policyBase, action: "observe", reasonCodes: ["reactive_waits_for_request"] };
-  }
-
   if (request.trigger === "simulation" && hasErrors) {
-    return { ...policyBase, action: "targeted_hint", reasonCodes: ["simulation_error", "autonomous_evaluation"] };
-  }
-  if (hasErrors && inactivityMs >= 30000) {
-    return { ...policyBase, action: "explanation", reasonCodes: ["persistent_diagnostic", "possible_impasse"] };
-  }
-  if (hasErrors && inactivityMs >= 8000) {
-    return { ...policyBase, action: "targeted_hint", reasonCodes: ["diagnostic_present", "possible_impasse"] };
-  }
-  if (request.trigger === "idle" && inactivityMs >= 12000 && request.nodes.length >= 2) {
-    return { ...policyBase, action: "metacognitive_prompt", reasonCodes: ["possible_impasse", "no_recent_progress"] };
+    return { ...policyBase, action: "targeted_hint", reasonCodes: ["simulation_error", "integrated_context"] };
   }
 
-  return { ...policyBase, action: "observe", reasonCodes: ["productive_work_possible", "no_intervention_evidence"] };
+  return { ...policyBase, action: "metacognitive_prompt", reasonCodes: ["simulation_complete", "integrated_context"] };
 }
 
 export function normalizeInterventionRequest(value: unknown): InterventionRequest | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const input = value as Partial<InterventionRequest>;
   if (typeof input.sessionId !== "string" || !input.sessionId.trim()) return null;
-  if (input.condition !== "conventional" && input.condition !== "reactive" && input.condition !== "autonomous") return null;
-  if (input.trigger !== "request" && input.trigger !== "model_change" && input.trigger !== "idle" && input.trigger !== "simulation") return null;
+  if (input.condition !== "no_ai" && input.condition !== "external_ai" && input.condition !== "integrated_ai") return null;
+  if (input.trigger !== "request" && input.trigger !== "simulation") return null;
   if (!Array.isArray(input.nodes) || !Array.isArray(input.edges)) return null;
   const question = typeof input.question === "string" ? input.question.trim().slice(0, 1000) : undefined;
-  const inactivityMs = typeof input.inactivityMs === "number" && Number.isFinite(input.inactivityMs) ? Math.max(0, Math.min(input.inactivityMs, 300000)) : 0;
   const nodes = input.nodes.slice(0, 120).filter((node): node is GraphNode => typeof node === "object" && node !== null && typeof node.id === "string" && typeof node.label === "string" && typeof node.kind === "string" && typeof node.x === "number" && Number.isFinite(node.x) && typeof node.y === "number" && Number.isFinite(node.y));
   const edges = input.edges.slice(0, 240).filter((edge): edge is GraphEdge => typeof edge === "object" && edge !== null && typeof edge.id === "string" && typeof edge.from === "string" && typeof edge.to === "string");
   if (nodes.length !== Math.min(input.nodes.length, 120) || edges.length !== Math.min(input.edges.length, 240)) return null;
@@ -148,8 +139,18 @@ export function normalizeInterventionRequest(value: unknown): InterventionReques
     condition: input.condition,
     trigger: input.trigger,
     question,
-    inactivityMs,
     selectedNodeId: typeof input.selectedNodeId === "string" ? input.selectedNodeId.slice(0, 120) : undefined,
+    modelRevision: typeof input.modelRevision === "number" && Number.isFinite(input.modelRevision) ? Math.max(0, Math.round(input.modelRevision)) : undefined,
+    taskStage: typeof input.taskStage === "string" ? input.taskStage.trim().slice(0, 120) : undefined,
+    learnerPrediction: typeof input.learnerPrediction === "string" ? input.learnerPrediction.trim().slice(0, 1000) : undefined,
+    parameters: input.parameters && typeof input.parameters === "object" && !Array.isArray(input.parameters)
+      ? Object.fromEntries(Object.entries(input.parameters).filter(([, value]) => typeof value === "number" && Number.isFinite(value)).slice(0, 40))
+      : undefined,
+    delays: input.delays && typeof input.delays === "object" && !Array.isArray(input.delays)
+      ? Object.fromEntries(Object.entries(input.delays).filter(([, value]) => typeof value === "number" && Number.isFinite(value)).slice(0, 20))
+      : undefined,
+    recentChanges: Array.isArray(input.recentChanges) ? input.recentChanges.slice(0, 20) : undefined,
+    simulationRuns: Array.isArray(input.simulationRuns) ? input.simulationRuns.slice(0, 12) : undefined,
     nodes,
     edges,
     diagnostics,
@@ -159,20 +160,34 @@ export function normalizeInterventionRequest(value: unknown): InterventionReques
 export function graphContextForPrompt(request: InterventionRequest, diagnostics: InterventionDiagnostics) {
   const nodes = request.nodes.map((node) => ({ id: node.id, label: node.label, kind: node.kind, equation: node.equation, initialValue: node.initialValue })).slice(0, 80);
   const edges = request.edges.map((edge) => ({ from: edge.from, to: edge.to, polarity: edge.polarity, label: edge.label })).slice(0, 160);
-  return JSON.stringify({ nodes, edges, diagnostics, selectedNodeId: request.selectedNodeId, learnerQuestion: request.question ?? null });
+  return JSON.stringify({
+    modelRevision: request.modelRevision ?? null,
+    taskStage: request.taskStage ?? null,
+    learnerPrediction: request.learnerPrediction ?? null,
+    parameters: request.parameters ?? {},
+    delays: request.delays ?? {},
+    recentChanges: request.recentChanges ?? [],
+    simulationRuns: request.simulationRuns ?? [],
+    nodes,
+    edges,
+    diagnostics,
+    selectedNodeId: request.selectedNodeId,
+    learnerQuestion: request.question ?? null,
+  });
 }
 
-export function fallbackInterventionMessage(request: InterventionRequest, decision: InterventionDecision, diagnostics: InterventionDiagnostics) {
-  const target = request.nodes.find((node) => node.id === decision.targetIds[0]);
-  const targetLabel = target?.label || "this part of the model";
-  if (decision.action === "metacognitive_prompt") return `What part of ${targetLabel} is still unexplained, and what relationship would make that behaviour visible?`;
-  if (decision.action === "socratic_question") return request.question?.trim() ? `Looking at ${targetLabel}, what would you expect to change first, and why?` : `What would change in ${targetLabel} if the variable feeding it increased?`;
-  if (decision.action === "explanation") return diagnostics.errors[0] ? `${diagnostics.errors[0]}. Check the relevant element and revise it before trusting the model's behaviour.` : `A model is easier to trust when its structure and behaviour explain one another. Inspect ${targetLabel} and connect the next causal step.`;
-  if (decision.action === "targeted_hint") return diagnostics.errors[0] ? `Look at ${targetLabel}: ${diagnostics.errors[0].toLowerCase()}. Fix that local issue, then run the model again.` : `Look closely at ${targetLabel} and the arrow connected to it. What relationship is missing?`;
+export function promptTypeForAction(action: InterventionAction): IntegratedAIPromptType | null {
+  if (action === "metacognitive_prompt") return "metacognitive";
+  if (action === "socratic_question") return "socratic";
+  if (action === "targeted_hint") return "targeted_hint";
   return null;
 }
 
 export function safeTargetIds(request: InterventionRequest, decision: InterventionDecision) {
-  const validIds = new Set(request.nodes.map((node) => node.id));
-  return uniqueIds(decision.targetIds.filter((id) => validIds.has(id)));
+  const validNodeIds = new Set(request.nodes.map((node) => node.id));
+  const validLinkIds = new Set(request.edges.map((edge) => edge.id));
+  return {
+    targetNodeIds: uniqueIds(decision.targetNodeIds.filter((id) => validNodeIds.has(id))),
+    targetLinkIds: uniqueIds(decision.targetLinkIds.filter((id) => validLinkIds.has(id))),
+  };
 }

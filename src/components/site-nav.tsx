@@ -76,7 +76,7 @@ export function SiteNav({ studio = false }: SiteNavProps) {
             <>
               <a className="is-active" href="#main-content">Overview</a>
               <a href="#research">Research</a>
-              <a href="#tracks">The two tracks</a>
+              <a href="#tracks">Three conditions</a>
             </>
           )}
         </nav>

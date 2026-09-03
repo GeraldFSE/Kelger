@@ -256,6 +256,7 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
   const [cursors, setCursors] = useState<Record<string, RemoteCursor>>({});
   const [status, setStatus] = useState<CollaborationStatus>("connecting");
   const [saveState, setSaveState] = useState<"saving" | "saved">("saved");
+  const [revision, setRevision] = useState(fallbackSnapshot.revision);
   const [title, setTitle] = useState(fallbackSnapshot.title);
   const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
 
@@ -263,6 +264,7 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
     const snapshot = { sessionId, title: nextTitle, nodes: nextNodes, edges: nextEdges, revision, updatedAt };
     snapshotRef.current = snapshot;
     revisionRef.current = revision;
+    setRevision(revision);
     setTitle(nextTitle);
     setNodes(nextNodes);
     setEdges(nextEdges);
@@ -877,6 +879,7 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
   return {
     nodes,
     edges,
+    revision,
     title,
     members,
     cursors,

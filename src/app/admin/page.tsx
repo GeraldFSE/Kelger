@@ -3,7 +3,7 @@ import { AdminConsole } from "@/components/admin/admin-console";
 
 export const metadata = {
   title: "Admin | Nodal",
-  description: "Manage study environments for signed-in users and modelling projects.",
+  description: "Manage study conditions for signed-in users and modelling projects.",
 };
 
 export default function AdminPage() {

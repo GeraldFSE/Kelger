@@ -12,7 +12,7 @@ import { getDefaultStudyCondition, getStudyAssignment, getStudyEnvironment, list
 export function AdminAnalytics() {
   const [projects, setProjects] = useState<LocalSession[]>([]);
   const [users, setUsers] = useState<{ id: string }[]>([]);
-  const [defaultCondition, setDefaultCondition] = useState<StudyCondition>("conventional");
+  const [defaultCondition, setDefaultCondition] = useState<StudyCondition>("no_ai");
 
   useEffect(() => {
     const refresh = () => {
@@ -55,9 +55,9 @@ export function AdminAnalytics() {
         </div>
 
         <div className="analytics-grid">
-          <AnalyticsPanel eyebrow="Routing" title="Support modes">
+          <AnalyticsPanel eyebrow="Routing" title="AI access conditions">
             <div className="analytics-bars">
-              {(["conventional", "reactive", "autonomous"] as StudyCondition[]).map((condition) => (
+              {(["no_ai", "external_ai", "integrated_ai"] as StudyCondition[]).map((condition) => (
                 <AnalyticsBar key={condition} label={getStudyEnvironment(condition).label} value={analytics.userModes[condition]} total={Math.max(1, explicitUserTotal)} detail={`${analytics.projectModes[condition]} project assignments`} />
               ))}
             </div>

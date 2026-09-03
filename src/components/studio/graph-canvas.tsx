@@ -54,6 +54,8 @@ type GraphCanvasProps = {
   onEdgesDelete?: (edgeIds: string[]) => void;
   cursors?: Record<string, RemoteCursor>;
   onCursorMove?: (point: { x: number; y: number } | null) => void;
+  highlightedNodeIds?: string[];
+  highlightedEdgeIds?: string[];
 };
 
 type SystemNodeData = {
@@ -64,6 +66,7 @@ type SystemNodeData = {
   onLabelSave?: (id: string, label: string) => void;
   onDraftLabelChange?: (id: string, label: string) => void;
   onContextMenu?: (id: string, position: { x: number; y: number }) => void;
+  isHighlighted: boolean;
 };
 
 type FlowNode = Node<SystemNodeData, "system">;
@@ -168,7 +171,7 @@ function SystemNode({ data, selected }: NodeProps<FlowNode>) {
 
   return (
     <div
-      className={`graph-node graph-node--${graphNode.kind} ${selected ? "is-selected" : ""}`}
+      className={`graph-node graph-node--${graphNode.kind} ${selected ? "is-selected" : ""} ${data.isHighlighted ? "is-ai-highlighted" : ""}`}
       style={{ width, height }}
       role="button"
       tabIndex={0}
@@ -235,7 +238,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
   );
 }
 
-function GraphCanvasInner({ nodes, edges, selectedId, onNodeDoubleClick, editingNodeId = "", onSelect, onNodeEditCancel, onNodeLabelSave, onNodeLabelDraftChange, onCanvasClick, onNodesMove, onNodeContextMenu, onConnect, selectedEdgeId, onEdgeSelect, onEdgeContextMenu, onNodesDelete, onEdgesDelete, cursors = {}, onCursorMove }: GraphCanvasProps) {
+function GraphCanvasInner({ nodes, edges, selectedId, onNodeDoubleClick, editingNodeId = "", onSelect, onNodeEditCancel, onNodeLabelSave, onNodeLabelDraftChange, onCanvasClick, onNodesMove, onNodeContextMenu, onConnect, selectedEdgeId, onEdgeSelect, onEdgeContextMenu, onNodesDelete, onEdgesDelete, cursors = {}, onCursorMove, highlightedNodeIds = [], highlightedEdgeIds = [] }: GraphCanvasProps) {
   const { fitView, getZoom, screenToFlowPosition, zoomIn, zoomOut } = useReactFlow();
   const canvasRef = useRef<HTMLDivElement>(null);
   const limitNoticeTimerRef = useRef<number | null>(null);
@@ -399,16 +402,17 @@ function GraphCanvasInner({ nodes, edges, selectedId, onNodeDoubleClick, editing
       width,
       height,
       measured: { width, height },
-      data: { graphNode: node, onSelect, isEditing: editingNodeId === node.id, onEditCancel: handleEditCancel, onLabelSave: handleLabelSave, onDraftLabelChange: handleDraftLabelChange, onContextMenu: onNodeContextMenu },
+      data: { graphNode: node, onSelect, isEditing: editingNodeId === node.id, onEditCancel: handleEditCancel, onLabelSave: handleLabelSave, onDraftLabelChange: handleDraftLabelChange, onContextMenu: onNodeContextMenu, isHighlighted: highlightedNodeIds.includes(node.id) },
       selected: selectedIds.has(node.id),
       draggable: true,
       selectable: true,
     };
-  }), [dragPositions, draftLabels, editingNodeId, handleDraftLabelChange, handleEditCancel, handleLabelSave, nodes, onNodeContextMenu, onSelect, selectedIds]);
+  }), [dragPositions, draftLabels, editingNodeId, handleDraftLabelChange, handleEditCancel, handleLabelSave, highlightedNodeIds, nodes, onNodeContextMenu, onSelect, selectedIds]);
 
   const flowEdges = useMemo<FlowEdge[]>(() => edges.map((edge) => {
     const selected = edge.id === selectedEdgeId;
-    const stroke = selected ? "#111111" : "#8a8a8a";
+    const highlighted = highlightedEdgeIds.includes(edge.id);
+    const stroke = selected || highlighted ? "#111111" : "#8a8a8a";
     const edgeType = edge.connectionStyle === "straight" ? "straight" : edge.connectionStyle === "bezier" ? "default" : "smoothstep";
     return {
       id: edge.id,
@@ -418,16 +422,16 @@ function GraphCanvasInner({ nodes, edges, selectedId, onNodeDoubleClick, editing
       type: edgeType,
       label: edge.polarity ?? "",
       data: { polarity: edge.polarity, connectionStyle: edge.connectionStyle },
-      className: dragPositions.has(edge.from) || dragPositions.has(edge.to) ? "is-dragging" : undefined,
+      className: [dragPositions.has(edge.from) || dragPositions.has(edge.to) ? "is-dragging" : "", highlightedEdgeIds.includes(edge.id) ? "is-ai-highlighted" : ""].filter(Boolean).join(" ") || undefined,
       selected,
       markerEnd: { type: MarkerType.ArrowClosed, color: stroke, width: 17, height: 17 },
-      style: { stroke, strokeWidth: selected ? 2.2 : 1.6 },
+      style: { stroke, strokeWidth: selected ? 2.2 : highlighted ? 2.4 : 1.6 },
       labelStyle: { fill: selected ? "#111111" : "#666666", fontSize: 12, fontWeight: 600 },
       labelBgStyle: { fill: "#ffffff", fillOpacity: 0.9 },
     };
   // Recreate the edge descriptors while nodes are being dragged so React Flow
   // recalculates every connected path for a multi-node drag frame.
-  }), [dragPositions, edges, selectedEdgeId]);
+  }), [dragPositions, edges, highlightedEdgeIds, selectedEdgeId]);
 
   function getCenter(flowNode: FlowNode) {
     const graphNode = nodeMap.get(flowNode.id);

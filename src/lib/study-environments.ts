@@ -1,6 +1,6 @@
 import { presenceAvatars, type PresenceAvatarId } from "@/lib/presence";
 
-export type StudyCondition = "conventional" | "reactive" | "autonomous";
+export type StudyCondition = "no_ai" | "external_ai" | "integrated_ai";
 
 export type StudyEnvironment = {
   id: StudyCondition;
@@ -13,7 +13,10 @@ export type StudyEnvironment = {
 
 export type StudyAssignment = {
   sessionId: string;
+  teamId: string;
   condition: StudyCondition;
+  taskVersion: string;
+  assignedAt: string;
   updatedAt: string;
 };
 
@@ -40,32 +43,34 @@ type StudyConfig = {
 };
 
 const STUDY_CONFIG_KEY = "utc2704:study-config";
-const DEFAULT_CONDITION: StudyCondition = "conventional";
+const DEFAULT_CONDITION: StudyCondition = "no_ai";
+export const DEFAULT_TASK_VERSION = "inventory-v1";
+export const DEFAULT_TEAM_ID = "pilot-team";
 
 export const STUDY_ENVIRONMENTS: readonly StudyEnvironment[] = [
   {
-    id: "conventional",
-    label: "Conventional",
-    shortLabel: "Editor only",
-    description: "Editor, validation, and simulation are available without graph-aware guidance.",
-    support: "No graph-aware help",
+    id: "no_ai",
+    label: "No AI",
+    shortLabel: "Control",
+    description: "The collaborative editor, validation, and simulation are available without AI support.",
+    support: "No AI support",
     test: "Baseline modelling and Systems Thinking performance.",
   },
   {
-    id: "reactive",
-    label: "Reactive",
-    shortLabel: "Ask for help",
-    description: "Graph-aware support appears after the learner explicitly asks for help.",
-    support: "Learner-initiated help",
-    test: "Whether grounded help improves recovery while preserving agency.",
+    id: "external_ai",
+    label: "External AI",
+    shortLabel: "ChatGPT separate",
+    description: "The same tool is used alongside ordinary ChatGPT in a separate window.",
+    support: "Separate ChatGPT access",
+    test: "Whether generic AI access improves modelling performance.",
   },
   {
-    id: "autonomous",
-    label: "Autonomous",
-    shortLabel: "Context-aware",
-    description: "A policy evaluates relevant modelling events and may stay silent when evidence is weak.",
-    support: "Policy-controlled intervention",
-    test: "Whether timely intervention helps without interrupting productive struggle.",
+    id: "integrated_ai",
+    label: "Integrated AI",
+    shortLabel: "Model-aware",
+    description: "A model-aware assistant uses live graph context and can highlight relevant elements.",
+    support: "Model-aware guidance",
+    test: "Whether live context and visual grounding add value beyond ChatGPT.",
   },
 ] as const;
 
@@ -79,7 +84,14 @@ function parseAssignment(value: unknown): StudyAssignment | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const assignment = value as Partial<StudyAssignment>;
   if (typeof assignment.sessionId !== "string" || !assignment.sessionId.trim() || !isCondition(assignment.condition) || typeof assignment.updatedAt !== "string") return null;
-  return { sessionId: assignment.sessionId, condition: assignment.condition, updatedAt: assignment.updatedAt };
+  return {
+    sessionId: assignment.sessionId,
+    teamId: typeof assignment.teamId === "string" && assignment.teamId.trim() ? assignment.teamId : DEFAULT_TEAM_ID,
+    condition: assignment.condition,
+    taskVersion: typeof assignment.taskVersion === "string" && assignment.taskVersion.trim() ? assignment.taskVersion : DEFAULT_TASK_VERSION,
+    assignedAt: typeof assignment.assignedAt === "string" ? assignment.assignedAt : assignment.updatedAt,
+    updatedAt: assignment.updatedAt,
+  };
 }
 
 function parseUserAssignment(value: unknown): StudyUserAssignment | null {
@@ -253,7 +265,10 @@ export function setStudyAssignment(sessionId: string, condition: StudyCondition)
   const config = readConfig();
   const assignment: StudyAssignment = {
     sessionId: cleanSessionId,
+    teamId: DEFAULT_TEAM_ID,
     condition,
+    taskVersion: DEFAULT_TASK_VERSION,
+    assignedAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };
   writeConfig({

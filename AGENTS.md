@@ -1,8 +1,8 @@
 # AGENTS.md
 
-This repository is the shared implementation space for the UTC2704 project. It combines Team 2's collaborative Vensim work with Team 1's Socratic tutoring direction.
+This repository is the implementation space for the UTC2704 Simfella pilot. It contains one collaborative modelling product and one controlled comparison of three AI-access conditions.
 
-The application has two intentional surfaces:
+The application has distinct product and research surfaces:
 
 - `/`: the public UTC2704 landing site for the whole research programme.
 - `/studio`: the actual Simfella Learning Studio product for creating/opening projects and modelling.
@@ -67,8 +67,8 @@ The existing `client/` and `server/` tree is migration reference material until 
 - `observe` must remain a real no-interruption outcome.
 - LLM output must be grounded in structured model/project context and must not generate a complete model or silently edit one.
 - Model-changing suggestions must be scoped to diagnosed target IDs and require explicit user acceptance.
-- Keep conventional, reactive, and autonomous behavior behind explicit study-condition flags.
-- Treat the editor, collaboration, validation, and SFD simulation as the research instrument. Team 2's evaluation asks whether model state, temporal context, and project history can improve the timing and level of intervention.
+- Keep `no_ai`, `external_ai`, and `integrated_ai` behavior behind explicit study-condition flags. There is no autonomous-timing condition in the revised study.
+- Treat the editor, collaboration, validation, sensitivity/delay analyses, and SFD simulation as the research instrument. The evaluation asks whether model-aware AI integration adds value beyond no AI and separate-window ChatGPT.
 - The proposal's primary three-condition evaluation is individual-use. Do not introduce collaboration as an uncontrolled second independent variable; hold it constant or specify a separate study design.
 - Log policy version, task version, model revision, selected action, target IDs, and learner response when consent and study protocol allow it.
 - Do not include unnecessary personally identifying information in prompts, traces, fixtures, screenshots, or tests.

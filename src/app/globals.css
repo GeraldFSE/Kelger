@@ -565,7 +565,7 @@ button {
 }
 
 .section-heading.compact { max-width: 720px; }
-.tracks-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1.25rem; margin-top: 2.5rem; }
+.tracks-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.25rem; margin-top: 2.5rem; }
 .track-card { min-height: 320px; padding: 1.75rem; border: 1px solid var(--mist); border-radius: 18px; background: var(--panel); box-shadow: var(--shadow-card); transition: border-color 220ms ease, transform 220ms ease, box-shadow 220ms ease; }
 .track-card:hover { border-color: rgba(148, 148, 148, 0.45); box-shadow: var(--shadow-soft); transform: translateY(-4px); }
 .track-card-top { display: flex; align-items: center; justify-content: space-between; }
@@ -1377,6 +1377,9 @@ button {
 .studio-app .graph-node--flow { clip-path: polygon(13% 0, 87% 0, 100% 50%, 87% 100%, 13% 100%, 0 50%); padding-inline: 1.7rem; }
 .studio-app .graph-node:hover { border-color: #626262; background: #fcfcfc; box-shadow: 0 4px 10px rgba(31,31,31,.1); }
 .studio-app .graph-node.is-selected { border-color: var(--signal-deep); background: #f6f6f6; box-shadow: 0 4px 10px rgba(148,148,148,.14); }
+.studio-app .graph-node.is-ai-highlighted { border-color: #111111; box-shadow: 0 0 0 3px rgba(17,17,17,.13); }
+.studio-app .graph-node.is-ai-highlighted.is-selected { box-shadow: 0 0 0 3px rgba(17,17,17,.18), 0 4px 10px rgba(148,148,148,.14); }
+.studio-app .react-flow__edge.is-ai-highlighted .react-flow__edge-path { stroke: #111111; stroke-width: 2.4; }
 .studio-app .graph-node-label { max-width: 100%; color: var(--ink); font-family: var(--font-display), sans-serif; font-size: 14px; font-weight: 600; letter-spacing: -.04em; line-height: 1.15; overflow-wrap: anywhere; text-align: center; white-space: pre-line; }
 .studio-app .graph-node-value { color: #666666; font-family: var(--font-utility), monospace; font-size: 11px; line-height: 1; }
 .studio-app .graph-node-inline-input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 1.7rem !important; resize: none; border: 1px solid var(--signal-deep); border-radius: 7px; background: #fff; padding: .25rem .25rem; color: var(--ink); font-family: var(--font-display), sans-serif; font-size: 12px; font-weight: 600; letter-spacing: -.03em; line-height: 1.15; outline: none; overflow: hidden; text-align: center; white-space: pre-wrap; box-shadow: 0 0 0 3px rgba(148,148,148,.13); }
@@ -2323,6 +2326,21 @@ button {
 .simulation-flow-summary-label { grid-column: 1 / -1; color: #ababab; font-size: .52rem; letter-spacing: .06em; text-transform: uppercase; }
 .simulation-flow-summary span:not(.simulation-flow-summary-label) { display: flex; justify-content: space-between; gap: .6rem; }
 .simulation-flow-summary strong { color: var(--ink-soft); font-weight: 600; }
+.simulation-variation-panel { margin-top: .9rem; border-top: 1px solid #ededed; padding-top: .8rem; }
+.simulation-variation-heading { display: flex; align-items: center; justify-content: space-between; gap: .5rem; color: #999; font-family: var(--font-utility), monospace; font-size: .54rem; text-transform: uppercase; }
+.simulation-variation-row { display: flex; align-items: flex-end; gap: .55rem; margin-top: .65rem; }
+.simulation-variation-row--delay { align-items: center; justify-content: space-between; }
+.simulation-variation-control { min-width: 0; flex: 1; }
+.simulation-variation-control--compact { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: .4rem; max-width: 138px; }
+.simulation-variation-control label { display: block; margin-bottom: .35rem; color: #777; font-size: .61rem; font-weight: 600; }
+.simulation-variation-control .input { min-height: 2rem; padding: .35rem .5rem; font-size: .68rem; }
+.simulation-option-list { display: flex; flex-wrap: wrap; gap: .3rem; }
+.simulation-option-list .button { min-height: 2rem; padding-inline: .5rem; font-size: .59rem; }
+.simulation-control-note { color: #999; font-size: .62rem; line-height: 1.35; }
+.simulation-notes { display: grid; gap: .35rem; margin-top: .9rem; border-top: 1px solid #ededed; padding-top: .8rem; }
+.simulation-notes label { color: #777; font-size: .61rem; font-weight: 600; }
+.simulation-notes .textarea { min-height: 0; resize: vertical; padding: .45rem .5rem; font-size: .66rem; line-height: 1.35; }
+.simulation-notes .textarea + label { margin-top: .25rem; }
 
 @media (prefers-reduced-motion: reduce) {
   .studio-app .canvas-limit-notice,

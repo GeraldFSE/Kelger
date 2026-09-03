@@ -20,8 +20,6 @@ function formatUpdatedAt(updatedAt: string) {
 }
 
 function environmentTone(condition: StudyCondition) {
-  if (condition === "reactive") return "signal" as const;
-  if (condition === "autonomous") return "citrus" as const;
   return "neutral" as const;
 }
 
@@ -57,9 +55,9 @@ function ProjectAssignmentRow({ project, defaultCondition, onSaved }: { project:
           <span>{project.nodeCount} nodes · {project.edgeCount} arrows</span>
         </div>
       </div>
-      <ConditionButtons value={condition} onChange={save} ariaLabel={`Support mode for ${project.title}`} />
+      <ConditionButtons value={condition} onChange={save} ariaLabel={`Study condition for ${project.title}`} />
       <div className="admin-assignment-meta">
-        <Badge tone={environmentTone(condition)}>{existing ? "Project mode" : "Default"}</Badge>
+        <Badge tone={environmentTone(condition)}>{existing ? "Project condition" : "Default"}</Badge>
         <span>{existing ? `Updated ${formatUpdatedAt(existing.updatedAt)}` : "Uses default mode"}</span>
       </div>
     </article>
@@ -101,7 +99,7 @@ function UserRow({ index, user, defaultCondition, onSaved }: { index: number; us
       </TableCell>
       <TableCell className="admin-user-last-seen"><time dateTime={user.lastSeenAt}>{formatUpdatedAt(user.lastSeenAt)}</time></TableCell>
       <TableCell className="admin-user-mode-cell">
-        <ConditionButtons value={condition} onChange={save} hasSelection={Boolean(existing)} ariaLabel={`Support mode for ${user.name}`} />
+      <ConditionButtons value={condition} onChange={save} hasSelection={Boolean(existing)} ariaLabel={`Study condition for ${user.name}`} />
       </TableCell>
       <TableCell className="admin-user-routing-cell">
         {existing ? <Button type="button" size="sm" variant="secondary" onClick={useFallback}>Use project mode</Button> : <Badge tone="neutral">Using project mode</Badge>}
@@ -113,7 +111,7 @@ function UserRow({ index, user, defaultCondition, onSaved }: { index: number; us
 export function AdminConsole() {
   const [projects, setProjects] = useState<LocalSession[]>([]);
   const [users, setUsers] = useState<StudyUser[]>([]);
-  const [defaultCondition, setDefaultCondition] = useState<StudyCondition>("conventional");
+  const [defaultCondition, setDefaultCondition] = useState<StudyCondition>("no_ai");
 
   function refresh() {
     setProjects(listLocalSessions());
@@ -133,9 +131,9 @@ export function AdminConsole() {
     };
   }, []);
 
-  const counts: Record<StudyCondition, number> = { conventional: 0, reactive: 0, autonomous: 0 };
+  const counts: Record<StudyCondition, number> = { no_ai: 0, external_ai: 0, integrated_ai: 0 };
   for (const assignment of listStudyAssignments()) counts[assignment.condition] += 1;
-  const userCounts: Record<StudyCondition, number> = { conventional: 0, reactive: 0, autonomous: 0 };
+  const userCounts: Record<StudyCondition, number> = { no_ai: 0, external_ai: 0, integrated_ai: 0 };
   for (const assignment of listStudyUserAssignments()) userCounts[assignment.condition] += 1;
 
   function changeDefault(condition: StudyCondition) {
@@ -152,8 +150,8 @@ export function AdminConsole() {
         <section className="admin-hero" aria-labelledby="admin-page-title">
           <div>
             <div className="eyebrow"><span className="eyebrow-dot" />Study administration</div>
-            <h1 id="admin-page-title">Project support modes</h1>
-            <p>Set how much guidance each project receives, then make targeted user overrides when needed.</p>
+            <h1 id="admin-page-title">Project study conditions</h1>
+            <p>Assign the AI access level for each project in this pilot.</p>
           </div>
         </section>
 
@@ -165,7 +163,7 @@ export function AdminConsole() {
           <div className="admin-section-heading">
             <div>
               <span className="eyebrow">Projects</span>
-              <h2 id="projects-title">Assign a support mode</h2>
+              <h2 id="projects-title">Assign a condition</h2>
             </div>
             <div className="admin-counts" aria-label="Project assignment counts">
               {STUDY_ENVIRONMENTS.map((environment) => <span key={environment.id}><strong>{counts[environment.id]}</strong>{environment.shortLabel}</span>)}
@@ -177,10 +175,10 @@ export function AdminConsole() {
               <strong>Default for new projects</strong>
               <span>Existing project choices stay unchanged.</span>
             </div>
-            <ConditionButtons value={defaultCondition} onChange={changeDefault} ariaLabel="Default support mode for new projects" />
+            <ConditionButtons value={defaultCondition} onChange={changeDefault} ariaLabel="Default study condition for new projects" />
           </div>
 
-          <div className="admin-mode-legend" aria-label="Available support modes">
+            <div className="admin-mode-legend" aria-label="Available study conditions">
             {STUDY_ENVIRONMENTS.map((environment) => (
               <div key={environment.id} className="admin-mode-legend-item">
                 <strong>{environment.label}</strong>
@@ -197,7 +195,7 @@ export function AdminConsole() {
           ) : (
             <div className="admin-empty-state">
               <strong>No projects yet</strong>
-              <p>Create a project from the Studio entry page, then return here to assign its environment.</p>
+              <p>Create a project from the Studio entry page, then return here to assign its study condition.</p>
               <Button asChild variant="dark" size="sm"><Link href="/studio">Open projects</Link></Button>
             </div>
           )}
@@ -222,7 +220,7 @@ export function AdminConsole() {
                     <TableHead className="admin-user-index-heading">#</TableHead>
                     <TableHead>User</TableHead>
                     <TableHead>Last seen</TableHead>
-                    <TableHead>Support mode</TableHead>
+                    <TableHead>Condition</TableHead>
                     <TableHead className="admin-table-action-heading"><span className="sr-only">Routing</span></TableHead>
                   </TableRow>
                 </TableHeader>

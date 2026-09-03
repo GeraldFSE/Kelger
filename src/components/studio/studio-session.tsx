@@ -22,7 +22,7 @@ import type { GraphEdge, GraphNode } from "@/lib/demo-model";
 import { getPresenceTextColor, useCollaborativeSession, type Collaborator, type SessionPrivacy } from "@/lib/collaborative-session";
 import type { InterventionDiagnostics, InterventionResponse, InterventionTrigger } from "@/lib/intervention";
 import { createSessionFile, parseSessionFile } from "@/lib/session-file";
-import { simulateModel, type SimulationResult } from "@/lib/simulation";
+import { simulateModel, type SimulationOptions, type SimulationResult } from "@/lib/simulation";
 import { getStudyCondition, getStudyEnvironment } from "@/lib/study-environments";
 import { cn } from "@/lib/utils";
 
@@ -30,6 +30,15 @@ type ContextPanel = "inspector" | "issues" | "assistant";
 type NodeMenu = { nodeId: string; x: number; y: number };
 type EdgeMenu = { edgeId: string; x: number; y: number };
 type PendingConnection = { from: string; to: string; x: number; y: number };
+type SimulationRun = SimulationResult & {
+  runId: string;
+  changedVariable: string;
+  variantLabel: string;
+  parameterValue?: number;
+  delay: number;
+  modelRevision: number;
+  occurredAt: string;
+};
 
 const HOTKEY_GROUPS = [
   {
@@ -207,6 +216,9 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
   const [questionOpen, setQuestionOpen] = useState(false);
   const [pendingLinkId, setPendingLinkId] = useState<string | null>(null);
   const [simulation, setSimulation] = useState<SimulationResult | null>(null);
+  const [simulationRuns, setSimulationRuns] = useState<SimulationRun[]>([]);
+  const [learnerPrediction, setLearnerPrediction] = useState("");
+  const [simulationExplanation, setSimulationExplanation] = useState("");
   const [simulationOpen, setSimulationOpen] = useState(false);
   const [isSimulating, setIsSimulating] = useState(false);
   const [nodeMenu, setNodeMenu] = useState<NodeMenu | null>(null);
@@ -227,24 +239,20 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
   const [intervention, setIntervention] = useState<InterventionResponse | null>(null);
   const [interventionLoading, setInterventionLoading] = useState(false);
   const [interventionError, setInterventionError] = useState("");
+  const [highlightedNodeIds, setHighlightedNodeIds] = useState<string[]>([]);
+  const [highlightedEdgeIds, setHighlightedEdgeIds] = useState<string[]>([]);
   const simulationTimerRef = useRef<number | null>(null);
   const interventionAbortRef = useRef<AbortController | null>(null);
-  const autonomousCheckRef = useRef(0);
-  const autonomousModelTimerRef = useRef<number | null>(null);
-  const autonomousIdleTimerRef = useRef<number | null>(null);
-  const modelFingerprintRef = useRef<string | null>(null);
-  const { nodes, edges, title: sessionTitle, members, cursors, addNode, addEdge, moveNodes, formatNodes: formatSessionNodes, updateNode, updateEdge, updateTitle, updateCursor, deleteNodes, deleteEdges, saveState, importSnapshot } = useCollaborativeSession(sessionId, emptyNodes, emptyEdges, privacy);
+  const { nodes, edges, revision, title: sessionTitle, members, cursors, addNode, addEdge, moveNodes, formatNodes: formatSessionNodes, updateNode, updateEdge, updateTitle, updateCursor, deleteNodes, deleteEdges, saveState, importSnapshot } = useCollaborativeSession(sessionId, emptyNodes, emptyEdges, privacy);
   const selectedNode = useMemo(() => nodes.find((node) => node.id === selectedId), [nodes, selectedId]);
   const studyEnvironment = useMemo(() => getStudyEnvironment(studyCondition), [studyCondition]);
-  const effectiveContextPanel = studyCondition === "conventional" && contextPanel === "assistant" ? "inspector" : contextPanel;
+  const effectiveContextPanel = studyCondition !== "integrated_ai" && contextPanel === "assistant" ? "inspector" : contextPanel;
   const announce = useCallback((message: string) => {
     toast(message);
   }, []);
 
-  const requestIntervention = useCallback(async ({ trigger, question, diagnostics, inactivityMs }: { trigger: InterventionTrigger; question?: string; diagnostics?: InterventionDiagnostics; inactivityMs?: number }) => {
-    if (studyCondition === "conventional") return;
-    if (trigger !== "request" && Date.now() - autonomousCheckRef.current < 10000) return;
-    autonomousCheckRef.current = trigger === "request" ? autonomousCheckRef.current : Date.now();
+  const requestIntervention = useCallback(async ({ trigger, question, diagnostics, simulationRuns: requestedSimulationRuns }: { trigger: InterventionTrigger; question?: string; diagnostics?: InterventionDiagnostics; simulationRuns?: Array<Record<string, unknown>> }) => {
+    if (studyCondition !== "integrated_ai") return;
     interventionAbortRef.current?.abort();
     const controller = new AbortController();
     interventionAbortRef.current = controller;
@@ -254,13 +262,37 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
       const response = await fetch("/api/intervention", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ sessionId, condition: studyCondition, trigger, question, inactivityMs, selectedNodeId: selectedId, nodes, edges, diagnostics }),
+        body: JSON.stringify({
+          sessionId,
+          condition: studyCondition,
+          trigger,
+          question,
+          selectedNodeId: selectedId,
+          modelRevision: revision,
+          taskStage: trigger === "simulation" ? "simulation" : "modelling",
+          learnerPrediction,
+          parameters: Object.fromEntries(nodes.flatMap((node) => {
+            const value = Number(node.value?.replace(/,/g, ""));
+            return node.kind === "variable" && Number.isFinite(value) ? [[node.id, value]] : [];
+          })),
+          delays: Object.fromEntries((requestedSimulationRuns ?? []).flatMap((run) => {
+            const name = typeof run.changedVariable === "string" ? run.changedVariable : "";
+            return name.toLowerCase().includes("delay") && typeof run.value === "number" && Number.isFinite(run.value) ? [[name, run.value]] : [];
+          })),
+          recentChanges: [],
+          simulationRuns: requestedSimulationRuns,
+          nodes,
+          edges,
+          diagnostics,
+        }),
         signal: controller.signal,
       });
       if (!response.ok) throw new Error("The guide could not be reached");
       const payload = await response.json() as InterventionResponse;
       if (controller.signal.aborted) return;
       setIntervention(payload);
+      setHighlightedNodeIds(payload.decision.targetNodeIds);
+      setHighlightedEdgeIds(payload.decision.targetLinkIds);
       if (payload.notice) announce(payload.notice);
       if (payload.message) {
         setContextPanel("assistant");
@@ -278,12 +310,10 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
         setInterventionLoading(false);
       }
     }
-  }, [announce, edges, nodes, selectedId, sessionId, studyCondition]);
+  }, [announce, edges, learnerPrediction, nodes, revision, selectedId, sessionId, studyCondition]);
 
   useEffect(() => () => {
     if (simulationTimerRef.current !== null) window.clearTimeout(simulationTimerRef.current);
-    if (autonomousModelTimerRef.current !== null) window.clearTimeout(autonomousModelTimerRef.current);
-    if (autonomousIdleTimerRef.current !== null) window.clearTimeout(autonomousIdleTimerRef.current);
     interventionAbortRef.current?.abort();
   }, []);
 
@@ -296,39 +326,6 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
       window.removeEventListener("utc2704:study-config-changed", refreshCondition);
     };
   }, [sessionId, user?.id]);
-
-  useEffect(() => {
-    if (studyCondition !== "autonomous") {
-      if (autonomousModelTimerRef.current !== null) window.clearTimeout(autonomousModelTimerRef.current);
-      if (autonomousIdleTimerRef.current !== null) window.clearTimeout(autonomousIdleTimerRef.current);
-      modelFingerprintRef.current = null;
-      return;
-    }
-
-    const fingerprint = JSON.stringify({
-      nodes: nodes.map((node) => [node.id, node.label, node.kind, node.x, node.y, node.value, node.equation, node.initialValue]),
-      edges: edges.map((edge) => [edge.id, edge.from, edge.to, edge.polarity, edge.connectionStyle]),
-    });
-    if (modelFingerprintRef.current === fingerprint) return;
-    if (autonomousModelTimerRef.current !== null) window.clearTimeout(autonomousModelTimerRef.current);
-    if (autonomousIdleTimerRef.current !== null) window.clearTimeout(autonomousIdleTimerRef.current);
-    const hasPreviousModel = modelFingerprintRef.current !== null;
-    modelFingerprintRef.current = fingerprint;
-    if (!hasPreviousModel) return;
-
-    autonomousModelTimerRef.current = window.setTimeout(() => {
-      autonomousModelTimerRef.current = null;
-      void requestIntervention({ trigger: "model_change" });
-    }, 1400);
-    autonomousIdleTimerRef.current = window.setTimeout(() => {
-      autonomousIdleTimerRef.current = null;
-      void requestIntervention({ trigger: "idle", inactivityMs: 12000 });
-    }, 12000);
-    return () => {
-      if (autonomousModelTimerRef.current !== null) window.clearTimeout(autonomousModelTimerRef.current);
-      if (autonomousIdleTimerRef.current !== null) window.clearTimeout(autonomousIdleTimerRef.current);
-    };
-  }, [edges, nodes, requestIntervention, studyCondition]);
 
   const exportModel = useCallback(() => {
     const file = createSessionFile(sessionId, sessionTitle, nodes, edges);
@@ -762,6 +759,48 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
     announce(`Now choose a second variable to connect to ${nodes.find((node) => node.id === nodeId)?.label ?? "this variable"}`);
   }
 
+  function createSimulationRun(result: SimulationResult, options: SimulationOptions = {}): SimulationRun {
+    const parameter = options.parameterId ? nodes.find((node) => node.id === options.parameterId) : undefined;
+    const delay = typeof options.delay === "number" && Number.isFinite(options.delay) ? options.delay : 0;
+    const changedVariable = parameter?.label ?? (delay > 0 ? "Delivery delay" : "Baseline");
+    const variantLabel = parameter && typeof options.parameterValue === "number"
+      ? `${parameter.label} = ${options.parameterValue}`
+      : delay > 0
+        ? `Delay = ${delay}`
+        : "Baseline";
+    return {
+      ...result,
+      runId: typeof window !== "undefined" && window.crypto?.randomUUID ? window.crypto.randomUUID() : `run-${Date.now()}`,
+      changedVariable,
+      variantLabel,
+      parameterValue: options.parameterValue,
+      delay,
+      modelRevision: revision,
+      occurredAt: new Date().toISOString(),
+    };
+  }
+
+  function summarizeSimulationRun(run: SimulationRun) {
+    return {
+      runId: run.runId,
+      changedVariable: run.changedVariable,
+      value: run.parameterValue ?? run.delay,
+      modelRevision: run.modelRevision,
+      summaryMetrics: { start: run.initialUsers, end: run.finalUsers, peak: run.peakUsers, netChange: run.netChange },
+      occurredAt: run.occurredAt,
+    };
+  }
+
+  function runSimulationVariant(options: SimulationOptions) {
+    const run = createSimulationRun(simulateModel(nodes, edges, 24, 1, options), options);
+    setSimulation(run);
+    setSimulationRuns((current) => [...current, run].slice(-6));
+    setSimulationOpen(true);
+    if (studyCondition === "integrated_ai") {
+      void requestIntervention({ trigger: "simulation", diagnostics: { errors: run.errors, warnings: run.warnings }, simulationRuns: [...simulationRuns, run].slice(-6).map(summarizeSimulationRun) });
+    }
+  }
+
   function runSimulation() {
     if (isSimulating) return;
     if (nodes.length === 0) {
@@ -771,14 +810,15 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
     setIsSimulating(true);
     simulationTimerRef.current = window.setTimeout(() => {
       simulationTimerRef.current = null;
-      const result = simulateModel(nodes, edges);
-      setSimulation(result);
+      const run = createSimulationRun(simulateModel(nodes, edges), {});
+      setSimulation(run);
+      setSimulationRuns([run]);
       setSimulationOpen(true);
       setIsSimulating(false);
-      const stockCount = result.series.filter((series) => series.kind === "stock").length;
-      announce(result.errors.length ? "Simulation needs attention before it can be trusted" : `Simulation complete · ${stockCount} stock${stockCount === 1 ? "" : "s"} projected`);
-      if (studyCondition === "autonomous") {
-        void requestIntervention({ trigger: "simulation", diagnostics: { errors: result.errors, warnings: result.warnings } });
+      const stockCount = run.series.filter((series) => series.kind === "stock").length;
+      announce(run.errors.length ? "Simulation needs attention before it can be trusted" : `Simulation complete · ${stockCount} stock${stockCount === 1 ? "" : "s"} projected`);
+      if (studyCondition === "integrated_ai") {
+        void requestIntervention({ trigger: "simulation", diagnostics: { errors: run.errors, warnings: run.warnings }, simulationRuns: [summarizeSimulationRun(run)] });
       }
     }, 180);
   }
@@ -900,7 +940,7 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
             {isSaving ? <LoaderCircle className="studio-save-icon spin-icon" size={12} /> : null}
             <span>{isSaving ? "Saving" : "Saved"}</span>
           </div>
-          <Badge className="studio-condition-badge" tone={studyCondition === "reactive" ? "signal" : studyCondition === "autonomous" ? "citrus" : "neutral"} title={studyEnvironment.description}>
+          <Badge className="studio-condition-badge" tone="neutral" title={studyEnvironment.description}>
             {studyEnvironment.label}
           </Badge>
         </div>
@@ -951,7 +991,7 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
         </aside>
 
         <section className="studio-canvas-shell" aria-label="Model editor">
-          <GraphCanvas nodes={nodes} edges={edges} selectedId={selectedId} editingNodeId={editingNodeId} selectedEdgeId={selectedEdgeId} onSelect={handleNodeSelect} onNodeDoubleClick={startInlineNodeEdit} onNodeEditCancel={cancelInlineNodeEdit} onNodeLabelSave={saveNodeLabel} onCanvasClick={handleCanvasClick} onNodesMove={moveNodes} onNodeContextMenu={handleNodeContextMenu} onConnect={handleConnect} onEdgeSelect={openEdgeEditor} onEdgeContextMenu={openEdgeEditor} onNodesDelete={handleDeleteNodes} onEdgesDelete={handleDeleteEdges} cursors={cursors} onCursorMove={updateCursor} />
+          <GraphCanvas nodes={nodes} edges={edges} selectedId={selectedId} editingNodeId={editingNodeId} selectedEdgeId={selectedEdgeId} onSelect={handleNodeSelect} onNodeDoubleClick={startInlineNodeEdit} onNodeEditCancel={cancelInlineNodeEdit} onNodeLabelSave={saveNodeLabel} onCanvasClick={handleCanvasClick} onNodesMove={moveNodes} onNodeContextMenu={handleNodeContextMenu} onConnect={handleConnect} onEdgeSelect={openEdgeEditor} onEdgeContextMenu={openEdgeEditor} onNodesDelete={handleDeleteNodes} onEdgesDelete={handleDeleteEdges} cursors={cursors} onCursorMove={updateCursor} highlightedNodeIds={highlightedNodeIds} highlightedEdgeIds={highlightedEdgeIds} />
           <div className="canvas-helper">Tip: select a variable to inspect its role in the system.</div>
         </section>
 
@@ -961,14 +1001,14 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
               <div className="context-tabs" role="tablist" aria-label="Project context">
                 <Button type="button" variant="ghost" size="sm" className={cn("context-tab", effectiveContextPanel === "inspector" && "is-active")} onClick={() => setContextPanel("inspector")} role="tab" aria-selected={effectiveContextPanel === "inspector"}>Inspector</Button>
                 <Button type="button" variant="ghost" size="sm" className={cn("context-tab", effectiveContextPanel === "issues" && "is-active")} onClick={() => setContextPanel("issues")} role="tab" aria-selected={effectiveContextPanel === "issues"}>Issues <span className="context-count">2</span></Button>
-                {studyCondition !== "conventional" ? <Button type="button" variant="ghost" size="sm" className={cn("context-tab", effectiveContextPanel === "assistant" && "is-active")} onClick={() => setContextPanel("assistant")} role="tab" aria-selected={effectiveContextPanel === "assistant"}>Guide</Button> : null}
+                {studyCondition === "integrated_ai" ? <Button type="button" variant="ghost" size="sm" className={cn("context-tab", effectiveContextPanel === "assistant" && "is-active")} onClick={() => setContextPanel("assistant")} role="tab" aria-selected={effectiveContextPanel === "assistant"}>Guide</Button> : null}
               </div>
           <Button type="button" variant="ghost" size="sm" className="context-close-button" aria-label="Close context panel" onClick={() => setPanelOpen(false)}>Close</Button>
             </div>
             <div className="context-body">
-              {effectiveContextPanel === "inspector" && selectedNode ? <InspectorPanel key={selectedNode.id} node={selectedNode} canOfferGuide={studyCondition !== "conventional"} onOpenGuide={() => setContextPanel("assistant")} onUpdateNode={updateNode} /> : null}
+              {effectiveContextPanel === "inspector" && selectedNode ? <InspectorPanel key={selectedNode.id} node={selectedNode} canOfferGuide={studyCondition === "integrated_ai"} onOpenGuide={() => setContextPanel("assistant")} onUpdateNode={updateNode} /> : null}
               {effectiveContextPanel === "issues" ? <IssuesPanel onSelect={(id) => { setSelectedId(id); setContextPanel("inspector"); }} /> : null}
-              {effectiveContextPanel === "assistant" && studyCondition !== "conventional" ? <AssistantPanel condition={studyCondition} response={intervention} loading={interventionLoading} error={interventionError} questionOpen={questionOpen} setQuestionOpen={setQuestionOpen} onRequest={requestIntervention} /> : null}
+              {effectiveContextPanel === "assistant" && studyCondition === "integrated_ai" ? <AssistantPanel response={intervention} loading={interventionLoading} error={interventionError} questionOpen={questionOpen} setQuestionOpen={setQuestionOpen} onRequest={requestIntervention} /> : null}
             </div>
           </aside>
         ) : null}
@@ -1013,7 +1053,7 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <SimulationPanel result={simulation} open={simulationOpen} onClose={() => setSimulationOpen(false)} />
+      <SimulationPanel result={simulation} runs={simulationRuns} parameters={nodes.filter((node) => node.kind === "variable")} learnerPrediction={learnerPrediction} explanation={simulationExplanation} onPredictionChange={setLearnerPrediction} onExplanationChange={setSimulationExplanation} open={simulationOpen} onClose={() => setSimulationOpen(false)} onRunVariant={runSimulationVariant} />
       <HotkeysDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
 
     </div>
@@ -1199,13 +1239,16 @@ function ShareDialog({ open, shareUrl, linkCopied, privacy, onCopy, onPrivacyCha
   );
 }
 
-function SimulationPanel({ result, open, onClose }: { result: SimulationResult | null; open: boolean; onClose: () => void }) {
+function SimulationPanel({ result, runs, parameters, learnerPrediction, explanation, onPredictionChange, onExplanationChange, open, onClose, onRunVariant }: { result: SimulationResult | null; runs: SimulationRun[]; parameters: GraphNode[]; learnerPrediction: string; explanation: string; onPredictionChange: (value: string) => void; onExplanationChange: (value: string) => void; open: boolean; onClose: () => void; onRunVariant: (options: SimulationOptions) => void }) {
+  const [parameterId, setParameterId] = useState(parameters[0]?.id ?? "");
+  const [parameterValue, setParameterValue] = useState("10");
+  const [delayValue, setDelayValue] = useState("1");
   if (!result) return null;
-
   const chartWidth = 370;
   const chartHeight = 122;
+  const chartRuns: Array<SimulationResult & { variantLabel: string; runId?: string }> = runs.length ? runs : [{ ...result, variantLabel: "Current run" }];
   const stockSeries = result.series.filter((series) => series.kind === "stock");
-  const values = stockSeries.flatMap((series) => series.values);
+  const values = chartRuns.flatMap((run) => run.series.filter((series) => series.kind === "stock").flatMap((series) => series.values));
   const minValue = values.length ? Math.min(...values) : 0;
   const maxValue = values.length ? Math.max(...values) : 1;
   const valueRange = Math.max(maxValue - minValue, 1);
@@ -1213,6 +1256,18 @@ function SimulationPanel({ result, open, onClose }: { result: SimulationResult |
   const seriesColors = ["#111111", "#4b4b4b", "#777777", "#9a9a9a"];
   const xForIndex = (index: number) => (index / Math.max(result.points.length - 1, 1)) * chartWidth;
   const yForValue = (value: number) => chartHeight - ((value - minValue) / valueRange) * (chartHeight - 16) - 8;
+
+  function runParameterVariant() {
+    const value = Number(parameterValue);
+    if (!parameterId || !Number.isFinite(value)) return;
+    onRunVariant({ parameterId, parameterValue: value });
+  }
+
+  function runDelayVariant() {
+    const value = Number(delayValue);
+    if (!Number.isFinite(value) || value < 0) return;
+    onRunVariant({ delay: value });
+  }
 
   return (
     <aside className={cn("simulation-panel t-panel-slide", open && "is-open")} aria-label="Simulation results" aria-hidden={!open}>
@@ -1235,6 +1290,34 @@ function SimulationPanel({ result, open, onClose }: { result: SimulationResult |
         </div>
       ) : null}
 
+      <div className="simulation-variation-panel">
+        <div className="simulation-variation-heading"><span className="eyebrow">Compare runs</span><span>{chartRuns.length} saved</span></div>
+        <div className="simulation-variation-row">
+          <div className="simulation-variation-control">
+            <label htmlFor="simulation-parameter">Parameter</label>
+            <div className="simulation-option-list" id="simulation-parameter">
+              {parameters.length ? parameters.map((parameter) => <Button key={parameter.id} type="button" size="sm" variant={parameterId === parameter.id ? "dark" : "secondary"} onClick={() => setParameterId(parameter.id)}>{parameter.label}</Button>) : <span className="simulation-control-note">Add a variable with a numeric value.</span>}
+            </div>
+          </div>
+          <div className="simulation-variation-control simulation-variation-control--compact">
+            <label htmlFor="simulation-parameter-value">Value</label>
+            <Input id="simulation-parameter-value" inputMode="decimal" value={parameterValue} onChange={(event) => setParameterValue(event.target.value)} aria-label="Parameter value" />
+            <Button type="button" size="sm" variant="secondary" onClick={runParameterVariant} disabled={!parameterId || !parameterValue.trim()}>Run</Button>
+          </div>
+        </div>
+        <div className="simulation-variation-row simulation-variation-row--delay">
+          <div className="simulation-variation-control"><label>Delay</label><div className="simulation-option-list" role="group" aria-label="Delay values">{["1", "3", "5"].map((value) => <Button key={value} type="button" size="sm" variant={delayValue === value ? "dark" : "secondary"} onClick={() => setDelayValue(value)}>{value} units</Button>)}</div></div>
+          <Button type="button" size="sm" variant="secondary" onClick={runDelayVariant}>Run delay</Button>
+        </div>
+      </div>
+
+      <div className="simulation-notes">
+        <label htmlFor="simulation-prediction">Initial prediction</label>
+        <Textarea id="simulation-prediction" rows={2} value={learnerPrediction} onChange={(event) => onPredictionChange(event.target.value)} placeholder="What do you expect the model to do?" />
+        <label htmlFor="simulation-explanation">Explanation after comparing</label>
+        <Textarea id="simulation-explanation" rows={2} value={explanation} onChange={(event) => onExplanationChange(event.target.value)} placeholder="What changed, and which structure explains it?" />
+      </div>
+
       {stockSeries.length ? (
         <>
           <div className="simulation-stats">
@@ -1245,15 +1328,18 @@ function SimulationPanel({ result, open, onClose }: { result: SimulationResult |
           <div className="simulation-chart-wrap">
             <svg viewBox={`0 0 ${chartWidth} ${chartHeight}`} role="img" aria-label="Stock levels across the local Euler simulation">
               {[0, 1, 2, 3].map((line) => <line key={line} x1="0" x2={chartWidth} y1={(line / 3) * chartHeight} y2={(line / 3) * chartHeight} className="simulation-grid-line" />)}
-              {stockSeries.map((series, seriesIndex) => {
+              {chartRuns.map((run, runIndex) => {
+                const series = run.series.find((candidate) => candidate.kind === "stock");
+                if (!series) return null;
                 const path = series.values.map((value, index) => `${index === 0 ? "M" : "L"} ${xForIndex(index).toFixed(1)} ${yForValue(value).toFixed(1)}`).join(" ");
-                return <g key={series.id}><path d={path} className="simulation-line" style={{ stroke: seriesColors[seriesIndex % seriesColors.length] }} />{series.values.filter((_, index) => index === 0 || index === series.values.length - 1).map((value, pointIndex) => <circle key={`${series.id}-${pointIndex}`} cx={xForIndex(pointIndex === 0 ? 0 : series.values.length - 1)} cy={yForValue(value)} r="3" className="simulation-point" style={{ stroke: seriesColors[seriesIndex % seriesColors.length] }} />)}</g>;
+                const color = seriesColors[runIndex % seriesColors.length];
+                return <g key={run.runId ?? `${run.variantLabel}-${runIndex}`}><path d={path} className="simulation-line" style={{ stroke: color }} />{series.values.filter((_, index) => index === 0 || index === series.values.length - 1).map((value, pointIndex) => <circle key={`${run.variantLabel}-${pointIndex}`} cx={xForIndex(pointIndex === 0 ? 0 : series.values.length - 1)} cy={yForValue(value)} r="3" className="simulation-point" style={{ stroke: color }} />)}</g>;
               })}
             </svg>
             <div className="simulation-axis"><span>0</span><span>{formatter.format(result.duration / 2)}</span><span>{formatter.format(result.duration)}</span></div>
           </div>
           <div className="simulation-legend">
-            <span>{stockSeries.map((series, index) => <span key={series.id}><i className="legend-swatch" style={{ background: seriesColors[index % seriesColors.length] }} /> {series.label}</span>)}</span>
+            <span>{chartRuns.map((run, index) => <span key={run.runId ?? `${run.variantLabel}-${index}`}><i className="legend-swatch" style={{ background: seriesColors[index % seriesColors.length] }} /> {run.variantLabel}</span>)}</span>
             <span>Peak {formatter.format(result.peakUsers)}</span>
           </div>
           {result.series.some((series) => series.kind === "flow") ? <div className="simulation-flow-summary"><span className="simulation-flow-summary-label">Rates at end</span>{result.series.filter((series) => series.kind === "flow").map((series) => <span key={series.id}><strong>{series.label}</strong> {formatter.format(series.values.at(-1) ?? 0)}</span>)}</div> : null}
@@ -1408,9 +1494,8 @@ function IssuesPanel({ onSelect }: { onSelect: (id: string) => void }) {
   );
 }
 
-function AssistantPanel({ condition, response, loading, error, questionOpen, setQuestionOpen, onRequest }: { condition: "reactive" | "autonomous"; response: InterventionResponse | null; loading: boolean; error: string; questionOpen: boolean; setQuestionOpen: (open: boolean) => void; onRequest: (options: { trigger: InterventionTrigger; question?: string }) => void }) {
+function AssistantPanel({ response, loading, error, questionOpen, setQuestionOpen, onRequest }: { response: InterventionResponse | null; loading: boolean; error: string; questionOpen: boolean; setQuestionOpen: (open: boolean) => void; onRequest: (options: { trigger: InterventionTrigger; question?: string }) => void }) {
   const [question, setQuestion] = useState("");
-  const modeLabel = condition === "reactive" ? "Reactive · Ask when needed" : "Autonomous · Context-aware";
 
   function submitQuestion() {
     const nextQuestion = question.trim();
@@ -1422,7 +1507,7 @@ function AssistantPanel({ condition, response, loading, error, questionOpen, set
 
   return (
     <div className="assistant-panel">
-      <div className="assistant-line"><div><span className="eyebrow">Model guide · {modeLabel}</span><h2>Support that stays with your reasoning.</h2></div></div>
+      <div className="assistant-line"><div><span className="eyebrow">Integrated guide · Ollama</span><h2>Support that stays with your reasoning.</h2></div></div>
       {response?.message ? (
         <div className="assistant-card assistant-card--response">
           <p>{response.message}</p>
@@ -1430,8 +1515,8 @@ function AssistantPanel({ condition, response, loading, error, questionOpen, set
         </div>
       ) : (
         <div className="assistant-card">
-          <p>{condition === "reactive" ? "Ask about a variable, arrow, feedback loop, or simulation result and the guide will inspect the current model." : "The guide checks relevant model events and periods of possible impasse. It may choose to observe and stay quiet."}</p>
-          <span className="assistant-card-note">{condition === "reactive" ? "Nothing is sent until you ask." : "Autonomous checks are grounded in the current graph."}</span>
+          <p>Ask about a variable, arrow, feedback loop, or simulation result and the guide will inspect the current model.</p>
+          <span className="assistant-card-note">Nothing is sent until you ask.</span>
         </div>
       )}
       {loading ? <div className="assistant-loading" role="status"><LoaderCircle className="spin-icon" size={14} /> Reading the current model…</div> : null}
@@ -1448,7 +1533,7 @@ function AssistantPanel({ condition, response, loading, error, questionOpen, set
           <div className="assistant-input-actions"><Button size="sm" onClick={submitQuestion} disabled={loading || !question.trim()}>Ask guide</Button><Button size="sm" variant="ghost" onClick={() => setQuestionOpen(false)}>Cancel</Button></div>
         </div>
       )}
-      <p className="assistant-privacy"><ShieldIcon /> {condition === "reactive" ? "The guide responds only after an explicit request." : "Autonomous support can stay silent when evidence is weak."}</p>
+      <p className="assistant-privacy"><ShieldIcon /> The guide responds only after an explicit request and never edits the model.</p>
     </div>
   );
 }

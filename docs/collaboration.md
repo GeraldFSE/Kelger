@@ -23,7 +23,7 @@ The local transport makes the feature testable without backend credentials, but 
 
 Display name, Fluent avatar, and cursor color are profile properties. They are loaded into the presence payload when a project opens and can only be changed from `/profile`; the editor avatar stack is informational and has no edit action. The current collaborator is labelled `(you)` in the hover name tag.
 
-Collaboration is a product capability, not automatically part of the primary Team 2 comparison. The research proposal describes the three-condition evaluation as individual-use. If a study project permits multiple learners to edit together, collaboration must be held constant across conditions or declared as a separate experimental factor so it does not confound the intervention comparison.
+Collaboration is a product capability held constant across the three conditions. The revised study assigns a whole pilot team to one project condition; the shared model is a team-level observation, while individual post-tests remain individual-level evidence.
 
 ## InsForge setup boundary
 
