@@ -19,6 +19,7 @@ export type SessionPrivacy = "private" | "shared";
 export type Collaborator = {
   id: string;
   label: string;
+  email?: string;
   color: string;
   avatar?: PresenceAvatarId;
   isSelf?: boolean;
@@ -97,6 +98,11 @@ function getSelfId(sessionId: string) {
 function getSelfLabel() {
   const stored = window.sessionStorage.getItem("utc2704:display-name")?.trim();
   return stored || "Guest";
+}
+
+function getSelfEmail() {
+  const stored = window.sessionStorage.getItem("utc2704:display-email")?.trim();
+  return stored || undefined;
 }
 
 function colorForId(id: string) {
@@ -555,7 +561,7 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
     let isActive = true;
     const clientId = getSelfId(sessionId);
     clientIdRef.current = clientId;
-    const self: Collaborator = { id: clientId, label: getSelfLabel(), color: getSelfColor(clientId), avatar: getSelfAvatar(), isSelf: true };
+    const self: Collaborator = { id: clientId, label: getSelfLabel(), email: getSelfEmail(), color: getSelfColor(clientId), avatar: getSelfAvatar(), isSelf: true };
     selfRef.current = self;
     queueMicrotask(() => {
       setMembers([self]);

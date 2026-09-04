@@ -22,7 +22,7 @@ All conditions use the same inventory task, project editor, collaborators, diagn
 | `external_ai` | Simfella plus ordinary ChatGPT in a separate window. In the first pilot, learners do not provide model files or screenshots to ChatGPT. | Tests generic external AI access. |
 | `integrated_ai` | Simfella's server-side Ollama route receives bounded model context and can return concise guidance plus node/link targets for visual highlighting. | Tests model-aware integration against both baselines. |
 
-Study assignments are team-level: `sessionId`, `teamId`, `condition`, `taskVersion`, and `assignedAt`. A project assignment is the default for that project; a user override is available for facilitator testing, but must not silently split one team across conditions.
+Study assignments are team-level: `sessionId`, `teamId`, `condition`, `taskVersion`, and `assignedAt`. An explicit project assignment is the default for that project; users without an explicit project assignment start in the `no_ai` control condition. A user override is available for facilitator testing, but must not silently split one team across conditions.
 
 ## What the product must expose
 

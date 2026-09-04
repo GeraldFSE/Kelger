@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
 import type { Connection } from "@xyflow/react";
 import { ArrowUpRight, Circle, CircleHelp, Cloud, LoaderCircle, Maximize2, Menu, MousePointer2, RotateCcw, Square } from "lucide-react";
@@ -22,11 +22,13 @@ import type { GraphEdge, GraphNode } from "@/lib/demo-model";
 import { getPresenceTextColor, useCollaborativeSession, type Collaborator, type SessionPrivacy } from "@/lib/collaborative-session";
 import type { InterventionDiagnostics, InterventionResponse, InterventionTrigger } from "@/lib/intervention";
 import { createSessionFile, parseSessionFile } from "@/lib/session-file";
+import { updateLocalSessionParticipants, type SessionPerson } from "@/lib/session-registry";
 import { simulateModel, type SimulationOptions, type SimulationResult } from "@/lib/simulation";
 import { getStudyCondition, getStudyEnvironment } from "@/lib/study-environments";
 import { cn } from "@/lib/utils";
 
 type ContextPanel = "inspector" | "issues" | "assistant";
+type NodeScreenRect = { x: number; y: number; width: number; height: number };
 type NodeMenu = { nodeId: string; x: number; y: number };
 type EdgeMenu = { edgeId: string; x: number; y: number };
 type PendingConnection = { from: string; to: string; x: number; y: number };
@@ -210,6 +212,7 @@ function getFormattedNodePositions(nodes: GraphNode[], edges: GraphEdge[]) {
 export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: string; sharedAccess?: boolean }) {
   const { user } = useAuth();
   const [selectedId, setSelectedId] = useState("");
+  const [inspectorAnchor, setInspectorAnchor] = useState<NodeScreenRect | null>(null);
   const [contextPanel, setContextPanel] = useState<ContextPanel>("inspector");
   const [panelOpen, setPanelOpen] = useState(false);
   const [activeTool, setActiveTool] = useState("select");
@@ -243,13 +246,31 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
   const [highlightedEdgeIds, setHighlightedEdgeIds] = useState<string[]>([]);
   const simulationTimerRef = useRef<number | null>(null);
   const interventionAbortRef = useRef<AbortController | null>(null);
+  const participantsSignatureRef = useRef("");
   const { nodes, edges, revision, title: sessionTitle, members, cursors, addNode, addEdge, moveNodes, formatNodes: formatSessionNodes, updateNode, updateEdge, updateTitle, updateCursor, deleteNodes, deleteEdges, saveState, importSnapshot } = useCollaborativeSession(sessionId, emptyNodes, emptyEdges, privacy);
+  const sessionCreator = useMemo<SessionPerson | undefined>(() => user ? { id: user.id, name: user.name, email: user.email, avatar: user.avatar, color: user.color } : undefined, [user]);
+  const sessionMembers = useMemo<SessionPerson[]>(() => members.map((member) => ({ id: member.id, name: member.label, ...(member.email ? { email: member.email } : {}), avatar: member.avatar ?? "person", color: member.color })), [members]);
   const selectedNode = useMemo(() => nodes.find((node) => node.id === selectedId), [nodes, selectedId]);
   const studyEnvironment = useMemo(() => getStudyEnvironment(studyCondition), [studyCondition]);
   const effectiveContextPanel = studyCondition !== "integrated_ai" && contextPanel === "assistant" ? "inspector" : contextPanel;
+  const handleSelectedNodePositionChange = useCallback((position: NodeScreenRect | null) => {
+    setInspectorAnchor((current) => {
+      if (!position && !current) return current;
+      if (position && current && position.x === current.x && position.y === current.y && position.width === current.width && position.height === current.height) return current;
+      return position;
+    });
+  }, []);
   const announce = useCallback((message: string) => {
     toast(message);
   }, []);
+
+  useEffect(() => {
+    if (!sessionMembers.length && !sessionCreator) return;
+    const signature = JSON.stringify({ createdBy: sessionCreator, members: sessionMembers });
+    if (participantsSignatureRef.current === signature) return;
+    participantsSignatureRef.current = signature;
+    updateLocalSessionParticipants(sessionId, sessionMembers, sessionCreator);
+  }, [sessionCreator, sessionId, sessionMembers]);
 
   const requestIntervention = useCallback(async ({ trigger, question, diagnostics, simulationRuns: requestedSimulationRuns }: { trigger: InterventionTrigger; question?: string; diagnostics?: InterventionDiagnostics; simulationRuns?: Array<Record<string, unknown>> }) => {
     if (studyCondition !== "integrated_ai") return;
@@ -991,26 +1012,24 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
         </aside>
 
         <section className="studio-canvas-shell" aria-label="Model editor">
-          <GraphCanvas nodes={nodes} edges={edges} selectedId={selectedId} editingNodeId={editingNodeId} selectedEdgeId={selectedEdgeId} onSelect={handleNodeSelect} onNodeDoubleClick={startInlineNodeEdit} onNodeEditCancel={cancelInlineNodeEdit} onNodeLabelSave={saveNodeLabel} onCanvasClick={handleCanvasClick} onNodesMove={moveNodes} onNodeContextMenu={handleNodeContextMenu} onConnect={handleConnect} onEdgeSelect={openEdgeEditor} onEdgeContextMenu={openEdgeEditor} onNodesDelete={handleDeleteNodes} onEdgesDelete={handleDeleteEdges} cursors={cursors} onCursorMove={updateCursor} highlightedNodeIds={highlightedNodeIds} highlightedEdgeIds={highlightedEdgeIds} />
+          <GraphCanvas nodes={nodes} edges={edges} selectedId={selectedId} editingNodeId={editingNodeId} selectedEdgeId={selectedEdgeId} onSelect={handleNodeSelect} onNodeDoubleClick={startInlineNodeEdit} onNodeEditCancel={cancelInlineNodeEdit} onNodeLabelSave={saveNodeLabel} onCanvasClick={handleCanvasClick} onNodesMove={moveNodes} onNodeContextMenu={handleNodeContextMenu} onConnect={handleConnect} onEdgeSelect={openEdgeEditor} onEdgeContextMenu={openEdgeEditor} onNodesDelete={handleDeleteNodes} onEdgesDelete={handleDeleteEdges} cursors={cursors} onCursorMove={updateCursor} highlightedNodeIds={highlightedNodeIds} highlightedEdgeIds={highlightedEdgeIds} onSelectedNodePositionChange={handleSelectedNodePositionChange} />
           <div className="canvas-helper">Tip: select a variable to inspect its role in the system.</div>
         </section>
 
         {panelOpen ? (
-          <aside className="studio-context t-panel-slide is-open" aria-label="Context panel">
-            <div className="studio-context-header">
-              <div className="context-tabs" role="tablist" aria-label="Project context">
-                <Button type="button" variant="ghost" size="sm" className={cn("context-tab", effectiveContextPanel === "inspector" && "is-active")} onClick={() => setContextPanel("inspector")} role="tab" aria-selected={effectiveContextPanel === "inspector"}>Inspector</Button>
-                <Button type="button" variant="ghost" size="sm" className={cn("context-tab", effectiveContextPanel === "issues" && "is-active")} onClick={() => setContextPanel("issues")} role="tab" aria-selected={effectiveContextPanel === "issues"}>Issues <span className="context-count">2</span></Button>
-                {studyCondition === "integrated_ai" ? <Button type="button" variant="ghost" size="sm" className={cn("context-tab", effectiveContextPanel === "assistant" && "is-active")} onClick={() => setContextPanel("assistant")} role="tab" aria-selected={effectiveContextPanel === "assistant"}>Guide</Button> : null}
-              </div>
-          <Button type="button" variant="ghost" size="sm" className="context-close-button" aria-label="Close context panel" onClick={() => setPanelOpen(false)}>Close</Button>
-            </div>
-            <div className="context-body">
-              {effectiveContextPanel === "inspector" && selectedNode ? <InspectorPanel key={selectedNode.id} node={selectedNode} canOfferGuide={studyCondition === "integrated_ai"} onOpenGuide={() => setContextPanel("assistant")} onUpdateNode={updateNode} /> : null}
-              {effectiveContextPanel === "issues" ? <IssuesPanel onSelect={(id) => { setSelectedId(id); setContextPanel("inspector"); }} /> : null}
-              {effectiveContextPanel === "assistant" && studyCondition === "integrated_ai" ? <AssistantPanel response={intervention} loading={interventionLoading} error={interventionError} questionOpen={questionOpen} setQuestionOpen={setQuestionOpen} onRequest={requestIntervention} /> : null}
-            </div>
-          </aside>
+          <ContextPanelShell
+            effectiveContextPanel={effectiveContextPanel}
+            studyCondition={studyCondition}
+            anchored={effectiveContextPanel === "inspector" && Boolean(selectedNode)}
+            anchor={inspectorAnchor}
+            anchorId={selectedNode?.id}
+            onTabChange={setContextPanel}
+            onClose={() => setPanelOpen(false)}
+          >
+            {effectiveContextPanel === "inspector" && selectedNode ? <InspectorPanel key={selectedNode.id} node={selectedNode} canOfferGuide={studyCondition === "integrated_ai"} onOpenGuide={() => setContextPanel("assistant")} onUpdateNode={updateNode} /> : null}
+            {effectiveContextPanel === "issues" ? <IssuesPanel onSelect={(id) => { setSelectedId(id); setContextPanel("inspector"); }} /> : null}
+            {effectiveContextPanel === "assistant" && studyCondition === "integrated_ai" ? <AssistantPanel response={intervention} loading={interventionLoading} error={interventionError} questionOpen={questionOpen} setQuestionOpen={setQuestionOpen} onRequest={requestIntervention} /> : null}
+          </ContextPanelShell>
         ) : null}
       </main>
 
@@ -1405,6 +1424,143 @@ function PresenceStack({ members }: { members: Collaborator[] }) {
         ))}
       </div>
     </div>
+  );
+}
+
+type PanelPlacement = "right" | "left" | "above" | "below";
+
+function ContextPanelShell({ effectiveContextPanel, studyCondition, anchored, anchor, anchorId, onTabChange, onClose, children }: { effectiveContextPanel: ContextPanel; studyCondition: string; anchored: boolean; anchor: NodeScreenRect | null; anchorId?: string; onTabChange: (panel: ContextPanel) => void; onClose: () => void; children: ReactNode }) {
+  const panelRef = useRef<HTMLElement>(null);
+  const [layout, setLayout] = useState<{ placement: PanelPlacement; style: CSSProperties }>(() => ({
+    placement: "right",
+    style: anchored ? { visibility: "hidden" } : {},
+  }));
+
+  const reposition = useCallback(() => {
+    if (!anchored) return;
+    if (!panelRef.current) {
+      setLayout({ placement: "right", style: { visibility: "hidden" } });
+      return;
+    }
+
+    const resolvedAnchor = anchor ?? (anchorId ? [...document.querySelectorAll<HTMLElement>(".react-flow__node")]
+      .find((element) => element.dataset.id === anchorId)?.getBoundingClientRect() : undefined);
+    if (!resolvedAnchor) {
+      setLayout({ placement: "right", style: { visibility: "hidden" } });
+      return;
+    }
+
+    const viewportWidth = window.innerWidth;
+    const viewportHeight = window.innerHeight;
+    if (viewportWidth <= 720) {
+      setLayout({
+        placement: "below",
+        style: {
+          bottom: 12,
+          left: 12,
+          maxHeight: "calc(100vh - 24px)",
+          right: 12,
+          top: "auto",
+          visibility: "visible",
+          width: "auto",
+        },
+      });
+      return;
+    }
+
+    const panelRect = panelRef.current.getBoundingClientRect();
+    const panelWidth = panelRect.width || 320;
+    const panelHeight = panelRect.height || 420;
+    const gap = 12;
+    const inset = 12;
+    const rightSpace = viewportWidth - (resolvedAnchor.x + resolvedAnchor.width) - gap;
+    const leftSpace = resolvedAnchor.x - gap;
+    const centeredTop = resolvedAnchor.y + resolvedAnchor.height / 2 - panelHeight / 2;
+    const sideFitsVertically = centeredTop >= inset && centeredTop + panelHeight <= viewportHeight - inset;
+    const belowTop = resolvedAnchor.y + resolvedAnchor.height + gap;
+    const aboveTop = resolvedAnchor.y - panelHeight - gap;
+    const belowFits = belowTop + panelHeight <= viewportHeight - inset;
+    const aboveFits = aboveTop >= inset;
+    const maxLeft = Math.max(inset, viewportWidth - panelWidth - inset);
+    const maxTop = Math.max(inset, viewportHeight - panelHeight - inset);
+    const clamp = (value: number, minimum: number, maximum: number) => Math.min(Math.max(value, minimum), maximum);
+
+    let placement: PanelPlacement;
+    let left: number;
+    let top: number;
+    if (rightSpace >= panelWidth && sideFitsVertically) {
+      placement = "right";
+      left = resolvedAnchor.x + resolvedAnchor.width + gap;
+      top = centeredTop;
+    } else if (leftSpace >= panelWidth && sideFitsVertically) {
+      placement = "left";
+      left = resolvedAnchor.x - panelWidth - gap;
+      top = centeredTop;
+    } else if (belowFits) {
+      placement = "below";
+      left = clamp(resolvedAnchor.x + resolvedAnchor.width / 2 - panelWidth / 2, inset, maxLeft);
+      top = belowTop;
+    } else if (aboveFits) {
+      placement = "above";
+      left = clamp(resolvedAnchor.x + resolvedAnchor.width / 2 - panelWidth / 2, inset, maxLeft);
+      top = aboveTop;
+    } else if (rightSpace >= panelWidth) {
+      placement = "right";
+      left = resolvedAnchor.x + resolvedAnchor.width + gap;
+      top = clamp(centeredTop, inset, maxTop);
+    } else if (leftSpace >= panelWidth) {
+      placement = "left";
+      left = resolvedAnchor.x - panelWidth - gap;
+      top = clamp(centeredTop, inset, maxTop);
+    } else if (viewportHeight - (resolvedAnchor.y + resolvedAnchor.height) >= resolvedAnchor.y) {
+      placement = "below";
+      left = clamp(resolvedAnchor.x + resolvedAnchor.width / 2 - panelWidth / 2, inset, maxLeft);
+      top = clamp(belowTop, inset, maxTop);
+    } else {
+      placement = "above";
+      left = clamp(resolvedAnchor.x + resolvedAnchor.width / 2 - panelWidth / 2, inset, maxLeft);
+      top = clamp(aboveTop, inset, maxTop);
+    }
+
+    setLayout({
+      placement,
+      style: {
+        bottom: "auto",
+        left: `${Math.round(left)}px`,
+        right: "auto",
+        top: `${Math.round(top)}px`,
+        visibility: "visible",
+      },
+    });
+  }, [anchor, anchorId, anchored]);
+
+  useLayoutEffect(() => {
+    const frame = window.requestAnimationFrame(reposition);
+    if (anchored) window.addEventListener("resize", reposition);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      if (anchored) window.removeEventListener("resize", reposition);
+    };
+  }, [anchored, reposition]);
+
+  return (
+    <aside
+      ref={panelRef}
+      className={cn("studio-context t-panel-slide is-open", anchored ? "studio-context--anchored" : "studio-context--utility")}
+      data-placement={layout.placement}
+      style={anchored ? layout.style : undefined}
+      aria-label="Context panel"
+    >
+      <div className="studio-context-header">
+        <div className="context-tabs" role="tablist" aria-label="Project context">
+          <Button type="button" variant="ghost" size="sm" className={cn("context-tab", effectiveContextPanel === "inspector" && "is-active")} onClick={() => onTabChange("inspector")} role="tab" aria-selected={effectiveContextPanel === "inspector"}>Inspector</Button>
+          <Button type="button" variant="ghost" size="sm" className={cn("context-tab", effectiveContextPanel === "issues" && "is-active")} onClick={() => onTabChange("issues")} role="tab" aria-selected={effectiveContextPanel === "issues"}>Issues <span className="context-count">2</span></Button>
+          {studyCondition === "integrated_ai" ? <Button type="button" variant="ghost" size="sm" className={cn("context-tab", effectiveContextPanel === "assistant" && "is-active")} onClick={() => onTabChange("assistant")} role="tab" aria-selected={effectiveContextPanel === "assistant"}>Guide</Button> : null}
+        </div>
+        <Button type="button" variant="ghost" size="sm" className="context-close-button" aria-label="Close context panel" onClick={onClose}>Close</Button>
+      </div>
+      <div className="context-body">{children}</div>
+    </aside>
   );
 }
 

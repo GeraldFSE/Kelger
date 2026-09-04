@@ -1,8 +1,17 @@
 import type { GraphEdge, GraphNode } from "@/lib/demo-model";
 import type { SessionPrivacy } from "@/lib/collaborative-session";
+import { presenceAvatars, type PresenceAvatarId } from "@/lib/presence";
 
 const SESSION_INDEX_KEY = "utc2704:sessions";
 const SESSION_SNAPSHOT_PREFIX = "utc2704:session:";
+
+export type SessionPerson = {
+  id: string;
+  name: string;
+  email?: string;
+  avatar: PresenceAvatarId;
+  color: string;
+};
 
 export type LocalSession = {
   sessionId: string;
@@ -14,6 +23,8 @@ export type LocalSession = {
   edgeCount: number;
   nodes: GraphNode[];
   edges: GraphEdge[];
+  createdBy?: SessionPerson;
+  members?: SessionPerson[];
 };
 
 type SessionIndexEntry = Omit<LocalSession, "nodes" | "edges">;
@@ -28,6 +39,24 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isPrivacy(value: unknown): value is SessionPrivacy {
   return value === "private" || value === "shared";
+}
+
+function parseSessionPerson(value: unknown): SessionPerson | null {
+  if (!isRecord(value)) return null;
+  const email = typeof value.email === "string" && value.email.trim() ? value.email.trim().toLowerCase() : undefined;
+  if (typeof value.id !== "string" || !value.id.trim() || typeof value.name !== "string" || !value.name.trim()
+    || typeof value.avatar !== "string" || !presenceAvatars.some((avatar) => avatar.id === value.avatar)
+    || typeof value.color !== "string" || !/^#[0-9a-f]{6}$/i.test(value.color)) return null;
+  return { id: value.id.trim(), name: value.name.trim(), ...(email ? { email } : {}), avatar: value.avatar as PresenceAvatarId, color: value.color };
+}
+
+function parseSessionMembers(value: unknown) {
+  if (!Array.isArray(value)) return undefined;
+  const members = value.flatMap((item) => {
+    const member = parseSessionPerson(item);
+    return member ? [member] : [];
+  });
+  return members.length ? members.slice(0, 24) : undefined;
 }
 
 function projectDefaultTitle(sessionId: string) {
@@ -98,6 +127,8 @@ function readIndex(): SessionIndexEntry[] {
     if (!Array.isArray(parsed)) return [];
     return parsed.flatMap((value) => {
       if (!isRecord(value) || typeof value.sessionId !== "string" || !value.sessionId.trim()) return [];
+      const createdBy = parseSessionPerson(value.createdBy);
+      const members = parseSessionMembers(value.members);
       return [{
         sessionId: value.sessionId,
         title: normalizeProjectTitle(typeof value.title === "string" ? value.title : undefined, value.sessionId),
@@ -106,6 +137,8 @@ function readIndex(): SessionIndexEntry[] {
         updatedAt: typeof value.updatedAt === "string" && !Number.isNaN(Date.parse(value.updatedAt)) ? value.updatedAt : new Date(0).toISOString(),
         nodeCount: typeof value.nodeCount === "number" && Number.isFinite(value.nodeCount) ? Math.max(0, Math.floor(value.nodeCount)) : 0,
         edgeCount: typeof value.edgeCount === "number" && Number.isFinite(value.edgeCount) ? Math.max(0, Math.floor(value.edgeCount)) : 0,
+        ...(createdBy ? { createdBy } : {}),
+        ...(members ? { members } : {}),
       } satisfies SessionIndexEntry];
     }).slice(0, 200);
   } catch {
@@ -154,8 +187,22 @@ export function rememberLocalSession(entry: Pick<SessionIndexEntry, "sessionId" 
     updatedAt: entryUpdatedAt ?? existing?.updatedAt ?? new Date().toISOString(),
     nodeCount: entry.nodeCount ?? existing?.nodeCount ?? 0,
     edgeCount: entry.edgeCount ?? existing?.edgeCount ?? 0,
+    ...(entry.createdBy ?? existing?.createdBy ? { createdBy: entry.createdBy ?? existing?.createdBy } : {}),
+    ...(entry.members ?? existing?.members ? { members: entry.members ?? existing?.members } : {}),
   };
   writeIndex([next, ...current.filter((item) => item.sessionId !== entry.sessionId)]);
+}
+
+export function updateLocalSessionParticipants(sessionId: string, members: SessionPerson[], createdBy?: SessionPerson) {
+  if (typeof window === "undefined" || !sessionId) return;
+  const existing = readIndex().find((entry) => entry.sessionId === sessionId);
+  if (!existing) return;
+  const normalizedMembers = members.flatMap((member) => parseSessionPerson(member) ? [member] : []).slice(0, 24);
+  rememberLocalSession({
+    ...existing,
+    ...(createdBy ? { createdBy } : {}),
+    members: normalizedMembers,
+  });
 }
 
 export function updateLocalSessionSnapshot(session: Pick<LocalSession, "sessionId" | "title" | "revision" | "updatedAt" | "nodeCount" | "edgeCount">, privacy: SessionPrivacy) {
@@ -223,6 +270,8 @@ export function listLocalSessions(): LocalSession[] {
       updatedAt: snapshot?.updatedAt ?? entry.updatedAt,
       nodeCount: snapshot ? nodes.length : entry.nodeCount,
       edgeCount: snapshot ? edges.length : entry.edgeCount,
+      ...(entry.createdBy ? { createdBy: entry.createdBy } : {}),
+      ...(entry.members ? { members: entry.members } : {}),
       nodes,
       edges,
     };

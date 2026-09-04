@@ -1,6 +1,6 @@
 import type { GraphNodeKind } from "@/lib/demo-model";
 import type { LocalSession } from "@/lib/session-registry";
-import type { StudyAssignment, StudyCondition, StudyUserAssignment } from "@/lib/study-environments";
+import { DEFAULT_USER_CONDITION, type StudyAssignment, type StudyCondition, type StudyUserAssignment } from "@/lib/study-environments";
 
 export type ModelAnalytics = {
   projects: number;
@@ -103,12 +103,10 @@ export function buildAdminAnalytics(
   const model = buildModelAnalytics(sessions);
   const userModes = emptyConditionCounts();
   const projectModes = emptyConditionCounts();
-  const userIds = new Set(users.map((user) => user.id));
   const projectIds = new Set(sessions.map((session) => session.sessionId));
 
-  for (const assignment of userAssignments) {
-    if (userIds.has(assignment.userId)) userModes[assignment.condition] += 1;
-  }
+  const assignmentsByUser = new Map(userAssignments.map((assignment) => [assignment.userId, assignment]));
+  for (const user of users) userModes[assignmentsByUser.get(user.id)?.condition ?? DEFAULT_USER_CONDITION] += 1;
   for (const assignment of projectAssignments) {
     if (projectIds.has(assignment.sessionId)) projectModes[assignment.condition] += 1;
   }

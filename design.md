@@ -176,7 +176,7 @@ Arrow creation starts from a node handle or the arrow tool. After the target is 
 
 ## Context and simulation
 
-The inspector, Issues, and Guide panels are contextual and closed by default. Opening one must not cover the whole model or move the selected target out of view.
+The inspector, Issues, and Guide panels are contextual and closed by default. The inspector stays beside its selected node and moves above or below it when the nearby viewport space is tighter; opening one must not cover the whole model or move the selected target out of view.
 
 The local SFD simulation is a small, honest result sheet:
 

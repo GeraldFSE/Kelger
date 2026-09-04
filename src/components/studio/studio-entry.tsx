@@ -6,6 +6,7 @@ import { useRouter } from "@bprogress/next/app";
 import { MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
 
+import { useAuth } from "@/app/providers";
 import { SiteNav } from "@/components/site-nav";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -167,6 +168,7 @@ function SessionCard({ session, onPrivacyChange, onDelete }: { session: LocalSes
 }
 
 export function StudioEntry() {
+  const { user } = useAuth();
   const router = useRouter();
   const [sessions, setSessions] = useState<LocalSession[]>([]);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -197,7 +199,8 @@ export function StudioEntry() {
     }
 
     const sessionId = createSessionId();
-    rememberLocalSession({ sessionId, title });
+    const creator = user ? { id: user.id, name: user.name, email: user.email, avatar: user.avatar, color: user.color } : undefined;
+    rememberLocalSession({ sessionId, title, ...(creator ? { createdBy: creator, members: [creator] } : {}) });
     setSessions(listLocalSessions());
     setIsCreateOpen(false);
     router.push("/studio/" + sessionId);

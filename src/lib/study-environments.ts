@@ -5,7 +5,6 @@ export type StudyCondition = "no_ai" | "external_ai" | "integrated_ai";
 export type StudyEnvironment = {
   id: StudyCondition;
   label: string;
-  shortLabel: string;
   description: string;
   support: string;
   test: string;
@@ -44,6 +43,7 @@ type StudyConfig = {
 
 const STUDY_CONFIG_KEY = "utc2704:study-config";
 const DEFAULT_CONDITION: StudyCondition = "no_ai";
+export const DEFAULT_USER_CONDITION: StudyCondition = "no_ai";
 export const DEFAULT_TASK_VERSION = "inventory-v1";
 export const DEFAULT_TEAM_ID = "pilot-team";
 
@@ -51,7 +51,6 @@ export const STUDY_ENVIRONMENTS: readonly StudyEnvironment[] = [
   {
     id: "no_ai",
     label: "No AI",
-    shortLabel: "Control",
     description: "The collaborative editor, validation, and simulation are available without AI support.",
     support: "No AI support",
     test: "Baseline modelling and Systems Thinking performance.",
@@ -59,7 +58,6 @@ export const STUDY_ENVIRONMENTS: readonly StudyEnvironment[] = [
   {
     id: "external_ai",
     label: "External AI",
-    shortLabel: "ChatGPT separate",
     description: "The same tool is used alongside ordinary ChatGPT in a separate window.",
     support: "Separate ChatGPT access",
     test: "Whether generic AI access improves modelling performance.",
@@ -67,7 +65,6 @@ export const STUDY_ENVIRONMENTS: readonly StudyEnvironment[] = [
   {
     id: "integrated_ai",
     label: "Integrated AI",
-    shortLabel: "Model-aware",
     description: "A model-aware assistant uses live graph context and can highlight relevant elements.",
     support: "Model-aware guidance",
     test: "Whether live context and visual grounding add value beyond ChatGPT.",
@@ -249,6 +246,7 @@ export function getStudyCondition(sessionId: string, userId?: string): StudyCond
   if (userId) {
     const userAssignment = getStudyUserAssignment(userId);
     if (userAssignment) return userAssignment.condition;
+    if (!getStudyAssignment(sessionId)) return DEFAULT_USER_CONDITION;
   }
   return getStudyAssignment(sessionId)?.condition ?? getDefaultStudyCondition();
 }

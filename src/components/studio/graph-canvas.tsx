@@ -56,6 +56,7 @@ type GraphCanvasProps = {
   onCursorMove?: (point: { x: number; y: number } | null) => void;
   highlightedNodeIds?: string[];
   highlightedEdgeIds?: string[];
+  onSelectedNodePositionChange?: (position: { x: number; y: number; width: number; height: number } | null) => void;
 };
 
 type SystemNodeData = {
@@ -238,11 +239,12 @@ export function GraphCanvas(props: GraphCanvasProps) {
   );
 }
 
-function GraphCanvasInner({ nodes, edges, selectedId, onNodeDoubleClick, editingNodeId = "", onSelect, onNodeEditCancel, onNodeLabelSave, onNodeLabelDraftChange, onCanvasClick, onNodesMove, onNodeContextMenu, onConnect, selectedEdgeId, onEdgeSelect, onEdgeContextMenu, onNodesDelete, onEdgesDelete, cursors = {}, onCursorMove, highlightedNodeIds = [], highlightedEdgeIds = [] }: GraphCanvasProps) {
+function GraphCanvasInner({ nodes, edges, selectedId, onNodeDoubleClick, editingNodeId = "", onSelect, onNodeEditCancel, onNodeLabelSave, onNodeLabelDraftChange, onCanvasClick, onNodesMove, onNodeContextMenu, onConnect, selectedEdgeId, onEdgeSelect, onEdgeContextMenu, onNodesDelete, onEdgesDelete, cursors = {}, onCursorMove, highlightedNodeIds = [], highlightedEdgeIds = [], onSelectedNodePositionChange }: GraphCanvasProps) {
   const { fitView, getZoom, screenToFlowPosition, zoomIn, zoomOut } = useReactFlow();
   const canvasRef = useRef<HTMLDivElement>(null);
   const limitNoticeTimerRef = useRef<number | null>(null);
   const zoomNoticeCheckTimerRef = useRef<number | null>(null);
+  const selectedNodePositionTimerRef = useRef<number | null>(null);
   const dragPositionsRef = useRef(new Map<string, { x: number; y: number }>());
   const pendingDragCommitRef = useRef(new Map<string, { x: number; y: number }>());
   const dragSessionActiveRef = useRef(false);
@@ -257,6 +259,7 @@ function GraphCanvasInner({ nodes, edges, selectedId, onNodeDoubleClick, editing
   useEffect(() => () => {
     if (limitNoticeTimerRef.current !== null) window.clearTimeout(limitNoticeTimerRef.current);
     if (zoomNoticeCheckTimerRef.current !== null) window.clearTimeout(zoomNoticeCheckTimerRef.current);
+    if (selectedNodePositionTimerRef.current !== null) window.clearTimeout(selectedNodePositionTimerRef.current);
   }, []);
 
   useEffect(() => {
@@ -323,6 +326,7 @@ function GraphCanvasInner({ nodes, edges, selectedId, onNodeDoubleClick, editing
   }
 
   function handleViewportMove(event: MouseEvent | TouchEvent | null, viewport: { x: number; y: number; zoom: number }) {
+    scheduleSelectedNodePositionReport();
     if (!event) return;
     if (viewport.zoom <= MIN_ZOOM + 0.002) {
       showLimitNotice("minZoom");
@@ -408,6 +412,46 @@ function GraphCanvasInner({ nodes, edges, selectedId, onNodeDoubleClick, editing
       selectable: true,
     };
   }), [dragPositions, draftLabels, editingNodeId, handleDraftLabelChange, handleEditCancel, handleLabelSave, highlightedNodeIds, nodes, onNodeContextMenu, onSelect, selectedIds]);
+
+  const reportSelectedNodePosition = useCallback(() => {
+    if (!onSelectedNodePositionChange) return;
+    const selectedFlowNode = flowNodes.find((node) => node.id === selectedId);
+    const flowElement = canvasRef.current?.querySelector<HTMLElement>(".react-flow");
+    if (!selectedFlowNode) {
+      onSelectedNodePositionChange(null);
+      return;
+    }
+
+    const selectedNodeElement = [...(flowElement?.querySelectorAll<HTMLElement>(".react-flow__node") ?? [])]
+      .find((element) => element.dataset.id === selectedFlowNode.id);
+    if (!selectedNodeElement) {
+      onSelectedNodePositionChange(null);
+      return;
+    }
+
+    const nodeBounds = selectedNodeElement.getBoundingClientRect();
+
+    onSelectedNodePositionChange({
+      x: nodeBounds.left,
+      y: nodeBounds.top,
+      width: nodeBounds.width,
+      height: nodeBounds.height,
+    });
+  }, [flowNodes, onSelectedNodePositionChange, selectedId]);
+
+  const scheduleSelectedNodePositionReport = useCallback(() => {
+    if (!onSelectedNodePositionChange) return;
+    reportSelectedNodePosition();
+    if (selectedNodePositionTimerRef.current !== null) window.clearTimeout(selectedNodePositionTimerRef.current);
+    selectedNodePositionTimerRef.current = window.setTimeout(() => {
+      selectedNodePositionTimerRef.current = null;
+      reportSelectedNodePosition();
+    }, 0);
+  }, [onSelectedNodePositionChange, reportSelectedNodePosition]);
+
+  useEffect(() => {
+    scheduleSelectedNodePositionReport();
+  }, [scheduleSelectedNodePositionReport]);
 
   const flowEdges = useMemo<FlowEdge[]>(() => edges.map((edge) => {
     const selected = edge.id === selectedEdgeId;
@@ -497,6 +541,7 @@ function GraphCanvasInner({ nodes, edges, selectedId, onNodeDoubleClick, editing
         if (!dragSessionActiveRef.current) completedMoves.set(change.id, position);
       }
     }
+    if (changes.some((change) => change.type === "position")) scheduleSelectedNodePositionReport();
     if (completedMoves.size) onNodesMove?.([...completedMoves.entries()].map(([nodeId, position]) => ({ nodeId, position })));
   };
 
@@ -532,6 +577,7 @@ function GraphCanvasInner({ nodes, edges, selectedId, onNodeDoubleClick, editing
     dragPositionsRef.current = new Map(movesById);
     dragSessionActiveRef.current = false;
     setDragPositions(new Map(movesById));
+    scheduleSelectedNodePositionReport();
     const moves = [...movesById.entries()].map(([nodeId, position]) => ({ nodeId, position }));
     if (moves.length) onNodesMove?.(moves);
   };

@@ -7,36 +7,59 @@ import { Button } from "@/components/ui/button";
 
 function HeroSystemMap() {
   return (
-    <div className="hero-system-map" aria-label="A simple systems map showing learning, modelling, and feedback">
-      <div className="map-label map-label-top">learner</div>
-      <div className="map-label map-label-right">model</div>
-      <div className="map-label map-label-bottom">feedback</div>
-      <svg viewBox="0 0 560 440" role="img" aria-hidden="true">
+    <div className="hero-system-map" aria-label="A shared project canvas with three collaborators editing a systems model">
+      <div className="hero-canvas-toolbar" aria-hidden="true">
+        <span className="hero-canvas-toolbar-title"><span className="hero-canvas-status" />Shared project</span>
+        <span>3 collaborators</span>
+      </div>
+      <svg viewBox="0 0 560 400" role="img" aria-hidden="true">
         <defs>
-          <linearGradient id="hero-line" x1="0" x2="1">
-            <stop offset="0" stopColor="#111111" />
-            <stop offset="1" stopColor="#777777" />
-          </linearGradient>
           <marker id="hero-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
-            <path d="M0,0 L8,4 L0,8 z" fill="#111111" />
+            <path d="M0,0 L8,4 L0,8 z" fill="#737373" />
           </marker>
         </defs>
-        <path className="hero-loop" d="M170 98 C330 8, 474 82, 430 220 C395 330, 203 366, 135 242 C106 188, 116 132, 170 98" fill="none" stroke="url(#hero-line)" strokeWidth="3" markerEnd="url(#hero-arrow)" />
-        <path className="hero-link" d="M192 136 L333 185" fill="none" stroke="#111111" strokeWidth="1.5" strokeDasharray="5 7" markerEnd="url(#hero-arrow)" />
-        <path className="hero-link" d="M342 236 L220 298" fill="none" stroke="#111111" strokeWidth="1.5" strokeDasharray="5 7" markerEnd="url(#hero-arrow)" />
-        <circle className="hero-node hero-node-one" cx="155" cy="110" r="45" />
-        <circle className="hero-node hero-node-two" cx="378" cy="205" r="55" />
-        <circle className="hero-node hero-node-three" cx="180" cy="325" r="38" />
-        <text x="155" y="106" textAnchor="middle">ask</text>
-        <text x="155" y="124" textAnchor="middle">a question</text>
-        <text x="378" y="201" textAnchor="middle">make the</text>
-        <text x="378" y="219" textAnchor="middle">model visible</text>
-        <text x="180" y="322" textAnchor="middle">revise</text>
-        <text x="180" y="340" textAnchor="middle">your thinking</text>
-        <text className="hero-r-label" x="478" y="94">R</text>
-        <text className="hero-r-copy" x="478" y="114">learning loop</text>
+        <g className="hero-graph-links">
+          <path d="M179 126 C211 126 208 204 237 204" markerEnd="url(#hero-arrow)" />
+          <path d="M357 204 C385 204 381 126 399 126" markerEnd="url(#hero-arrow)" />
+          <path d="M456 149 C467 190 462 276 357 321" markerEnd="url(#hero-arrow)" />
+          <path d="M237 321 C192 308 180 212 179 149" markerEnd="url(#hero-arrow)" />
+        </g>
+        <g className="hero-graph-node hero-graph-node--demand">
+          <rect x="67" y="105" width="112" height="43" rx="10" />
+          <text className="hero-graph-node-type" x="81" y="120">VARIABLE</text>
+          <text className="hero-graph-node-label" x="81" y="137">Demand</text>
+        </g>
+        <g className="hero-graph-node hero-graph-node--orders">
+          <rect x="237" y="182" width="120" height="43" rx="10" />
+          <text className="hero-graph-node-type" x="251" y="197">FLOW</text>
+          <text className="hero-graph-node-label" x="251" y="214">Order rate</text>
+        </g>
+        <g className="hero-graph-node hero-graph-node--inventory">
+          <rect x="399" y="105" width="114" height="43" rx="10" />
+          <text className="hero-graph-node-type" x="413" y="120">STOCK</text>
+          <text className="hero-graph-node-label" x="413" y="137">Inventory</text>
+        </g>
+        <g className="hero-graph-node hero-graph-node--delay">
+          <rect x="237" y="299" width="120" height="43" rx="10" />
+          <text className="hero-graph-node-type" x="251" y="314">PARAMETER</text>
+          <text className="hero-graph-node-label" x="251" y="331">Delivery delay</text>
+        </g>
+        <g className="hero-cursor hero-cursor--one" transform="translate(119 65) rotate(-7)">
+          <path className="hero-cursor-pointer" d="M2 2 3 25 9 18 15 28 19 25 13 15 24 15Z" />
+          <rect className="hero-cursor-tag" x="20" y="18" width="48" height="20" rx="4" />
+          <text x="44" y="31" textAnchor="middle">Maya</text>
+        </g>
+        <g className="hero-cursor hero-cursor--two" transform="translate(337 159) rotate(5)">
+          <path className="hero-cursor-pointer" d="M2 2 3 25 9 18 15 28 19 25 13 15 24 15Z" />
+          <rect className="hero-cursor-tag" x="20" y="18" width="39" height="20" rx="4" />
+          <text x="39.5" y="31" textAnchor="middle">You</text>
+        </g>
+        <g className="hero-cursor hero-cursor--three" transform="translate(430 258) rotate(-4)">
+          <path className="hero-cursor-pointer" d="M2 2 3 25 9 18 15 28 19 25 13 15 24 15Z" />
+          <rect className="hero-cursor-tag" x="20" y="18" width="46" height="20" rx="4" />
+          <text x="43" y="31" textAnchor="middle">Sam</text>
+        </g>
       </svg>
-      <div className="map-caption">A loop worth returning to</div>
     </div>
   );
 }
@@ -84,10 +107,6 @@ export default function LandingPage() {
       <main id="main-content">
         <section className="landing-hero page-section">
           <div className="hero-copy t-stagger is-shown">
-            <div className="eyebrow t-stagger-line t-stagger-line--1">
-              <span className="eyebrow-dot" />
-              Systems Thinking research studio
-            </div>
             <h1 className="t-stagger-line t-stagger-line--2">Learn systems by making them visible.</h1>
             <p className="hero-lede t-stagger-line t-stagger-line--2">
               Nodal is exploring whether integrating model-aware AI adds value during Systems Thinking and System Dynamics modelling.

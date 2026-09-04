@@ -31,7 +31,7 @@ export function AdminAnalytics() {
   }, []);
 
   const analytics = buildAdminAnalytics(projects, users, listStudyUserAssignments(), listStudyAssignments(), defaultCondition);
-  const explicitUserTotal = Object.values(analytics.userModes).reduce((total, count) => total + count, 0);
+  const userTotal = Math.max(1, analytics.users);
   const explicitProjectTotal = Object.values(analytics.projectModes).reduce((total, count) => total + count, 0);
 
   return (
@@ -58,10 +58,10 @@ export function AdminAnalytics() {
           <AnalyticsPanel eyebrow="Routing" title="AI access conditions">
             <div className="analytics-bars">
               {(["no_ai", "external_ai", "integrated_ai"] as StudyCondition[]).map((condition) => (
-                <AnalyticsBar key={condition} label={getStudyEnvironment(condition).label} value={analytics.userModes[condition]} total={Math.max(1, explicitUserTotal)} detail={`${analytics.projectModes[condition]} project assignments`} />
+                <AnalyticsBar key={condition} label={getStudyEnvironment(condition).label} value={analytics.userModes[condition]} total={userTotal} detail={`${analytics.projectModes[condition]} project assignments`} />
               ))}
             </div>
-            <div className="analytics-inline-note"><strong>{analytics.unassignedUsers}</strong> users use the project/default fallback · default is <strong>{getStudyEnvironment(defaultCondition).label}</strong></div>
+            <div className="analytics-inline-note"><strong>{analytics.unassignedUsers}</strong> users have no explicit override · user default is <strong>No AI</strong></div>
           </AnalyticsPanel>
 
           <AnalyticsPanel eyebrow="Model readiness" title="Stock-and-flow coverage">

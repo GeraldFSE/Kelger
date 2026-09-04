@@ -132,11 +132,13 @@ export function syncPresenceProfile(user: AuthUser | null) {
   if (typeof window === "undefined") return;
   if (!user) {
     window.sessionStorage.removeItem("utc2704:display-name");
+    window.sessionStorage.removeItem("utc2704:display-email");
     window.sessionStorage.removeItem("utc2704:presence-color");
     window.sessionStorage.removeItem("utc2704:presence-avatar");
     return;
   }
   window.sessionStorage.setItem("utc2704:display-name", user.name);
+  window.sessionStorage.setItem("utc2704:display-email", user.email);
   window.sessionStorage.setItem("utc2704:presence-color", user.color);
   window.sessionStorage.setItem("utc2704:presence-avatar", user.avatar);
 }
