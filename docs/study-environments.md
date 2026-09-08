@@ -37,7 +37,7 @@ Study assignments are team-level: `sessionId`, `teamId`, `condition`, `taskVersi
 
 ## Integrated AI boundary
 
-The deterministic local policy selects one approved prompt type: `metacognitive`, `socratic`, or `targeted_hint`. Ollama only phrases that bounded action. The API returns `message`, `targetNodeIds`, `targetLinkIds`, and `promptType`; target IDs are checked against the submitted model before rendering. The Studio shows a neutral unavailable error when Ollama cannot respond and does not substitute a hidden rule-based learner message.
+The deterministic local policy selects one approved prompt type: `metacognitive`, `socratic`, `targeted_hint`, or `explanation`. Ollama only phrases that bounded action. The assistant gives one useful idea at a time, redirects direct answer-key requests to a Socratic question or narrow hint, and may answer general Systems Thinking questions when they do not ask for the task solution. It never returns a complete model or step-by-step answer in one response. The API returns `message`, `targetNodeIds`, `targetLinkIds`, and `promptType`; target IDs are checked against the submitted model before rendering. The Studio shows a neutral unavailable error when Ollama cannot respond and does not substitute a hidden rule-based learner message.
 
 The current development model is `llama3.2:latest`, configured server-side through `OLLAMA_MODEL`. Provider keys and privileged clients must never enter browser code.
 

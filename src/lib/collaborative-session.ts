@@ -42,8 +42,10 @@ type SessionSnapshot = {
   updatedAt: string;
 };
 
-type NodePatch = Partial<Pick<GraphNode, "label" | "detail" | "value" | "initialValue" | "equation">>;
-type EdgePatch = Partial<Pick<GraphEdge, "polarity" | "label" | "connectionStyle">>;
+type HistorySnapshot = Pick<SessionSnapshot, "title" | "nodes" | "edges">;
+
+type NodePatch = Partial<Pick<GraphNode, "label" | "detail" | "units" | "value" | "initialValue" | "equation">>;
+type EdgePatch = Partial<Pick<GraphEdge, "kind" | "polarity" | "label" | "units" | "equation" | "connectionStyle">>;
 
 type SessionOperation = {
   id: string;
@@ -132,6 +134,7 @@ function isGraphNode(value: unknown): value is GraphNode {
     && typeof value.x === "number" && Number.isFinite(value.x)
     && typeof value.y === "number" && Number.isFinite(value.y)
     && (value.detail === undefined || typeof value.detail === "string")
+    && (value.units === undefined || typeof value.units === "string")
     && (value.value === undefined || typeof value.value === "string" || typeof value.value === "number")
     && (value.initialValue === undefined || (typeof value.initialValue === "number" && Number.isFinite(value.initialValue)))
     && (value.equation === undefined || typeof value.equation === "string");
@@ -143,8 +146,11 @@ function isGraphEdge(value: unknown): value is GraphEdge {
     && typeof value.from === "string" && value.from.trim().length > 0
     && typeof value.to === "string" && value.to.trim().length > 0
     && value.from !== value.to
+    && (value.kind === undefined || value.kind === "causal" || value.kind === "flow")
     && (value.polarity === undefined || value.polarity === "+" || value.polarity === "-")
     && (value.label === undefined || typeof value.label === "string")
+    && (value.units === undefined || typeof value.units === "string")
+    && (value.equation === undefined || typeof value.equation === "string")
     && (value.connectionStyle === undefined || value.connectionStyle === "smoothstep" || value.connectionStyle === "bezier" || value.connectionStyle === "straight");
 }
 
@@ -153,6 +159,7 @@ function normalizeNode(node: GraphNode): GraphNode {
   return {
     ...node,
     detail: typeof node.detail === "string" ? node.detail : "",
+    ...(typeof node.units === "string" && node.units.trim() ? { units: node.units.trim().slice(0, 40) } : {}),
     ...(node.value !== undefined ? { value: String(node.value) } : {}),
     ...clampCanvasPoint({ x: node.x, y: node.y }, { width, height }),
   };
@@ -218,10 +225,12 @@ function createOperation<T extends Omit<SessionOperation, "operationType" | "sch
 
 const SAVE_DEBOUNCE_MS = 5000;
 const SAVE_FEEDBACK_MS = 220;
+const MAX_HISTORY_ENTRIES = 100;
 
 export function getDefaultSessionTitle(sessionId: string) {
-  if (sessionId.startsWith("session-")) {
-    return `Project ${sessionId.replace(/^session-/, "").toUpperCase()}`;
+  const projectId = sessionId.replace(/^(?:session-)+/i, "");
+  if (projectId !== sessionId || /^[a-z0-9]{8}$/i.test(projectId)) {
+    return `Project ${(projectId || sessionId).toUpperCase()}`;
   }
   return sessionId.replace(/[-_]+/g, " ") || "Untitled project";
 }
@@ -256,6 +265,8 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
   const pendingSnapshotRef = useRef<SessionSnapshot | null>(null);
   const pendingCursorRef = useRef<{ x: number; y: number } | null>(null);
   const seenOperationsRef = useRef(new Set<string>());
+  const undoStackRef = useRef<HistorySnapshot[]>([]);
+  const redoStackRef = useRef<HistorySnapshot[]>([]);
   const [nodes, setNodes] = useState(initialNodes);
   const [edges, setEdges] = useState(initialEdges);
   const [members, setMembers] = useState<Collaborator[]>([]);
@@ -265,6 +276,21 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
   const [revision, setRevision] = useState(fallbackSnapshot.revision);
   const [title, setTitle] = useState(fallbackSnapshot.title);
   const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
+  const [historyState, setHistoryState] = useState({ canUndo: false, canRedo: false });
+
+  const snapshotForHistory = useCallback((snapshot: SessionSnapshot): HistorySnapshot => ({
+    title: snapshot.title,
+    nodes: [...snapshot.nodes],
+    edges: [...snapshot.edges],
+  }), []);
+
+  const recordLocalHistory = useCallback(() => {
+    const current = snapshotRef.current;
+    if (!current) return;
+    undoStackRef.current = [...undoStackRef.current, snapshotForHistory(current)].slice(-MAX_HISTORY_ENTRIES);
+    redoStackRef.current = [];
+    setHistoryState({ canUndo: true, canRedo: false });
+  }, [snapshotForHistory]);
 
   const commitSnapshot = useCallback((nextNodes: GraphNode[], nextEdges: GraphEdge[], revision: number, updatedAt = new Date().toISOString(), nextTitle = snapshotRef.current?.title ?? getDefaultSessionTitle(sessionId), options: { scheduleSave?: boolean } = {}) => {
     const snapshot = { sessionId, title: nextTitle, nodes: nextNodes, edges: nextEdges, revision, updatedAt };
@@ -301,6 +327,7 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
 
   const addNode = useCallback((node: GraphNode) => {
     if (nodes.some((current) => current.id === node.id)) return;
+    recordLocalHistory();
     const operation = createOperation({
       id: createId("op"),
       sessionId,
@@ -314,10 +341,11 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
     const nextNodes = [...nodes, node];
     commitSnapshot(nextNodes, edges, operation.revision, operation.timestamp);
     void transportRef.current?.publish({ type: "operation", senderId: clientIdRef.current, operation });
-  }, [commitSnapshot, edges, nodes, sessionId]);
+  }, [commitSnapshot, edges, nodes, recordLocalHistory, sessionId]);
 
   const addEdge = useCallback((edge: GraphEdge) => {
     if (edges.some((current) => current.id === edge.id || (current.from === edge.from && current.to === edge.to))) return;
+    recordLocalHistory();
     const operation = createOperation({
       id: createId("op"),
       sessionId,
@@ -331,7 +359,7 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
     const nextEdges = [...edges, edge];
     commitSnapshot(nodes, nextEdges, operation.revision, operation.timestamp);
     void transportRef.current?.publish({ type: "operation", senderId: clientIdRef.current, operation });
-  }, [commitSnapshot, edges, nodes, sessionId]);
+  }, [commitSnapshot, edges, nodes, recordLocalHistory, sessionId]);
 
   const moveNodes = useCallback((moves: Array<{ nodeId: string; position: { x: number; y: number } }>) => {
     const positionMap = new Map<string, { x: number; y: number }>();
@@ -349,6 +377,7 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
       return currentNode && (currentNode.x !== position.x || currentNode.y !== position.y);
     });
     if (!changed.length) return;
+    recordLocalHistory();
     const operation = createOperation({
       id: createId("op"),
       sessionId,
@@ -366,7 +395,7 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
     });
     commitSnapshot(nextNodes, edges, operation.revision, operation.timestamp);
     void transportRef.current?.publish({ type: "operation", senderId: clientIdRef.current, operation });
-  }, [commitSnapshot, edges, nodes, sessionId]);
+  }, [commitSnapshot, edges, nodes, recordLocalHistory, sessionId]);
 
   const moveNode = useCallback((nodeId: string, position: { x: number; y: number }) => {
     moveNodes([{ nodeId, position }]);
@@ -381,6 +410,7 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
       edges: imported.edges,
     }, snapshotRef.current ?? fallbackSnapshot);
     if (!snapshot) return;
+    recordLocalHistory();
     snapshot.revision = revisionRef.current + 1;
     snapshot.updatedAt = timestamp;
     const operation = createOperation({
@@ -395,7 +425,55 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
     seenOperationsRef.current.add(operation.id);
     commitSnapshot(snapshot.nodes, snapshot.edges, operation.revision, timestamp, snapshot.title);
     void transportRef.current?.publish({ type: "operation", senderId: clientIdRef.current, operation });
-  }, [commitSnapshot, fallbackSnapshot, sessionId]);
+  }, [commitSnapshot, fallbackSnapshot, recordLocalHistory, sessionId]);
+
+  const applyHistorySnapshot = useCallback((target: HistorySnapshot) => {
+    const current = snapshotRef.current;
+    if (!current) return;
+    const timestamp = new Date().toISOString();
+    const snapshot = normalizeSnapshot({ ...target, sessionId }, current);
+    if (!snapshot) return;
+    snapshot.revision = revisionRef.current + 1;
+    snapshot.updatedAt = timestamp;
+    const operation = createOperation({
+      id: createId("op"),
+      sessionId,
+      kind: "import_snapshot",
+      snapshot,
+      revision: snapshot.revision,
+      senderId: clientIdRef.current,
+      timestamp,
+    }, revisionRef.current);
+    seenOperationsRef.current.add(operation.id);
+    commitSnapshot(snapshot.nodes, snapshot.edges, snapshot.revision, timestamp, snapshot.title);
+    void transportRef.current?.publish({ type: "operation", senderId: clientIdRef.current, operation });
+  }, [commitSnapshot, sessionId]);
+
+  const undo = useCallback(() => {
+    const target = undoStackRef.current.pop();
+    const current = snapshotRef.current;
+    if (!target || !current) return false;
+    redoStackRef.current = [...redoStackRef.current, snapshotForHistory(current)].slice(-MAX_HISTORY_ENTRIES);
+    setHistoryState({ canUndo: undoStackRef.current.length > 0, canRedo: true });
+    applyHistorySnapshot(target);
+    return true;
+  }, [applyHistorySnapshot, snapshotForHistory]);
+
+  const redo = useCallback(() => {
+    const target = redoStackRef.current.pop();
+    const current = snapshotRef.current;
+    if (!target || !current) return false;
+    undoStackRef.current = [...undoStackRef.current, snapshotForHistory(current)].slice(-MAX_HISTORY_ENTRIES);
+    setHistoryState({ canUndo: true, canRedo: redoStackRef.current.length > 0 });
+    applyHistorySnapshot(target);
+    return true;
+  }, [applyHistorySnapshot, snapshotForHistory]);
+
+  useEffect(() => {
+    undoStackRef.current = [];
+    redoStackRef.current = [];
+    queueMicrotask(() => setHistoryState({ canUndo: false, canRedo: false }));
+  }, [sessionId]);
 
   const formatNodes = useCallback((positions: Array<{ nodeId: string; position: { x: number; y: number } }>) => {
     if (!positions.length) return;
@@ -408,6 +486,7 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
       return currentNode && (currentNode.x !== position.x || currentNode.y !== position.y);
     });
     if (!changed) return;
+    recordLocalHistory();
     const operation = createOperation({
       id: createId("op"),
       sessionId,
@@ -425,11 +504,13 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
       });
     commitSnapshot(nextNodes, edges, operation.revision, operation.timestamp);
     void transportRef.current?.publish({ type: "operation", senderId: clientIdRef.current, operation });
-  }, [commitSnapshot, edges, nodes, sessionId]);
+  }, [commitSnapshot, edges, nodes, recordLocalHistory, sessionId]);
 
   const updateNode = useCallback((nodeId: string, nodePatch: NodePatch) => {
     const currentNode = nodes.find((node) => node.id === nodeId);
     if (!currentNode) return;
+    if (Object.entries(nodePatch).every(([key, value]) => currentNode[key as keyof GraphNode] === value)) return;
+    recordLocalHistory();
     const nextNode = { ...currentNode, ...nodePatch };
     const operation = createOperation({
       id: createId("op"),
@@ -445,11 +526,13 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
     const nextNodes = nodes.map((node) => node.id === nodeId ? nextNode : node);
     commitSnapshot(nextNodes, edges, operation.revision, operation.timestamp);
     void transportRef.current?.publish({ type: "operation", senderId: clientIdRef.current, operation });
-  }, [commitSnapshot, edges, nodes, sessionId]);
+  }, [commitSnapshot, edges, nodes, recordLocalHistory, sessionId]);
 
   const updateEdge = useCallback((edgeId: string, edgePatch: EdgePatch) => {
     const currentEdge = edges.find((edge) => edge.id === edgeId);
     if (!currentEdge) return;
+    if (Object.entries(edgePatch).every(([key, value]) => currentEdge[key as keyof GraphEdge] === value)) return;
+    recordLocalHistory();
     const nextEdge = { ...currentEdge, ...edgePatch };
     const operation = createOperation({
       id: createId("op"),
@@ -465,12 +548,13 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
     const nextEdges = edges.map((edge) => edge.id === edgeId ? nextEdge : edge);
     commitSnapshot(nodes, nextEdges, operation.revision, operation.timestamp);
     void transportRef.current?.publish({ type: "operation", senderId: clientIdRef.current, operation });
-  }, [commitSnapshot, edges, nodes, sessionId]);
+  }, [commitSnapshot, edges, nodes, recordLocalHistory, sessionId]);
 
   const updateTitle = useCallback((nextTitle: string) => {
     const normalizedTitle = nextTitle.trim();
     const currentTitle = snapshotRef.current?.title ?? getDefaultSessionTitle(sessionId);
     if (!normalizedTitle || normalizedTitle === currentTitle) return;
+    recordLocalHistory();
     const operation = createOperation({
       id: createId("op"),
       sessionId,
@@ -483,13 +567,14 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
     seenOperationsRef.current.add(operation.id);
     commitSnapshot(nodes, edges, operation.revision, operation.timestamp, normalizedTitle);
     void transportRef.current?.publish({ type: "operation", senderId: clientIdRef.current, operation });
-  }, [commitSnapshot, edges, nodes, sessionId]);
+  }, [commitSnapshot, edges, nodes, recordLocalHistory, sessionId]);
 
   const deleteNodes = useCallback((nodeIds: string[]) => {
     const ids = new Set(nodeIds);
     if (!ids.size) return;
     const nextNodes = nodes.filter((node) => !ids.has(node.id));
     if (nextNodes.length === nodes.length) return;
+    recordLocalHistory();
     const nextEdges = edges.filter((edge) => !ids.has(edge.from) && !ids.has(edge.to));
     const operation = createOperation({
       id: createId("op"),
@@ -503,13 +588,14 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
     seenOperationsRef.current.add(operation.id);
     commitSnapshot(nextNodes, nextEdges, operation.revision, operation.timestamp);
     void transportRef.current?.publish({ type: "operation", senderId: clientIdRef.current, operation });
-  }, [commitSnapshot, edges, nodes, sessionId]);
+  }, [commitSnapshot, edges, nodes, recordLocalHistory, sessionId]);
 
   const deleteEdges = useCallback((edgeIds: string[]) => {
     const ids = new Set(edgeIds);
     if (!ids.size) return;
     const nextEdges = edges.filter((edge) => !ids.has(edge.id));
     if (nextEdges.length === edges.length) return;
+    recordLocalHistory();
     const operation = createOperation({
       id: createId("op"),
       sessionId,
@@ -522,7 +608,7 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
     seenOperationsRef.current.add(operation.id);
     commitSnapshot(nodes, nextEdges, operation.revision, operation.timestamp);
     void transportRef.current?.publish({ type: "operation", senderId: clientIdRef.current, operation });
-  }, [commitSnapshot, edges, nodes, sessionId]);
+  }, [commitSnapshot, edges, nodes, recordLocalHistory, sessionId]);
 
   const updateCursor = useCallback((cursor: { x: number; y: number } | null) => {
     if (!clientIdRef.current) return;
@@ -887,6 +973,8 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
     edges,
     revision,
     title,
+    canUndo: historyState.canUndo,
+    canRedo: historyState.canRedo,
     members,
     cursors,
     status,
@@ -905,5 +993,7 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
     updateNode,
     updateCursor,
     importSnapshot,
+    undo,
+    redo,
   };
 }

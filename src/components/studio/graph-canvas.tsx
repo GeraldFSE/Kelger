@@ -28,7 +28,7 @@ import {
 import "@xyflow/react/dist/style.css";
 import { Focus, Maximize2, Minimize2, Minus, Plus } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
-import type { GraphEdge, GraphNode } from "@/lib/demo-model";
+import { isPhysicalFlowConnection, type GraphEdge, type GraphNode } from "@/lib/demo-model";
 import { CANVAS_HEIGHT, CANVAS_WIDTH, GRID_SIZE, getCanvasBoundarySides, snapCanvasPoint, type CanvasBoundarySide } from "@/lib/canvas";
 import { getPresenceTextColor, type RemoteCursor } from "@/lib/collaborative-session";
 import { getNodeLayout } from "@/lib/node-layout";
@@ -71,7 +71,7 @@ type SystemNodeData = {
 };
 
 type FlowNode = Node<SystemNodeData, "system">;
-type FlowEdge = Edge<{ polarity?: GraphEdge["polarity"]; connectionStyle?: GraphEdge["connectionStyle"] }>;
+type FlowEdge = Edge<{ kind?: GraphEdge["kind"]; polarity?: GraphEdge["polarity"]; connectionStyle?: GraphEdge["connectionStyle"] }>;
 
 type DragPreview = {
   nodeId: string;
@@ -192,6 +192,11 @@ function SystemNode({ data, selected }: NodeProps<FlowNode>) {
       <Handle type="target" position={Position.Left} id="target-left" className="system-node-handle" />
       <Handle type="source" position={Position.Bottom} id="source-bottom" className="system-node-handle" />
       <Handle type="source" position={Position.Right} id="source-right" className="system-node-handle" />
+      {graphNode.kind === "cloud" ? (
+        <svg className="graph-cloud-shape" viewBox="0 0 160 94" aria-hidden="true" focusable="false">
+          <path d="M24 72C14 72 8 66 8 57c0-9 7-16 16-16 4 0 8 1 11 3 3-15 15-26 31-26 12 0 23 6 29 16 4-5 11-8 19-8 14 0 25 11 26 24 7 0 12 5 12 12 0 6-5 10-12 10H24Z" />
+        </svg>
+      ) : null}
       {data.isEditing ? (
         <Textarea
           ref={labelInputRef}
@@ -458,24 +463,28 @@ function GraphCanvasInner({ nodes, edges, selectedId, onNodeDoubleClick, editing
     const highlighted = highlightedEdgeIds.includes(edge.id);
     const stroke = selected || highlighted ? "#111111" : "#8a8a8a";
     const edgeType = edge.connectionStyle === "straight" ? "straight" : edge.connectionStyle === "bezier" ? "default" : "smoothstep";
+    const showPolarity = edge.kind !== "flow" && !isPhysicalFlowConnection(nodeMap.get(edge.from), nodeMap.get(edge.to));
+    const displayLabel = edge.kind === "flow" ? edge.label ?? "Flow" : showPolarity ? edge.polarity ?? "" : "";
     return {
       id: edge.id,
       source: edge.from,
       target: edge.to,
       // React Flow's built-in `default` renderer is its Bezier edge.
       type: edgeType,
-      label: edge.polarity ?? "",
-      data: { polarity: edge.polarity, connectionStyle: edge.connectionStyle },
-      className: [dragPositions.has(edge.from) || dragPositions.has(edge.to) ? "is-dragging" : "", highlightedEdgeIds.includes(edge.id) ? "is-ai-highlighted" : ""].filter(Boolean).join(" ") || undefined,
+      label: displayLabel,
+      data: { polarity: showPolarity ? edge.polarity : undefined, kind: edge.kind, connectionStyle: edge.connectionStyle },
+      className: [edge.kind === "flow" ? "is-flow-edge" : "", dragPositions.has(edge.from) || dragPositions.has(edge.to) ? "is-dragging" : "", highlightedEdgeIds.includes(edge.id) ? "is-ai-highlighted" : ""].filter(Boolean).join(" ") || undefined,
       selected,
       markerEnd: { type: MarkerType.ArrowClosed, color: stroke, width: 17, height: 17 },
-      style: { stroke, strokeWidth: selected ? 2.2 : highlighted ? 2.4 : 1.6 },
-      labelStyle: { fill: selected ? "#111111" : "#666666", fontSize: 12, fontWeight: 600 },
-      labelBgStyle: { fill: "#ffffff", fillOpacity: 0.9 },
+      style: { stroke, strokeWidth: edge.kind === "flow" ? (selected ? 2.8 : highlighted ? 2.9 : 2) : selected ? 2.2 : highlighted ? 2.4 : 1.6 },
+      labelStyle: { fill: "#111111", fontSize: edge.kind === "flow" ? 12 : 20, fontWeight: edge.kind === "flow" ? 600 : 700, fontFamily: "var(--font-utility), monospace" },
+      labelBgStyle: { fill: "#ffffff", fillOpacity: 0.96, stroke: "#ffffff" },
+      labelBgPadding: edge.kind === "flow" ? [4, 7] : [6, 10],
+      labelBgBorderRadius: edge.kind === "flow" ? 5 : 6,
     };
   // Recreate the edge descriptors while nodes are being dragged so React Flow
   // recalculates every connected path for a multi-node drag frame.
-  }), [dragPositions, edges, highlightedEdgeIds, selectedEdgeId]);
+  }), [dragPositions, edges, highlightedEdgeIds, nodeMap, selectedEdgeId]);
 
   function getCenter(flowNode: FlowNode) {
     const graphNode = nodeMap.get(flowNode.id);

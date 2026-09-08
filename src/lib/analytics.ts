@@ -69,9 +69,11 @@ export function buildModelAnalytics(sessions: LocalSession[]): ModelAnalytics {
     for (const edge of session.edges) {
       const fromKind = nodeKinds.get(edge.from);
       const toKind = nodeKinds.get(edge.to);
+      if (edge.kind === "flow") hasFlow = true;
       if ((fromKind === "flow" && toKind === "stock") || (fromKind === "stock" && toKind === "flow")) {
         hasStockFlowLink = true;
       }
+      if (edge.kind === "flow" && fromKind && toKind) hasStockFlowLink = true;
     }
     if (hasStock) projectsWithStocks += 1;
     if (hasFlow) projectsWithFlows += 1;

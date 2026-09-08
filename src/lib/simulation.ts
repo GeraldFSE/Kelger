@@ -1,4 +1,4 @@
-import type { GraphEdge, GraphNode } from "@/lib/demo-model";
+import { canCreateFlowConnection, type GraphEdge, type GraphNode } from "@/lib/demo-model";
 
 export type SimulationPoint = {
   time: number;
@@ -9,6 +9,7 @@ export type SimulationSeries = {
   id: string;
   label: string;
   kind: "stock" | "flow";
+  units?: string;
   values: number[];
 };
 
@@ -84,8 +85,8 @@ function tokenize(expression: string) {
     }
 
     const twoCharacterOperator = expression.slice(index, index + 2);
-    if (["<=", ">=", "<>", "=="].includes(twoCharacterOperator)) {
-      tokens.push({ kind: "operator", value: twoCharacterOperator === "==" ? "=" : twoCharacterOperator });
+    if (["<=", ">=", "<>", "!=", "=="].includes(twoCharacterOperator)) {
+      tokens.push({ kind: "operator", value: twoCharacterOperator === "==" ? "=" : twoCharacterOperator === "!=" ? "<>" : twoCharacterOperator });
       index += 2;
       continue;
     }
@@ -140,6 +141,25 @@ function evaluateExpression(expression: string, values: Map<string, number>) {
     if (normalizedName === "ramp" && args.length >= 1 && args.length <= 2) {
       const start = args[1] ?? 0;
       return Math.max(0, (values.get("time") ?? 0) - start) * args[0];
+    }
+    if (normalizedName === "lookup" && args.length >= 5) {
+      const target = args[0];
+      const pairs = args.slice(1);
+      if (pairs.length % 2 !== 0) throw new Error("LOOKUP needs matching x and y values");
+      const midpoint = pairs.length / 2;
+      const xs = pairs.slice(0, midpoint);
+      const ys = pairs.slice(midpoint);
+      for (let index = 1; index < xs.length; index += 1) {
+        if (xs[index - 1] >= xs[index]) throw new Error("LOOKUP x values must increase");
+      }
+      if (target <= xs[0]) return ys[0];
+      if (target >= xs.at(-1)!) return ys.at(-1)!;
+      for (let index = 0; index < xs.length - 1; index += 1) {
+        if (target <= xs[index + 1]) {
+          const proportion = (target - xs[index]) / (xs[index + 1] - xs[index]);
+          return ys[index] + proportion * (ys[index + 1] - ys[index]);
+        }
+      }
     }
     throw new Error(`Unsupported function or argument count: ${name}`);
   }
@@ -251,100 +271,194 @@ function emptyResult(errors: string[] = [], warnings: string[] = []): Simulation
   };
 }
 
+function getSimulationEntities(nodes: GraphNode[]) {
+  return nodes.filter((node) => node.kind === "variable" || node.kind === "stock" || node.kind === "flow");
+}
+
+function validateSimulationModel(nodes: GraphNode[], edges: GraphEdge[]) {
+  const entities = getSimulationEntities(nodes);
+  const errors: string[] = [];
+  const labels = new Map<string, string>();
+
+  for (const entity of entities) {
+    const label = entity.label.trim();
+    if (!label) {
+      errors.push(`${entity.kind} needs a name before the model can run.`);
+      continue;
+    }
+    const normalizedLabel = normalizeIdentifier(label);
+    const previousLabel = labels.get(normalizedLabel);
+    if (previousLabel) errors.push(`“${label}” uses the same simulation name as “${previousLabel}”. Give each element a unique name.`);
+    labels.set(normalizedLabel, label);
+  }
+
+  const stockNodes = nodes.filter((node) => node.kind === "stock");
+  const equationNodes = nodes.filter((node) => node.kind === "variable" || node.kind === "flow");
+  const flowEdges = edges.filter((edge) => edge.kind === "flow");
+  const nodeMap = new Map(nodes.map((node) => [node.id, node]));
+  if (!stockNodes.length) errors.push("Add at least one stock before running an SFD simulation.");
+  for (const stock of stockNodes) {
+    if (parseNumeric(stock.initialValue) === null && parseNumeric(stock.value) === null) {
+      errors.push(`${stock.label || "This stock"} needs an initial value, such as 100.`);
+    }
+  }
+  for (const node of equationNodes) {
+    if (!(node.equation?.trim() || node.value?.trim())) {
+      errors.push(`${node.label || "This element"} needs an equation, such as 10 or demand * 0.2.`);
+    }
+  }
+  for (const edge of flowEdges) {
+    const source = nodeMap.get(edge.from);
+    const target = nodeMap.get(edge.to);
+    const label = edge.label?.trim() || "This flow";
+    if (!canCreateFlowConnection(source, target)) errors.push(`${label} must connect a stock to a stock or cloud.`);
+    if (!edge.label?.trim()) errors.push("Each flow needs a name before the model can run.");
+    if (!edge.equation?.trim()) errors.push(`${label} needs a rate equation, such as 10 or demand * 0.2.`);
+    const normalizedLabel = normalizeIdentifier(label);
+    const previousLabel = labels.get(normalizedLabel);
+    if (previousLabel) errors.push(`“${label}” uses the same simulation name as “${previousLabel}”. Give each element a unique name.`);
+    labels.set(normalizedLabel, label);
+  }
+
+  const equationIds = new Set(equationNodes.map((node) => node.id));
+  const dependencies = new Map<string, string[]>(equationNodes.map((node) => [node.id, []]));
+  for (const edge of edges) {
+    if (!equationIds.has(edge.to) || !equationIds.has(edge.from)) continue;
+    if (!nodeMap.has(edge.from) || !nodeMap.has(edge.to) || edge.from === edge.to) continue;
+    dependencies.get(edge.to)?.push(edge.from);
+  }
+
+  const sortedIds: string[] = [];
+  const visited = new Set<string>();
+  const visiting = new Set<string>();
+  function visit(id: string): boolean {
+    if (visited.has(id)) return true;
+    if (visiting.has(id)) {
+      const node = nodeMap.get(id);
+      errors.push(`Circular dependency detected around ${node?.label || "this part of the model"}.`);
+      return false;
+    }
+    visiting.add(id);
+    let valid = true;
+    for (const dependency of dependencies.get(id) ?? []) {
+      if (!visit(dependency)) valid = false;
+    }
+    visiting.delete(id);
+    visited.add(id);
+    sortedIds.push(id);
+    return valid;
+  }
+  for (const node of equationNodes) visit(node.id);
+
+  return { errors: [...new Set(errors)], stockNodes, equationNodes, flowEdges, dependencies, sortedIds };
+}
+
 /**
- * Runs a deterministic Euler integration for a stock-and-flow diagram.
- *
- * SFD convention in this editor:
- * - A `flow → stock` connection is an inflow and adds the evaluated rate.
- * - A `stock → flow` connection is an outflow and subtracts the evaluated rate.
- * - Other arrows are causal links and make named values available to formulas,
- *   but do not directly change a stock.
+ * Runs the local Simfella-style simulation: validate first, evaluate equations
+ * in dependency order, then update each stock with deterministic Euler steps.
+ * A flow → stock connection adds to a stock; a stock → flow connection drains it.
+ * Flow-tool connections store the rate on the edge while keeping the canvas free
+ * of a separate flow node, like a conventional stock-and-flow diagram.
  */
 export function simulateModel(nodes: GraphNode[], edges: GraphEdge[], steps = 24, timeStep = 1, options: SimulationOptions = {}): SimulationResult {
-  const stockNodes = nodes.filter((node) => node.kind === "stock");
-  const flowNodes = nodes.filter((node) => node.kind === "flow");
   const safeSteps = Math.min(240, Math.max(1, Math.round(steps)));
   const safeTimeStep = Number.isFinite(timeStep) && timeStep > 0 ? timeStep : 1;
+  const validation = validateSimulationModel(nodes, edges);
+  if (validation.errors.length) return emptyResult(validation.errors);
 
-  if (!stockNodes.length) return emptyResult(["Add at least one stock before running an SFD simulation."]);
-
-  const warnings: string[] = [];
-  const errors = new Set<string>();
+  const { stockNodes, equationNodes, flowEdges, sortedIds } = validation;
+  const flowNodes = nodes.filter((node) => node.kind === "flow");
   const nodeMap = new Map(nodes.map((node) => [node.id, node]));
+  const warnings: string[] = [];
   const currentStocks = new Map<string, number>();
   const staticValues = new Map<string, number>();
+  const overriddenIds = new Set<string>();
+  const parameter = options.parameterId ? nodes.find((node) => node.id === options.parameterId) : undefined;
 
   for (const node of nodes) {
+    if (node.kind === "stock") continue;
     const numericValue = parseNumeric(node.value);
-    if (numericValue !== null) addNodeValues(staticValues, node, numericValue);
+    if (numericValue !== null && !node.equation?.trim()) addNodeValues(staticValues, node, numericValue);
   }
-  const parameter = options.parameterId ? nodes.find((node) => node.id === options.parameterId) : undefined;
-  if (parameter && parameter.kind === "variable" && typeof options.parameterValue === "number" && Number.isFinite(options.parameterValue)) {
+  if (parameter?.kind === "variable" && typeof options.parameterValue === "number" && Number.isFinite(options.parameterValue)) {
     addNodeValues(staticValues, parameter, options.parameterValue);
+    overriddenIds.add(parameter.id);
   }
-  const delay = typeof options.delay === "number" && Number.isFinite(options.delay) ? Math.max(0, Math.min(240, options.delay)) : 0;
-  const delaySteps = Math.round(delay / safeTimeStep);
-  const delayedFlowHistory = new Map<string, number[]>();
-  if (delay > 0) warnings.push(`Flow effects are delayed by ${delay} time unit${delay === 1 ? "" : "s"}.`);
-  for (const node of stockNodes) {
-    const initialValue = parseNumeric(node.initialValue);
-    const legacyValue = parseNumeric(node.value);
-    const initial = initialValue ?? legacyValue ?? 0;
-    if (initialValue === null && legacyValue === null) warnings.push(`${node.label} starts at 0 because it has no initial value.`);
-    currentStocks.set(node.id, initial);
+  for (const stock of stockNodes) {
+    const initial = parseNumeric(stock.initialValue) ?? parseNumeric(stock.value) ?? 0;
+    currentStocks.set(stock.id, initial);
   }
 
-  const inflows = new Map<string, string[]>();
-  const outflows = new Map<string, string[]>();
-  for (const stock of stockNodes) {
-    inflows.set(stock.id, []);
-    outflows.set(stock.id, []);
-  }
+  const inflows = new Map<string, string[]>(stockNodes.map((stock) => [stock.id, []]));
+  const outflows = new Map<string, string[]>(stockNodes.map((stock) => [stock.id, []]));
   for (const edge of edges) {
     const source = nodeMap.get(edge.from);
     const target = nodeMap.get(edge.to);
     if (source?.kind === "flow" && target?.kind === "stock") inflows.get(target.id)?.push(source.id);
-    else if (source?.kind === "stock" && target?.kind === "flow") outflows.get(source.id)?.push(target.id);
+    if (source?.kind === "stock" && target?.kind === "flow") outflows.get(source.id)?.push(target.id);
+  }
+  for (const edge of flowEdges) {
+    const source = nodeMap.get(edge.from);
+    const target = nodeMap.get(edge.to);
+    if (source?.kind === "cloud" && target?.kind === "stock") inflows.get(target.id)?.push(edge.id);
+    if (source?.kind === "stock" && target?.kind === "stock") {
+      outflows.get(source.id)?.push(edge.id);
+      inflows.get(target.id)?.push(edge.id);
+    }
+    if (source?.kind === "stock" && target?.kind === "cloud") outflows.get(source.id)?.push(edge.id);
   }
 
-  if (!flowNodes.length) warnings.push("Add a flow and connect it to a stock to change stock levels over time.");
+  if (!flowNodes.length && !flowEdges.length) warnings.push("Add a flow and connect it to a stock to see the level change over time.");
   const connectedFlowIds = new Set([...inflows.values(), ...outflows.values()].flat());
-  const connectedStockIds = new Set([...inflows.keys()].filter((id) => (inflows.get(id)?.length ?? 0) > 0 || (outflows.get(id)?.length ?? 0) > 0));
   for (const flow of flowNodes) {
     if (!connectedFlowIds.has(flow.id)) warnings.push(`${flow.label} is not connected to a stock, so it will not change a level.`);
   }
   for (const stock of stockNodes) {
-    if (!connectedStockIds.has(stock.id)) warnings.push(`${stock.label} has no connected flows, so it will remain flat.`);
+    if (!connectedFlowIds.size || ![...(inflows.get(stock.id) ?? []), ...(outflows.get(stock.id) ?? [])].length) warnings.push(`${stock.label} has no connected flow, so it will remain flat.`);
   }
-  if (flowNodes.length && !connectedFlowIds.size) warnings.push("Connect flows to stocks with the arrow tool: flow → stock adds, stock → flow subtracts.");
+
+  const delay = typeof options.delay === "number" && Number.isFinite(options.delay) ? Math.max(0, Math.min(240, options.delay)) : 0;
+  const delaySteps = Math.round(delay / safeTimeStep);
+  const delayedFlowHistory = new Map<string, number[]>();
+  if (delay > 0) warnings.push(`Flow effects are delayed by ${delay} time unit${delay === 1 ? "" : "s"}.`);
 
   const points: SimulationPoint[] = [];
   const flowValuesAtPoint: Array<Map<string, number>> = [];
 
-  function evaluateFlows(time: number) {
+  function evaluateEquations(time: number) {
     const values = new Map(staticValues);
     values.set("time", time);
     values.set("dt", safeTimeStep);
     values.set("time_step", safeTimeStep);
-    for (const node of stockNodes) addNodeValues(values, node, currentStocks.get(node.id) ?? 0);
+    for (const stock of stockNodes) addNodeValues(values, stock, currentStocks.get(stock.id) ?? 0);
 
     const flowValues = new Map<string, number>();
-    for (const flow of flowNodes) {
-      const expression = flow.equation?.trim() || flow.value?.trim();
-      if (!expression) {
-        errors.add(`${flow.label} needs a numeric equation, such as 10 or adoption * 0.2.`);
-        flowValues.set(flow.id, 0);
-        addNodeValues(values, flow, 0);
+    for (const id of sortedIds) {
+      const node = equationNodes.find((candidate) => candidate.id === id);
+      if (!node) continue;
+      if (overriddenIds.has(node.id)) {
+        flowValues.set(node.id, staticValues.get(normalizeIdentifier(node.id)) ?? 0);
         continue;
       }
+      const expression = node.equation?.trim() || node.value?.trim() || "";
       try {
-        const result = evaluateExpression(expression, values);
-        flowValues.set(flow.id, result);
-        addNodeValues(values, flow, result);
+        const value = evaluateExpression(expression, values);
+        addNodeValues(values, node, value);
+        if (node.kind === "flow") flowValues.set(node.id, value);
       } catch (error) {
-        errors.add(`${flow.label}: ${error instanceof Error ? error.message : "equation could not be evaluated"}.`);
-        flowValues.set(flow.id, 0);
-        addNodeValues(values, flow, 0);
+        const detail = error instanceof Error ? error.message : "equation could not be evaluated";
+        throw new Error(`${node.label}: ${detail} at time ${time}.`);
+      }
+    }
+    for (const edge of flowEdges) {
+      const expression = edge.equation?.trim() || "";
+      try {
+        const value = evaluateExpression(expression, values);
+        addNodeValues(values, { id: edge.id, label: edge.label ?? "Flow", kind: "flow", x: 0, y: 0, detail: "" }, value);
+        flowValues.set(edge.id, value);
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : "equation could not be evaluated";
+        throw new Error(`${edge.label || "Flow"}: ${detail} at time ${time}.`);
       }
     }
     return { values, flowValues };
@@ -352,13 +466,19 @@ export function simulateModel(nodes: GraphNode[], edges: GraphEdge[], steps = 24
 
   for (let step = 0; step <= safeSteps; step += 1) {
     const time = step * safeTimeStep;
-    const { values, flowValues } = evaluateFlows(time);
+    let evaluated: ReturnType<typeof evaluateEquations>;
+    try {
+      evaluated = evaluateEquations(time);
+    } catch (error) {
+      return emptyResult([error instanceof Error ? error.message : "The model could not be evaluated."]);
+    }
     points.push({
       time,
-      values: Object.fromEntries([...values.entries()].filter(([key]) => key !== "dt" && key !== "time_step")),
+      values: Object.fromEntries([...evaluated.values.entries()].filter(([key]) => key !== "dt" && key !== "time_step")),
     });
+
     const appliedFlowValues = new Map<string, number>();
-    for (const [flowId, flowValue] of flowValues) {
+    for (const [flowId, flowValue] of evaluated.flowValues) {
       const history = delayedFlowHistory.get(flowId) ?? [];
       history.push(flowValue);
       delayedFlowHistory.set(flowId, history);
@@ -370,7 +490,8 @@ export function simulateModel(nodes: GraphNode[], edges: GraphEdge[], steps = 24
     for (const stock of stockNodes) {
       const inflow = (inflows.get(stock.id) ?? []).reduce((sum, flowId) => sum + (appliedFlowValues.get(flowId) ?? 0), 0);
       const outflow = (outflows.get(stock.id) ?? []).reduce((sum, flowId) => sum + (appliedFlowValues.get(flowId) ?? 0), 0);
-      currentStocks.set(stock.id, (currentStocks.get(stock.id) ?? 0) + (inflow - outflow) * safeTimeStep);
+      const nextValue = (currentStocks.get(stock.id) ?? 0) + (inflow - outflow) * safeTimeStep;
+      currentStocks.set(stock.id, Math.max(0, nextValue));
     }
   }
 
@@ -378,13 +499,22 @@ export function simulateModel(nodes: GraphNode[], edges: GraphEdge[], steps = 24
     id: node.id,
     label: node.label,
     kind: "stock",
+    ...(node.units?.trim() ? { units: node.units.trim() } : {}),
     values: points.map((point) => point.values[normalizeIdentifier(node.id)] ?? point.values[normalizeIdentifier(node.label)] ?? 0),
   }));
   const flowSeries: SimulationSeries[] = flowNodes.map((node) => ({
     id: node.id,
     label: node.label,
     kind: "flow",
+    ...(node.units?.trim() ? { units: node.units.trim() } : {}),
     values: flowValuesAtPoint.map((flowValues) => flowValues.get(node.id) ?? 0),
+  }));
+  const edgeFlowSeries: SimulationSeries[] = flowEdges.map((edge) => ({
+    id: edge.id,
+    label: edge.label?.trim() || "Flow",
+    kind: "flow",
+    ...(edge.units?.trim() ? { units: edge.units.trim() } : {}),
+    values: flowValuesAtPoint.map((flowValues) => flowValues.get(edge.id) ?? 0),
   }));
   const primarySeries = stockSeries[0]?.values ?? [];
   const initialUsers = primarySeries[0] ?? 0;
@@ -393,7 +523,7 @@ export function simulateModel(nodes: GraphNode[], edges: GraphEdge[], steps = 24
 
   return {
     points,
-    series: [...stockSeries, ...flowSeries],
+    series: [...stockSeries, ...flowSeries, ...edgeFlowSeries],
     initialUsers,
     finalUsers,
     peakUsers,
@@ -401,6 +531,6 @@ export function simulateModel(nodes: GraphNode[], edges: GraphEdge[], steps = 24
     timeStep: safeTimeStep,
     duration: safeSteps * safeTimeStep,
     warnings: [...new Set(warnings)],
-    errors: [...errors],
+    errors: [],
   };
 }

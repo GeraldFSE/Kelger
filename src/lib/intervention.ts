@@ -2,8 +2,8 @@ import type { GraphEdge, GraphNode } from "@/lib/demo-model";
 
 export type StudyCondition = "no_ai" | "external_ai" | "integrated_ai";
 export type InterventionTrigger = "request" | "simulation";
-export type InterventionAction = "observe" | "metacognitive_prompt" | "socratic_question" | "targeted_hint";
-export type IntegratedAIPromptType = "metacognitive" | "socratic" | "targeted_hint";
+export type InterventionAction = "observe" | "metacognitive_prompt" | "socratic_question" | "targeted_hint" | "explanation";
+export type IntegratedAIPromptType = "metacognitive" | "socratic" | "targeted_hint" | "explanation";
 
 export type InterventionDiagnostics = {
   errors: string[];
@@ -58,6 +58,25 @@ export const INTERVENTION_LADDER: readonly InterventionAction[] = [
 export const POLICY_VERSION = "local-rules-v1";
 export const DEFAULT_OLLAMA_MODEL = "llama3.2:latest";
 
+const DIRECT_ANSWER_PATTERNS = [
+  /\banswer key\b/i,
+  /\b(?:correct|final|exact|complete)\s+(?:answer|model|diagram|equation|connection)\b/i,
+  /\b(?:give|tell|show)\s+(?:me\s+)?(?:the\s+)?(?:answer|solution|completed model|correct model)\b/i,
+  /\bwhat\s+(?:should|do)\s+i\s+(?:add|connect|change|write|draw|put)\b/i,
+  /\bwhich\s+(?:node|variable|stock|flow|arrow|link).*(?:add|connect|change|use)\b/i,
+  /\b(?:solve|complete|fill in)\s+(?:the\s+)?(?:model|diagram|task|answer)\b/i,
+];
+
+export function isDirectAnswerRequest(question?: string) {
+  return Boolean(question?.trim() && DIRECT_ANSWER_PATTERNS.some((pattern) => pattern.test(question)));
+}
+
+export function isConceptualQuestion(question?: string) {
+  const trimmed = question?.trim();
+  if (!trimmed || isDirectAnswerRequest(trimmed)) return false;
+  return trimmed.includes("?") || /^(?:what|why|how|explain|define|can|could|is|are|does|do)\b/i.test(trimmed);
+}
+
 function uniqueIds(ids: string[]) {
   return [...new Set(ids.filter(Boolean))].slice(0, 3);
 }
@@ -77,6 +96,10 @@ export function getGraphDiagnostics(nodes: GraphNode[], edges: GraphEdge[]): Int
 
   for (const edge of edges) {
     if (!nodeIds.has(edge.from) || !nodeIds.has(edge.to)) errors.push("An arrow points to a missing node");
+    if (edge.kind === "flow") {
+      if (!edge.label?.trim()) errors.push("A flow connection is missing a name");
+      if (!edge.equation?.trim()) errors.push(`${edge.label || "Flow"} has no rate equation`);
+    }
   }
 
   return { errors: errors.slice(0, 8), warnings: warnings.slice(0, 8) };
@@ -103,6 +126,12 @@ export function chooseIntervention(request: InterventionRequest): InterventionDe
   }
 
   if (request.trigger === "request") {
+    if (isDirectAnswerRequest(request.question)) {
+      return { ...policyBase, action: "socratic_question", reasonCodes: ["direct_answer_request", "one_step_guardrail"] };
+    }
+    if (isConceptualQuestion(request.question)) {
+      return { ...policyBase, targetNodeIds: [], targetLinkIds: [], action: "explanation", reasonCodes: ["conceptual_question", "answer_key_boundary"] };
+    }
     if (hasErrors) {
       return { ...policyBase, action: "targeted_hint", reasonCodes: ["explicit_request", "diagnostic_present"] };
     }
@@ -159,7 +188,7 @@ export function normalizeInterventionRequest(value: unknown): InterventionReques
 
 export function graphContextForPrompt(request: InterventionRequest, diagnostics: InterventionDiagnostics) {
   const nodes = request.nodes.map((node) => ({ id: node.id, label: node.label, kind: node.kind, equation: node.equation, initialValue: node.initialValue })).slice(0, 80);
-  const edges = request.edges.map((edge) => ({ from: edge.from, to: edge.to, polarity: edge.polarity, label: edge.label })).slice(0, 160);
+  const edges = request.edges.map((edge) => ({ from: edge.from, to: edge.to, kind: edge.kind, polarity: edge.polarity, label: edge.label, units: edge.units, equation: edge.equation })).slice(0, 160);
   return JSON.stringify({
     modelRevision: request.modelRevision ?? null,
     taskStage: request.taskStage ?? null,
@@ -180,6 +209,7 @@ export function promptTypeForAction(action: InterventionAction): IntegratedAIPro
   if (action === "metacognitive_prompt") return "metacognitive";
   if (action === "socratic_question") return "socratic";
   if (action === "targeted_hint") return "targeted_hint";
+  if (action === "explanation") return "explanation";
   return null;
 }
 

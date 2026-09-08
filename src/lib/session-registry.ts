@@ -92,7 +92,8 @@ function isNode(value: unknown): value is GraphNode {
   if (!isRecord(value)) return false;
   return typeof value.id === "string" && typeof value.label === "string" && typeof value.kind === "string"
     && typeof value.x === "number" && Number.isFinite(value.x)
-    && typeof value.y === "number" && Number.isFinite(value.y);
+    && typeof value.y === "number" && Number.isFinite(value.y)
+    && (value.units === undefined || typeof value.units === "string");
 }
 
 function isEdge(value: unknown): value is GraphEdge {

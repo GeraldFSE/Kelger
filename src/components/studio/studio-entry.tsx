@@ -16,11 +16,11 @@ import { Input } from "@/components/ui/input";
 import type { GraphNode } from "@/lib/demo-model";
 import { deleteLocalSession, listLocalSessions, rememberLocalSession, setLocalSessionPrivacy, type LocalSession } from "@/lib/session-registry";
 
-function createSessionId() {
+function createProjectId() {
   const token = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
     ? crypto.randomUUID().replace(/-/g, "").slice(0, 8)
     : Math.random().toString(36).slice(2, 10);
-  return "session-" + token;
+  return token;
 }
 
 function formatUpdatedAt(updatedAt: string) {
@@ -198,7 +198,7 @@ export function StudioEntry() {
       return;
     }
 
-    const sessionId = createSessionId();
+    const sessionId = createProjectId();
     const creator = user ? { id: user.id, name: user.name, email: user.email, avatar: user.avatar, color: user.color } : undefined;
     rememberLocalSession({ sessionId, title, ...(creator ? { createdBy: creator, members: [creator] } : {}) });
     setSessions(listLocalSessions());

@@ -53,7 +53,7 @@ Operations are the collaboration primitive. A snapshot is useful for loading a p
 
 ```mermaid
 flowchart LR
-    Formula[Flow equation<br/>10 or Population * 0.1] --> Rate[Flow / rate]
+    Formula[Flow equation<br/>10 or Population * 0.1] --> Rate[Flow connection / rate]
     Rate -->|inflow| Stock[Stock / level]
     Stock -->|current level at time t| Formula
     Stock -->|outflow connection| Rate
@@ -62,7 +62,7 @@ flowchart LR
     Integrate --> Stock
 ```
 
-Stocks are state variables with an initial level. Flow equations are evaluated against the current stock and numeric variable values at every time step, then the connected rates are integrated into the next stock level. Causal arrows that do not connect a flow and a stock remain available to formulas but do not change stock accounting. The local runner reports missing or invalid equations and incomplete stock-flow connections instead of fabricating a trend.
+Stocks are state variables with an initial level. Flow equations are evaluated against the current stock and numeric variable values at every time step, then the connected rates are integrated into the next stock level. The Flow tool stores a rate connection directly on the stock/cloud edge, while legacy standalone flow nodes remain readable. Causal arrows that do not represent a flow connection remain available to formulas but do not change stock accounting. The local runner reports missing or invalid equations and incomplete stock-flow connections instead of fabricating a trend. Polarity is a displayed annotation for causal arrows; direct stock–flow and cloud–flow links use direction for physical accounting, matching Vensim’s distinction.
 
 ## Integrated AI support
 

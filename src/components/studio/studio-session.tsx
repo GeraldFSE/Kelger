@@ -3,12 +3,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
 import type { Connection } from "@xyflow/react";
-import { ArrowUpRight, Circle, CircleHelp, Cloud, LoaderCircle, Maximize2, Menu, MousePointer2, RotateCcw, Square } from "lucide-react";
+import { ArrowRightLeft, ArrowUpRight, Circle, CircleHelp, Cloud, LoaderCircle, Maximize2, Menu, MousePointer2, Pause, Play, Redo2, RotateCcw, Square, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { useAuth } from "@/app/providers";
 import { PresenceAvatarGlyph } from "@/components/presence-avatar";
-import { UserMenu } from "@/components/site-nav";
+import { SiteNav } from "@/components/site-nav";
 import { GraphCanvas } from "@/components/studio/graph-canvas";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -18,7 +18,7 @@ import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { CANVAS_HEIGHT, CANVAS_PADDING, CANVAS_WIDTH, snapCanvasPoint } from "@/lib/canvas";
-import type { GraphEdge, GraphNode } from "@/lib/demo-model";
+import { canCreateFlowConnection, isFlowConnectionEndpoint, isPhysicalFlowConnection, type GraphEdge, type GraphNode } from "@/lib/demo-model";
 import { getPresenceTextColor, useCollaborativeSession, type Collaborator, type SessionPrivacy } from "@/lib/collaborative-session";
 import type { InterventionDiagnostics, InterventionResponse, InterventionTrigger } from "@/lib/intervention";
 import { createSessionFile, parseSessionFile } from "@/lib/session-file";
@@ -74,6 +74,9 @@ const HOTKEY_GROUPS = [
       { keys: ["Double-click"], label: "Edit node text", detail: "Open inline text editing on a node." },
       { keys: ["Enter"], label: "Save project title", detail: "Confirm the title while its input is focused." },
       { keys: ["⌘ / Ctrl", "Enter"], label: "Save node text", detail: "Commit node text while editing." },
+      { keys: ["⌘ / Ctrl", "Z"], label: "Undo last change", detail: "Restore the previous model state." },
+      { keys: ["⌘ / Ctrl", "Shift", "Z"], label: "Redo last change", detail: "Reapply a change you undid." },
+      { keys: ["⌘ / Ctrl", "Y"], label: "Redo last change", detail: "Alternative redo shortcut used by many keyboards." },
     ],
   },
   {
@@ -247,7 +250,7 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
   const simulationTimerRef = useRef<number | null>(null);
   const interventionAbortRef = useRef<AbortController | null>(null);
   const participantsSignatureRef = useRef("");
-  const { nodes, edges, revision, title: sessionTitle, members, cursors, addNode, addEdge, moveNodes, formatNodes: formatSessionNodes, updateNode, updateEdge, updateTitle, updateCursor, deleteNodes, deleteEdges, saveState, importSnapshot } = useCollaborativeSession(sessionId, emptyNodes, emptyEdges, privacy);
+  const { nodes, edges, revision, title: sessionTitle, members, cursors, addNode, addEdge, moveNodes, formatNodes: formatSessionNodes, updateNode, updateEdge, updateTitle, updateCursor, deleteNodes, deleteEdges, saveState, importSnapshot, canUndo, canRedo, undo, redo } = useCollaborativeSession(sessionId, emptyNodes, emptyEdges, privacy);
   const sessionCreator = useMemo<SessionPerson | undefined>(() => user ? { id: user.id, name: user.name, email: user.email, avatar: user.avatar, color: user.color } : undefined, [user]);
   const sessionMembers = useMemo<SessionPerson[]>(() => members.map((member) => ({ id: member.id, name: member.label, ...(member.email ? { email: member.email } : {}), avatar: member.avatar ?? "person", color: member.color })), [members]);
   const selectedNode = useMemo(() => nodes.find((node) => node.id === selectedId), [nodes, selectedId]);
@@ -444,8 +447,70 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
     setActiveTool("link");
     setPendingLinkId(null);
     setPendingConnection(null);
-    announce("Select a source and target node to add an arrow");
+    announce("Select a source and target to add a causal arrow");
   }, [activeTool, announce]);
+
+  const toggleFlowTool = useCallback(() => {
+    if (activeTool === "flow") {
+      setActiveTool("select");
+      setPendingLinkId(null);
+      setPendingConnection(null);
+      announce("Flow mode closed");
+      return;
+    }
+    setActiveTool("flow");
+    setPendingLinkId(null);
+    setPendingConnection(null);
+    announce("Select a stock or cloud, then another stock or cloud to add a flow");
+  }, [activeTool, announce]);
+
+  function createConnection(from: string, to: string, position: { x: number; y: number }, mode: "link" | "flow") {
+    const sourceNode = nodes.find((node) => node.id === from);
+    const targetNode = nodes.find((node) => node.id === to);
+    if (!sourceNode || !targetNode) return;
+    if (edges.some((edge) => edge.from === from && edge.to === to)) {
+      setPendingConnection(null);
+      setPendingLinkId(null);
+      setActiveTool("select");
+      announce("Those nodes are already connected");
+      return;
+    }
+
+    if (mode === "flow") {
+      if (!canCreateFlowConnection(sourceNode, targetNode)) {
+        announce("A flow must connect a stock to a stock or cloud");
+        return;
+      }
+      const flowLabels = new Set(edges.filter((edge) => edge.kind === "flow").map((edge) => edge.label?.trim()).filter(Boolean));
+      let flowLabel = "New flow";
+      let flowNumber = 2;
+      while (flowLabels.has(flowLabel)) {
+        flowLabel = `New flow ${flowNumber}`;
+        flowNumber += 1;
+      }
+      addEdge({ id: `${from}-${to}`, from, to, kind: "flow", label: flowLabel, equation: "10" });
+      setPendingConnection(null);
+      setPendingLinkId(null);
+      setActiveTool("select");
+      announce("Flow added; select its label to edit the rate equation");
+      return;
+    }
+
+    if (isPhysicalFlowConnection(sourceNode, targetNode)) {
+      addEdge({ id: `${from}-${to}`, from, to });
+      setPendingConnection(null);
+      setPendingLinkId(null);
+      setActiveTool("select");
+      announce(sourceNode.kind === "flow" || targetNode.kind === "flow"
+        ? "Physical flow connection added; direction controls inflow or outflow"
+        : "Connection added");
+      return;
+    }
+
+    setPendingConnection({ from, to, ...position });
+    setPendingLinkId(null);
+    announce("Choose whether this causal arrow is positive or negative");
+  }
 
   function handleNodeSelect(id: string, position?: { x: number; y: number }) {
     setEditingNodeId("");
@@ -457,7 +522,7 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
     setNodeMenu(null);
     setPendingConnection(null);
 
-    if (activeTool !== "link") {
+    if (activeTool !== "link" && activeTool !== "flow") {
       if (!position) {
         setNodeMenu(null);
         return;
@@ -474,8 +539,14 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
 
     setNodeMenu(null);
     if (!pendingLinkId) {
+      if (activeTool === "flow" && !isFlowConnectionEndpoint(nodes.find((node) => node.id === id))) {
+        announce("Start a flow from a stock or cloud");
+        return;
+      }
       setPendingLinkId(id);
-      announce(`Now choose a second variable to connect to ${nodes.find((node) => node.id === id)?.label ?? "this variable"}`);
+      announce(activeTool === "flow"
+        ? `Now choose a stock or cloud to connect from ${nodes.find((node) => node.id === id)?.label ?? "this element"}`
+        : `Now choose a second variable to connect to ${nodes.find((node) => node.id === id)?.label ?? "this variable"}`);
       return;
     }
     if (pendingLinkId === id) {
@@ -483,10 +554,19 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
       announce("Choose two different variables to create a link");
       return;
     }
+    const sourceNode = nodes.find((node) => node.id === pendingLinkId);
+    const mode = activeTool === "flow" ? "flow" : "link";
+    if (mode === "flow" && !isFlowConnectionEndpoint(nodes.find((node) => node.id === id))) {
+      announce("A flow must end at a stock or cloud");
+      return;
+    }
+    if (mode === "flow" && !isFlowConnectionEndpoint(sourceNode)) {
+      setPendingLinkId(null);
+      announce("A flow must start at a stock or cloud");
+      return;
+    }
     const targetPosition = position ?? { x: window.innerWidth / 2, y: window.innerHeight / 2 };
-    setPendingConnection({ from: pendingLinkId, to: id, x: targetPosition.x + 16, y: targetPosition.y + 16 });
-    setPendingLinkId(null);
-    announce("Choose whether this arrow is positive or negative");
+    createConnection(pendingLinkId, id, { x: targetPosition.x + 16, y: targetPosition.y + 16 }, mode);
   }
 
   function handleConnect(connection: Connection) {
@@ -497,14 +577,19 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
     const targetBounds = targetElement?.getBoundingClientRect();
     const x = targetBounds ? targetBounds.right + 16 : window.innerWidth / 2 - 100;
     const y = targetBounds ? targetBounds.top + targetBounds.height / 2 : window.innerHeight / 2 - 70;
-    setPendingConnection({ from: source, to: target, x, y });
-    setPendingLinkId(null);
-    announce("Choose whether this arrow is positive or negative");
+    createConnection(source, target, { x, y }, activeTool === "flow" ? "flow" : "link");
   }
 
   function saveConnectionPolarity(polarity: GraphEdge["polarity"]) {
     if (!pendingConnection || !polarity) return;
     const { from, to } = pendingConnection;
+    if (isPhysicalFlowConnection(nodes.find((node) => node.id === from), nodes.find((node) => node.id === to))) {
+      addEdge({ id: `${from}-${to}`, from, to });
+      setPendingConnection(null);
+      setActiveTool("select");
+      announce("Physical flow connection added; direction controls inflow or outflow");
+      return;
+    }
     if (edges.some((edge) => edge.from === from && edge.to === to)) {
       setPendingConnection(null);
       setActiveTool("select");
@@ -616,6 +701,14 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
     announce("Nodes formatted into a tidy layout for everyone in this project");
   }, [announce, edges, formatSessionNodes, nodes]);
 
+  const handleUndo = useCallback(() => {
+    if (undo()) announce("Undid the last change");
+  }, [announce, undo]);
+
+  const handleRedo = useCallback(() => {
+    if (redo()) announce("Redid the last change");
+  }, [announce, redo]);
+
   useEffect(() => {
     function isTextEntryTarget(target: EventTarget | null) {
       const element = target as HTMLElement | null;
@@ -649,6 +742,17 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
 
       if (helpOpen || shareOpen || simulationOpen || titleEditing || editingNodeId || nodeMenu || edgeMenu || pendingConnection) return;
       if (!event.altKey && (event.metaKey || event.ctrlKey)) {
+        if (event.key.toLowerCase() === "z") {
+          event.preventDefault();
+          if (event.shiftKey) handleRedo();
+          else handleUndo();
+          return;
+        }
+        if (event.key.toLowerCase() === "y" && !event.shiftKey) {
+          event.preventDefault();
+          handleRedo();
+          return;
+        }
         if (event.key.toLowerCase() === "i") {
           event.preventDefault();
           openImportPicker();
@@ -688,7 +792,7 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
 
     window.addEventListener("keydown", handleHotkey);
     return () => window.removeEventListener("keydown", handleHotkey);
-  }, [activeTool, edgeMenu, editingNodeId, exportModel, handleAddVariable, handleFormatNodes, helpOpen, nodeMenu, openImportPicker, pendingConnection, shareOpen, simulationOpen, titleEditing, toggleArrowTool]);
+  }, [activeTool, edgeMenu, editingNodeId, exportModel, handleAddVariable, handleFormatNodes, handleRedo, handleUndo, helpOpen, nodeMenu, openImportPicker, pendingConnection, shareOpen, simulationOpen, titleEditing, toggleArrowTool]);
 
   function openEdgeEditor(edgeId: string, position: { x: number; y: number }) {
     const edge = edges.find((item) => item.id === edgeId);
@@ -706,12 +810,20 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
     });
   }
 
-  function handleEdgeChange(patch: Pick<GraphEdge, "polarity" | "connectionStyle">) {
+  function handleEdgeChange(patch: Pick<GraphEdge, "kind" | "polarity" | "label" | "units" | "equation" | "connectionStyle">) {
     if (!edgeMenu) return;
     const edge = edges.find((item) => item.id === edgeMenu.edgeId);
     if (!edge) return;
+    const isPhysicalConnection = isPhysicalFlowConnection(nodes.find((node) => node.id === edge.from), nodes.find((node) => node.id === edge.to));
+    if (isPhysicalConnection && patch.polarity) {
+      announce("Flow connections use direction, not polarity");
+      return;
+    }
     updateEdge(edge.id, patch);
     if (patch.polarity) announce(`Arrow polarity changed to ${patch.polarity === "+" ? "positive" : "negative"}`);
+    if (patch.label) announce(`Flow renamed to ${patch.label}`);
+    if (patch.equation !== undefined) announce("Flow rate updated");
+    if (patch.units !== undefined) announce("Flow units updated");
     if (patch.connectionStyle) announce(`Arrow connection changed to ${patch.connectionStyle === "smoothstep" ? "stepped" : patch.connectionStyle === "bezier" ? "curved" : "straight"}`);
   }
 
@@ -885,6 +997,7 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
 
   return (
     <div className="studio-app">
+      <SiteNav studio />
       <header className="studio-app-header">
         <div className="studio-header-main">
           <DropdownMenu>
@@ -966,6 +1079,20 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
           </Badge>
         </div>
         <div className="studio-header-actions">
+          <div className="studio-history-actions" aria-label="Edit history">
+            <span className="t-tt-wrap">
+              <Button type="button" variant="ghost" size="icon" className="studio-history-button t-tt-trigger" onClick={handleUndo} disabled={!canUndo} aria-label="Undo last change" aria-keyshortcuts="Meta+Z Control+Z" aria-describedby="studio-tooltip-undo" title="Undo last change">
+                <Undo2 aria-hidden="true" size={16} strokeWidth={1.7} />
+              </Button>
+              <span className="t-tt" id="studio-tooltip-undo" role="tooltip"><span>Undo</span><Kbd className="tooltip-kbd">⌘ Z</Kbd></span>
+            </span>
+            <span className="t-tt-wrap">
+              <Button type="button" variant="ghost" size="icon" className="studio-history-button t-tt-trigger" onClick={handleRedo} disabled={!canRedo} aria-label="Redo last change" aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z Meta+Y Control+Y" aria-describedby="studio-tooltip-redo" title="Redo last change">
+                <Redo2 aria-hidden="true" size={16} strokeWidth={1.7} />
+              </Button>
+              <span className="t-tt" id="studio-tooltip-redo" role="tooltip"><span>Redo</span><Kbd className="tooltip-kbd">⇧ ⌘ Z / ⌘ Y</Kbd></span>
+            </span>
+          </div>
           <PresenceStack members={members} />
           <span className="t-tt-wrap studio-help-wrap">
             <Button type="button" variant="ghost" size="icon" className="studio-help-button t-tt-trigger" onClick={() => setHelpOpen(true)} aria-label="Keyboard shortcuts" aria-describedby="studio-tooltip-shortcuts" aria-keyshortcuts="?"><CircleHelp aria-hidden="true" size={16} strokeWidth={1.65} /></Button>
@@ -973,7 +1100,6 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
           </span>
           <Button size="sm" variant="secondary" onClick={openShareDialog}>Share</Button>
           <Button className="studio-simulate-button" size="sm" variant="dark" onClick={runSimulation} disabled={isSimulating}> {isSimulating ? <LoaderCircle className="spin-icon" size={14} /> : null} {isSimulating ? "Running" : "Simulate"}</Button>
-          <UserMenu />
         </div>
       </header>
 
@@ -990,8 +1116,8 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
             <span className="t-tt" id="studio-tooltip-add-node" role="tooltip"><span>Add node</span><Kbd className="tooltip-kbd">N</Kbd></span>
           </span>
           <span className="t-tt-wrap">
-            <Button type="button" variant="ghost" size="sm" className={cn("tool-button t-tt-trigger", activeTool === "link" && "is-active")} onClick={toggleArrowTool} aria-label="Add edge" aria-pressed={activeTool === "link"} aria-describedby="studio-tooltip-add-edge" aria-keyshortcuts="A"><ArrowUpRight aria-hidden="true" size={19} strokeWidth={1.6} /></Button>
-            <span className="t-tt" id="studio-tooltip-add-edge" role="tooltip"><span>Add edge</span><Kbd className="tooltip-kbd">A</Kbd></span>
+            <Button type="button" variant="ghost" size="sm" className={cn("tool-button t-tt-trigger", activeTool === "link" && "is-active")} onClick={toggleArrowTool} aria-label="Add causal link" aria-pressed={activeTool === "link"} aria-describedby="studio-tooltip-add-edge" aria-keyshortcuts="A"><ArrowUpRight aria-hidden="true" size={19} strokeWidth={1.6} /></Button>
+            <span className="t-tt" id="studio-tooltip-add-edge" role="tooltip"><span>Add causal link</span><Kbd className="tooltip-kbd">A</Kbd></span>
           </span>
           <span className="t-tt-wrap">
             <Button type="button" variant="ghost" size="sm" className="tool-button t-tt-trigger" onClick={() => handleAddNode("stock")} aria-label="Add stock" aria-describedby="studio-tooltip-add-stock"><Square aria-hidden="true" size={18} strokeWidth={1.6} /></Button>
@@ -1002,8 +1128,8 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
             <span className="t-tt" id="studio-tooltip-add-cloud" role="tooltip"><span>Add cloud</span></span>
           </span>
           <span className="t-tt-wrap">
-            <Button type="button" variant="ghost" size="sm" className="tool-button t-tt-trigger" onClick={() => handleAddNode("flow")} aria-label="Add flow" aria-describedby="studio-tooltip-add-flow"><ArrowUpRight aria-hidden="true" size={19} strokeWidth={1.6} /></Button>
-            <span className="t-tt" id="studio-tooltip-add-flow" role="tooltip"><span>Add flow</span></span>
+            <Button type="button" variant="ghost" size="sm" className={cn("tool-button t-tt-trigger", activeTool === "flow" && "is-active")} onClick={toggleFlowTool} aria-label="Connect stocks with a flow" aria-pressed={activeTool === "flow"} aria-describedby="studio-tooltip-add-flow"><ArrowRightLeft aria-hidden="true" size={19} strokeWidth={1.6} /></Button>
+            <span className="t-tt" id="studio-tooltip-add-flow" role="tooltip"><span>Connect stocks with a flow</span></span>
           </span>
           <span className="t-tt-wrap">
             <Button type="button" variant="ghost" size="sm" className="tool-button t-tt-trigger" onClick={() => handleAddNode("loop")} aria-label="Add loop" aria-describedby="studio-tooltip-add-loop"><RotateCcw aria-hidden="true" size={19} strokeWidth={1.6} /></Button>
@@ -1013,7 +1139,7 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
 
         <section className="studio-canvas-shell" aria-label="Model editor">
           <GraphCanvas nodes={nodes} edges={edges} selectedId={selectedId} editingNodeId={editingNodeId} selectedEdgeId={selectedEdgeId} onSelect={handleNodeSelect} onNodeDoubleClick={startInlineNodeEdit} onNodeEditCancel={cancelInlineNodeEdit} onNodeLabelSave={saveNodeLabel} onCanvasClick={handleCanvasClick} onNodesMove={moveNodes} onNodeContextMenu={handleNodeContextMenu} onConnect={handleConnect} onEdgeSelect={openEdgeEditor} onEdgeContextMenu={openEdgeEditor} onNodesDelete={handleDeleteNodes} onEdgesDelete={handleDeleteEdges} cursors={cursors} onCursorMove={updateCursor} highlightedNodeIds={highlightedNodeIds} highlightedEdgeIds={highlightedEdgeIds} onSelectedNodePositionChange={handleSelectedNodePositionChange} />
-          <div className="canvas-helper">Tip: select a variable to inspect its role in the system.</div>
+          <div className="canvas-helper">{activeTool === "flow" ? "Flow mode: select a stock or cloud, then another stock or cloud." : activeTool === "link" ? "Causal link mode: select a source and target, then choose its polarity." : "Tip: select a variable to inspect its role in the system."}</div>
         </section>
 
         {panelOpen ? (
@@ -1047,8 +1173,14 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
 
       {edgeMenu ? (
         <EdgeEditPopover
+          key={edgeMenu.edgeId}
           edge={edges.find((edge) => edge.id === edgeMenu.edgeId) ?? null}
           position={{ x: edgeMenu.x, y: edgeMenu.y }}
+          isPhysicalConnection={(() => {
+            const edge = edges.find((item) => item.id === edgeMenu.edgeId);
+            return isPhysicalFlowConnection(nodes.find((node) => node.id === edge?.from), nodes.find((node) => node.id === edge?.to));
+          })()}
+          isFlowConnection={edges.find((edge) => edge.id === edgeMenu.edgeId)?.kind === "flow"}
           onChange={handleEdgeChange}
           onDelete={() => handleDeleteEdge(edgeMenu.edgeId)}
           onClose={() => { setEdgeMenu(null); setSelectedEdgeId(""); }}
@@ -1072,7 +1204,7 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <SimulationPanel result={simulation} runs={simulationRuns} parameters={nodes.filter((node) => node.kind === "variable")} learnerPrediction={learnerPrediction} explanation={simulationExplanation} onPredictionChange={setLearnerPrediction} onExplanationChange={setSimulationExplanation} open={simulationOpen} onClose={() => setSimulationOpen(false)} onRunVariant={runSimulationVariant} />
+      <SimulationPanel key={simulationRuns.at(-1)?.runId ?? "simulation"} result={simulation} runs={simulationRuns} parameters={nodes.filter((node) => node.kind === "variable")} learnerPrediction={learnerPrediction} explanation={simulationExplanation} onPredictionChange={setLearnerPrediction} onExplanationChange={setSimulationExplanation} open={simulationOpen} onClose={() => setSimulationOpen(false)} onRunVariant={runSimulationVariant} />
       <HotkeysDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
 
     </div>
@@ -1144,26 +1276,68 @@ function PolarityPopover({ position, onChoose, onCancel }: { position: { x: numb
   );
 }
 
-function EdgeEditPopover({ edge, position, onChange, onDelete, onClose }: { edge: GraphEdge | null; position: { x: number; y: number }; onChange: (patch: Pick<GraphEdge, "polarity" | "connectionStyle">) => void; onDelete: () => void; onClose: () => void }) {
+function EdgeEditPopover({ edge, position, isPhysicalConnection, isFlowConnection, onChange, onDelete, onClose }: { edge: GraphEdge | null; position: { x: number; y: number }; isPhysicalConnection: boolean; isFlowConnection: boolean; onChange: (patch: Pick<GraphEdge, "kind" | "polarity" | "label" | "units" | "equation" | "connectionStyle">) => void; onDelete: () => void; onClose: () => void }) {
+  const [flowLabel, setFlowLabel] = useState(() => edge?.label ?? "");
+  const [flowEquation, setFlowEquation] = useState(() => edge?.equation ?? "");
+  const [flowUnits, setFlowUnits] = useState(() => edge?.units ?? "");
+
+  function commitFlowLabel() {
+    const nextLabel = flowLabel.trim() || "New flow";
+    setFlowLabel(nextLabel);
+    onChange({ label: nextLabel });
+  }
+
+  function commitFlowEquation() {
+    const nextEquation = flowEquation.trim();
+    setFlowEquation(nextEquation);
+    onChange({ equation: nextEquation });
+  }
+
+  function commitFlowUnits() {
+    const nextUnits = flowUnits.trim().slice(0, 40);
+    setFlowUnits(nextUnits);
+    onChange({ units: nextUnits || undefined });
+  }
+
   if (!edge) return null;
   const left = Math.max(12, Math.min(position.x, window.innerWidth - 300));
-  const top = Math.max(12, Math.min(position.y, window.innerHeight - 320));
+  const top = Math.max(12, Math.min(position.y, window.innerHeight - 440));
   const connectionStyle = edge.connectionStyle ?? "smoothstep";
 
   return (
     <div className="edge-edit-popover" style={{ left, top }} role="dialog" aria-label="Modify arrow" onPointerDown={(event) => event.stopPropagation()} onContextMenu={(event) => event.preventDefault()}>
       <div className="edge-edit-popover-head">
-        <div><span className="eyebrow">Modify arrow</span><strong>{edge.polarity ? `${edge.polarity} polarity` : "No polarity"}</strong></div>
+        <div><span className="eyebrow">Modify connection</span><strong>{isFlowConnection ? "Flow" : isPhysicalConnection ? "Physical flow connection" : edge.polarity ? `${edge.polarity} polarity` : "No polarity"}</strong></div>
           <Button type="button" variant="ghost" size="sm" className="popover-close-button" aria-label="Close arrow editor" onClick={onClose}>Close</Button>
       </div>
 
-      <div className="edge-edit-section">
-        <span className="edge-edit-section-label">Polarity</span>
-        <div className="edge-choice-row">
-          <Button type="button" size="sm" variant={edge.polarity === "+" ? "dark" : "secondary"} className="edge-choice-button" aria-pressed={edge.polarity === "+"} onClick={() => onChange({ polarity: "+" })}>+ Positive</Button>
-          <Button type="button" size="sm" variant={edge.polarity === "-" ? "dark" : "secondary"} className="edge-choice-button" aria-pressed={edge.polarity === "-"} onClick={() => onChange({ polarity: "-" })}>− Negative</Button>
+      {isFlowConnection ? (
+        <div className="edge-flow-fields">
+          <div className="edge-flow-field">
+            <label htmlFor={`flow-label-${edge.id}`}>Flow name</label>
+            <Input id={`flow-label-${edge.id}`} value={flowLabel} maxLength={80} placeholder="e.g. deliveries" onChange={(event) => setFlowLabel(event.target.value)} onBlur={commitFlowLabel} />
+          </div>
+          <div className="edge-flow-field">
+            <label htmlFor={`flow-equation-${edge.id}`}>Rate equation</label>
+            <Input id={`flow-equation-${edge.id}`} value={flowEquation} placeholder="e.g. 10 or orders / delay" onChange={(event) => setFlowEquation(event.target.value)} onBlur={commitFlowEquation} />
+          </div>
+          <div className="edge-flow-field">
+            <label htmlFor={`flow-units-${edge.id}`}>Units</label>
+            <Input id={`flow-units-${edge.id}`} value={flowUnits} maxLength={40} placeholder="e.g. people/day" onChange={(event) => setFlowUnits(event.target.value)} onBlur={commitFlowUnits} />
+          </div>
+          <p className="edge-edit-note">Direction controls whether the connected stock gains or loses its level. Polarity is for causal arrows.</p>
         </div>
-      </div>
+      ) : isPhysicalConnection ? (
+        <p className="edge-edit-note">Direction controls whether the connected stock gains or loses its level. Polarity is for causal arrows.</p>
+      ) : (
+        <div className="edge-edit-section">
+          <span className="edge-edit-section-label">Polarity</span>
+          <div className="edge-choice-row">
+            <Button type="button" size="sm" variant={edge.polarity === "+" ? "dark" : "secondary"} className="edge-choice-button" aria-pressed={edge.polarity === "+"} onClick={() => onChange({ polarity: "+" })}>+ Positive</Button>
+            <Button type="button" size="sm" variant={edge.polarity === "-" ? "dark" : "secondary"} className="edge-choice-button" aria-pressed={edge.polarity === "-"} onClick={() => onChange({ polarity: "-" })}>− Negative</Button>
+          </div>
+        </div>
+      )}
 
       <div className="edge-edit-section">
         <span className="edge-edit-section-label">Connection style</span>
@@ -1224,7 +1398,13 @@ function ShareDialog({ open, shareUrl, linkCopied, privacy, onCopy, onPrivacyCha
 
   if (!open) return null;
 
-  const projectId = shareUrl.split("/").pop() ?? "project";
+  let projectId = "project";
+  try {
+    const pathParts = new URL(shareUrl).pathname.split("/").filter(Boolean);
+    projectId = pathParts.at(-1) ?? projectId;
+  } catch {
+    // Keep the dialog usable while the link is being prepared.
+  }
 
   return (
     <div className="studio-modal-backdrop" role="presentation" onMouseDown={onClose}>
@@ -1260,13 +1440,48 @@ function ShareDialog({ open, shareUrl, linkCopied, privacy, onCopy, onPrivacyCha
 
 function SimulationPanel({ result, runs, parameters, learnerPrediction, explanation, onPredictionChange, onExplanationChange, open, onClose, onRunVariant }: { result: SimulationResult | null; runs: SimulationRun[]; parameters: GraphNode[]; learnerPrediction: string; explanation: string; onPredictionChange: (value: string) => void; onExplanationChange: (value: string) => void; open: boolean; onClose: () => void; onRunVariant: (options: SimulationOptions) => void }) {
   const [parameterId, setParameterId] = useState(parameters[0]?.id ?? "");
-  const [parameterValue, setParameterValue] = useState("10");
+  const [parameterValue, setParameterValue] = useState(() => parameters[0]?.value?.replace(/,/g, "") ?? "10");
   const [delayValue, setDelayValue] = useState("1");
+  const [playbackIndex, setPlaybackIndex] = useState(() => result ? Math.max(result.points.length - 1, 0) : 0);
+  const [isPlaybackPlaying, setIsPlaybackPlaying] = useState(false);
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const updatePreference = () => {
+      setPrefersReducedMotion(mediaQuery.matches);
+      if (mediaQuery.matches) setIsPlaybackPlaying(false);
+    };
+    updatePreference();
+    mediaQuery.addEventListener("change", updatePreference);
+    return () => mediaQuery.removeEventListener("change", updatePreference);
+  }, []);
+
+  useEffect(() => {
+    if (!isPlaybackPlaying || prefersReducedMotion || !result || result.points.length < 2) return;
+    const playbackTimer = window.setInterval(() => {
+      setPlaybackIndex((current) => {
+        const lastIndex = result.points.length - 1;
+        if (current >= lastIndex) {
+          setIsPlaybackPlaying(false);
+          return lastIndex;
+        }
+        return current + 1;
+      });
+    }, 90);
+    return () => window.clearInterval(playbackTimer);
+  }, [isPlaybackPlaying, prefersReducedMotion, result]);
+
   if (!result) return null;
+  const simulationResult = result;
   const chartWidth = 370;
   const chartHeight = 122;
   const chartRuns: Array<SimulationResult & { variantLabel: string; runId?: string }> = runs.length ? runs : [{ ...result, variantLabel: "Current run" }];
   const stockSeries = result.series.filter((series) => series.kind === "stock");
+  const primaryStockSeries = stockSeries[0];
+  const canCompare = !result.errors.length && stockSeries.length > 0;
+  const activeParameterId = parameters.some((parameter) => parameter.id === parameterId) ? parameterId : parameters[0]?.id ?? "";
+  const activeParameter = parameters.find((parameter) => parameter.id === activeParameterId);
   const values = chartRuns.flatMap((run) => run.series.filter((series) => series.kind === "stock").flatMap((series) => series.values));
   const minValue = values.length ? Math.min(...values) : 0;
   const maxValue = values.length ? Math.max(...values) : 1;
@@ -1275,11 +1490,37 @@ function SimulationPanel({ result, runs, parameters, learnerPrediction, explanat
   const seriesColors = ["#111111", "#4b4b4b", "#777777", "#9a9a9a"];
   const xForIndex = (index: number) => (index / Math.max(result.points.length - 1, 1)) * chartWidth;
   const yForValue = (value: number) => chartHeight - ((value - minValue) / valueRange) * (chartHeight - 16) - 8;
+  const lastPlaybackIndex = Math.max(result.points.length - 1, 0);
+  const activePlaybackIndex = Math.min(playbackIndex, lastPlaybackIndex);
+  const activePlaybackPoint = result.points[activePlaybackIndex];
+  const activePlaybackValue = primaryStockSeries?.values[activePlaybackIndex];
+  const playbackPercent = lastPlaybackIndex ? (activePlaybackIndex / lastPlaybackIndex) * 100 : 100;
+
+  function startPlayback() {
+    if (simulationResult.points.length < 2) return;
+    if (prefersReducedMotion) {
+      setPlaybackIndex(lastPlaybackIndex);
+      return;
+    }
+    setPlaybackIndex((current) => current >= lastPlaybackIndex ? 0 : current);
+    setIsPlaybackPlaying(true);
+  }
+
+  function togglePlayback() {
+    if (isPlaybackPlaying) setIsPlaybackPlaying(false);
+    else startPlayback();
+  }
+
+  function replayPlayback() {
+    if (simulationResult.points.length < 2) return;
+    setPlaybackIndex(0);
+    setIsPlaybackPlaying(!prefersReducedMotion);
+  }
 
   function runParameterVariant() {
     const value = Number(parameterValue);
-    if (!parameterId || !Number.isFinite(value)) return;
-    onRunVariant({ parameterId, parameterValue: value });
+    if (!activeParameterId || !Number.isFinite(value)) return;
+    onRunVariant({ parameterId: activeParameterId, parameterValue: value });
   }
 
   function runDelayVariant() {
@@ -1289,15 +1530,20 @@ function SimulationPanel({ result, runs, parameters, learnerPrediction, explanat
   }
 
   return (
-    <aside className={cn("simulation-panel t-panel-slide", open && "is-open")} aria-label="Simulation results" aria-hidden={!open}>
+    <aside className={cn("simulation-panel t-panel-slide", open && "is-open")} aria-label="Simulation" aria-hidden={!open}>
       <div className="simulation-panel-head">
-        <div><span className="eyebrow">Local SFD · {formatter.format(result.duration)} time units</span><h2>Stock projection</h2></div>
-          <Button type="button" variant="ghost" size="sm" className="modal-close-button" aria-label="Close simulation results" onClick={onClose}>Close</Button>
+        <div>
+          <span className="eyebrow">Simulation · {formatter.format(result.duration)} time units</span>
+          <h2>Check the model</h2>
+          <p className="simulation-panel-intro">Run the current model, then compare one change at a time.</p>
+        </div>
+        <Button type="button" variant="ghost" size="sm" className="modal-close-button" aria-label="Close simulation" onClick={onClose}>Close</Button>
       </div>
 
       {result.errors.length ? (
         <div className="simulation-message simulation-message--error" role="alert">
-          <strong>Fix before trusting this run</strong>
+          <strong>Simulation needs a fix</strong>
+          <span>Fix these items, then run Simulate again.</span>
           {result.errors.map((error) => <span key={error}>{error}</span>)}
         </div>
       ) : null}
@@ -1310,50 +1556,78 @@ function SimulationPanel({ result, runs, parameters, learnerPrediction, explanat
       ) : null}
 
       <div className="simulation-variation-panel">
-        <div className="simulation-variation-heading"><span className="eyebrow">Compare runs</span><span>{chartRuns.length} saved</span></div>
+        <div className="simulation-variation-heading"><span className="eyebrow">Explore changes</span><span>{chartRuns.length} {chartRuns.length === 1 ? "run" : "runs"}</span></div>
+        <p className="simulation-section-copy">Change one input at a time to see how the stock level responds.</p>
         <div className="simulation-variation-row">
           <div className="simulation-variation-control">
-            <label htmlFor="simulation-parameter">Parameter</label>
-            <div className="simulation-option-list" id="simulation-parameter">
-              {parameters.length ? parameters.map((parameter) => <Button key={parameter.id} type="button" size="sm" variant={parameterId === parameter.id ? "dark" : "secondary"} onClick={() => setParameterId(parameter.id)}>{parameter.label}</Button>) : <span className="simulation-control-note">Add a variable with a numeric value.</span>}
-            </div>
+            <label htmlFor="simulation-parameter">Variable to test</label>
+            <select id="simulation-parameter" className="simulation-select" value={activeParameterId} onChange={(event) => setParameterId(event.target.value)} disabled={!canCompare || !parameters.length}>
+              {parameters.length ? parameters.map((parameter) => <option key={parameter.id} value={parameter.id}>{parameter.label}{parameter.units ? ` · ${parameter.units}` : ""}</option>) : <option value="">No variables available</option>}
+            </select>
           </div>
           <div className="simulation-variation-control simulation-variation-control--compact">
-            <label htmlFor="simulation-parameter-value">Value</label>
+            <label htmlFor="simulation-parameter-value">Test value{activeParameter?.units ? ` (${activeParameter.units})` : ""}</label>
             <Input id="simulation-parameter-value" inputMode="decimal" value={parameterValue} onChange={(event) => setParameterValue(event.target.value)} aria-label="Parameter value" />
-            <Button type="button" size="sm" variant="secondary" onClick={runParameterVariant} disabled={!parameterId || !parameterValue.trim()}>Run</Button>
+            <Button type="button" size="sm" variant="dark" onClick={runParameterVariant} disabled={!canCompare || !activeParameterId || !parameterValue.trim()}>Run comparison</Button>
           </div>
         </div>
         <div className="simulation-variation-row simulation-variation-row--delay">
-          <div className="simulation-variation-control"><label>Delay</label><div className="simulation-option-list" role="group" aria-label="Delay values">{["1", "3", "5"].map((value) => <Button key={value} type="button" size="sm" variant={delayValue === value ? "dark" : "secondary"} onClick={() => setDelayValue(value)}>{value} units</Button>)}</div></div>
-          <Button type="button" size="sm" variant="secondary" onClick={runDelayVariant}>Run delay</Button>
+          <div className="simulation-variation-control"><label>Delay to test</label><div className="simulation-option-list" role="group" aria-label="Delay values">{["1", "3", "5"].map((value) => <Button key={value} type="button" size="sm" variant={delayValue === value ? "dark" : "secondary"} onClick={() => setDelayValue(value)} disabled={!canCompare}>{value} {value === "1" ? "unit" : "units"}</Button>)}</div></div>
+          <Button type="button" size="sm" variant="dark" onClick={runDelayVariant} disabled={!canCompare}>Run delay test</Button>
         </div>
       </div>
 
       <div className="simulation-notes">
-        <label htmlFor="simulation-prediction">Initial prediction</label>
-        <Textarea id="simulation-prediction" rows={2} value={learnerPrediction} onChange={(event) => onPredictionChange(event.target.value)} placeholder="What do you expect the model to do?" />
-        <label htmlFor="simulation-explanation">Explanation after comparing</label>
-        <Textarea id="simulation-explanation" rows={2} value={explanation} onChange={(event) => onExplanationChange(event.target.value)} placeholder="What changed, and which structure explains it?" />
+        <div className="simulation-variation-heading"><span className="eyebrow">Write it down</span><span>Optional</span></div>
+        <label htmlFor="simulation-prediction">Before running</label>
+        <Textarea id="simulation-prediction" rows={2} value={learnerPrediction} onChange={(event) => onPredictionChange(event.target.value)} placeholder="What do you expect to happen?" />
+        <label htmlFor="simulation-explanation">After comparing</label>
+        <Textarea id="simulation-explanation" rows={2} value={explanation} onChange={(event) => onExplanationChange(event.target.value)} placeholder="What changed, and why?" />
       </div>
 
-      {stockSeries.length ? (
+      {canCompare ? (
         <>
+          <div className="simulation-results-heading"><span className="eyebrow">Results</span><span>Stock level over time{primaryStockSeries?.units ? ` · ${primaryStockSeries.units}` : ""}</span></div>
           <div className="simulation-stats">
-            <div><span>Start</span><strong>{formatter.format(result.initialUsers)}</strong></div>
-            <div><span>End</span><strong>{formatter.format(result.finalUsers)}</strong></div>
-            <div><span>Net change</span><strong className={result.netChange >= 0 ? "stat-positive" : "stat-negative"}>{result.netChange >= 0 ? "+" : ""}{formatter.format(result.netChange)}</strong></div>
+            <div><span>Starting level{primaryStockSeries?.units ? ` (${primaryStockSeries.units})` : ""}</span><strong>{formatter.format(result.initialUsers)}</strong></div>
+            <div><span>Final level{primaryStockSeries?.units ? ` (${primaryStockSeries.units})` : ""}</span><strong>{formatter.format(result.finalUsers)}</strong></div>
+            <div><span>Change{primaryStockSeries?.units ? ` (${primaryStockSeries.units})` : ""}</span><strong className={result.netChange >= 0 ? "stat-positive" : "stat-negative"}>{result.netChange >= 0 ? "+" : ""}{formatter.format(result.netChange)}</strong></div>
+          </div>
+          <div className="simulation-playback" aria-label="Simulation playback">
+            <div className="simulation-playback-head">
+              <div>
+                <span className="eyebrow">Watch the run</span>
+                <strong>{activePlaybackPoint ? `Time ${formatter.format(activePlaybackPoint.time)}` : "Ready"}</strong>
+              </div>
+              <div className="simulation-playback-actions">
+                <Button type="button" size="sm" variant="dark" onClick={togglePlayback} disabled={result.points.length < 2} aria-pressed={isPlaybackPlaying} aria-label={isPlaybackPlaying ? "Pause simulation animation" : "Play simulation animation"}>
+                  {isPlaybackPlaying ? <Pause aria-hidden="true" size={13} /> : <Play aria-hidden="true" size={13} />}
+                  {isPlaybackPlaying ? "Pause" : "Play animation"}
+                </Button>
+                <Button type="button" size="icon" variant="secondary" className="simulation-playback-icon-button" onClick={replayPlayback} disabled={result.points.length < 2} aria-label="Restart simulation animation">
+                  <RotateCcw aria-hidden="true" size={14} />
+                </Button>
+              </div>
+            </div>
+            <div className="simulation-playback-track" role="progressbar" aria-label="Simulation animation progress" aria-valuemin={0} aria-valuemax={lastPlaybackIndex} aria-valuenow={activePlaybackIndex} aria-valuetext={activePlaybackPoint ? `Time ${formatter.format(activePlaybackPoint.time)} of ${formatter.format(result.duration)}` : "Ready"}>
+              <span style={{ width: `${playbackPercent}%` }} />
+            </div>
+            <div className="simulation-playback-status"><span>{activePlaybackValue === undefined ? "No stock value" : `Stock ${formatter.format(activePlaybackValue)}${primaryStockSeries?.units ? ` ${primaryStockSeries.units}` : ""}`}</span><span>{activePlaybackIndex + 1} / {result.points.length} steps</span></div>
           </div>
           <div className="simulation-chart-wrap">
             <svg viewBox={`0 0 ${chartWidth} ${chartHeight}`} role="img" aria-label="Stock levels across the local Euler simulation">
               {[0, 1, 2, 3].map((line) => <line key={line} x1="0" x2={chartWidth} y1={(line / 3) * chartHeight} y2={(line / 3) * chartHeight} className="simulation-grid-line" />)}
+              <line className="simulation-playback-marker" x1={xForIndex(activePlaybackIndex)} x2={xForIndex(activePlaybackIndex)} y1="0" y2={chartHeight} />
               {chartRuns.map((run, runIndex) => {
                 const series = run.series.find((candidate) => candidate.kind === "stock");
                 if (!series) return null;
-                const path = series.values.map((value, index) => `${index === 0 ? "M" : "L"} ${xForIndex(index).toFixed(1)} ${yForValue(value).toFixed(1)}`).join(" ");
+                const visibleValues = series.values.slice(0, Math.min(activePlaybackIndex + 1, series.values.length));
+                const path = visibleValues.map((value, index) => `${index === 0 ? "M" : "L"} ${xForIndex(index).toFixed(1)} ${yForValue(value).toFixed(1)}`).join(" ");
                 const color = seriesColors[runIndex % seriesColors.length];
-                return <g key={run.runId ?? `${run.variantLabel}-${runIndex}`}><path d={path} className="simulation-line" style={{ stroke: color }} />{series.values.filter((_, index) => index === 0 || index === series.values.length - 1).map((value, pointIndex) => <circle key={`${run.variantLabel}-${pointIndex}`} cx={xForIndex(pointIndex === 0 ? 0 : series.values.length - 1)} cy={yForValue(value)} r="3" className="simulation-point" style={{ stroke: color }} />)}</g>;
+                const activeValue = visibleValues.at(-1);
+                return <g key={run.runId ?? `${run.variantLabel}-${runIndex}`}><path d={path} className="simulation-line" style={{ stroke: color }} />{activeValue === undefined ? null : <circle cx={xForIndex(Math.min(activePlaybackIndex, series.values.length - 1))} cy={yForValue(activeValue)} r="3" className="simulation-point" style={{ stroke: color }} />}</g>;
               })}
+              {primaryStockSeries && activePlaybackValue !== undefined ? <circle className="simulation-playback-focus" cx={xForIndex(activePlaybackIndex)} cy={yForValue(activePlaybackValue)} r="4" /> : null}
             </svg>
             <div className="simulation-axis"><span>0</span><span>{formatter.format(result.duration / 2)}</span><span>{formatter.format(result.duration)}</span></div>
           </div>
@@ -1361,10 +1635,10 @@ function SimulationPanel({ result, runs, parameters, learnerPrediction, explanat
             <span>{chartRuns.map((run, index) => <span key={run.runId ?? `${run.variantLabel}-${index}`}><i className="legend-swatch" style={{ background: seriesColors[index % seriesColors.length] }} /> {run.variantLabel}</span>)}</span>
             <span>Peak {formatter.format(result.peakUsers)}</span>
           </div>
-          {result.series.some((series) => series.kind === "flow") ? <div className="simulation-flow-summary"><span className="simulation-flow-summary-label">Rates at end</span>{result.series.filter((series) => series.kind === "flow").map((series) => <span key={series.id}><strong>{series.label}</strong> {formatter.format(series.values.at(-1) ?? 0)}</span>)}</div> : null}
+          {result.series.some((series) => series.kind === "flow") ? <div className="simulation-flow-summary"><span className="simulation-flow-summary-label">Rates at end</span>{result.series.filter((series) => series.kind === "flow").map((series) => <span key={series.id}><strong>{series.label}</strong> {formatter.format(series.values.at(-1) ?? 0)}{series.units ? ` ${series.units}` : ""}</span>)}</div> : null}
         </>
-      ) : <p className="simulation-empty">Add a stock to see the model’s integrated levels here.</p>}
-      <p className="simulation-note">Euler integration · Δt {formatter.format(result.timeStep)} · flow → stock adds · stock → flow subtracts.</p>
+      ) : <p className="simulation-empty">The chart will appear here after the model passes its checks.</p>}
+      <p className="simulation-note">Each step uses Euler integration (Δt {formatter.format(result.timeStep)}). A flow into a stock adds; a flow out subtracts.</p>
     </aside>
   );
 }
@@ -1564,10 +1838,10 @@ function ContextPanelShell({ effectiveContextPanel, studyCondition, anchored, an
   );
 }
 
-function InspectorPanel({ node, canOfferGuide, onOpenGuide, onUpdateNode }: { node: GraphNode; canOfferGuide: boolean; onOpenGuide: () => void; onUpdateNode: (nodeId: string, patch: Partial<Pick<GraphNode, "value" | "initialValue" | "equation">>) => void }) {
+function InspectorPanel({ node, canOfferGuide, onOpenGuide, onUpdateNode }: { node: GraphNode; canOfferGuide: boolean; onOpenGuide: () => void; onUpdateNode: (nodeId: string, patch: Partial<Pick<GraphNode, "units" | "value" | "initialValue" | "equation">>) => void }) {
   const [initialValueDraft, setInitialValueDraft] = useState(() => node.initialValue !== undefined ? String(node.initialValue) : node.value ?? "");
-  const [equationDraft, setEquationDraft] = useState(() => node.equation ?? (node.kind === "flow" ? node.value ?? "" : ""));
-  const [valueDraft, setValueDraft] = useState(() => node.value ?? "");
+  const [equationDraft, setEquationDraft] = useState(() => node.equation ?? node.value ?? "");
+  const [unitsDraft, setUnitsDraft] = useState(() => node.units ?? "");
 
   function commitInitialValue() {
     const nextValue = Number(initialValueDraft);
@@ -1581,10 +1855,9 @@ function InspectorPanel({ node, canOfferGuide, onOpenGuide, onUpdateNode }: { no
     onUpdateNode(node.id, { equation: nextEquation, value: nextEquation });
   }
 
-  function commitValue() {
-    const nextValue = Number(valueDraft);
-    if (!Number.isFinite(nextValue)) return;
-    onUpdateNode(node.id, { value: String(nextValue) });
+  function commitUnits() {
+    const nextUnits = unitsDraft.trim().slice(0, 40);
+    onUpdateNode(node.id, { units: nextUnits || undefined });
   }
 
   return (
@@ -1599,6 +1872,13 @@ function InspectorPanel({ node, canOfferGuide, onOpenGuide, onUpdateNode }: { no
         {node.kind === "flow" ? <div className="field-row"><dt>Rate</dt><dd className="field-value-muted">Evaluated each step</dd></div> : null}
         {node.kind !== "stock" && node.kind !== "flow" ? <div className="field-row"><dt>Value</dt><dd className="field-value-muted">Optional numeric input</dd></div> : null}
       </dl>
+      {node.kind === "variable" || node.kind === "stock" || node.kind === "flow" ? (
+        <div className="inspector-equation-section">
+          <label className="studio-modal-label" htmlFor={`units-${node.id}`}>Units</label>
+          <Input id={`units-${node.id}`} value={unitsDraft} maxLength={40} placeholder="e.g. people, dollars, people/day" onChange={(event) => setUnitsDraft(event.target.value)} onBlur={commitUnits} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); commitUnits(); event.currentTarget.blur(); } }} />
+          <span className="inspector-field-hint">Used to label this value in simulation results.</span>
+        </div>
+      ) : null}
       {node.kind === "stock" ? (
         <div className="inspector-equation-section">
           <label className="studio-modal-label" htmlFor={`initial-value-${node.id}`}>Initial level</label>
@@ -1615,9 +1895,9 @@ function InspectorPanel({ node, canOfferGuide, onOpenGuide, onUpdateNode }: { no
       ) : null}
       {node.kind === "variable" ? (
         <div className="inspector-equation-section">
-          <label className="studio-modal-label" htmlFor={`variable-value-${node.id}`}>Numeric value</label>
-          <Input id={`variable-value-${node.id}`} type="number" inputMode="decimal" step="any" value={valueDraft} placeholder="Optional" onChange={(event) => setValueDraft(event.target.value)} onBlur={commitValue} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); commitValue(); event.currentTarget.blur(); } }} />
-          <span className="inspector-field-hint">This value can be referenced by a flow equation.</span>
+          <label className="studio-modal-label" htmlFor={`variable-equation-${node.id}`}>Variable equation</label>
+          <Input id={`variable-equation-${node.id}`} value={equationDraft} placeholder="10 or Demand * 0.2" onChange={(event) => setEquationDraft(event.target.value)} onBlur={commitEquation} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); commitEquation(); event.currentTarget.blur(); } }} />
+          <span className="inspector-field-hint">Use a number for a fixed value, or reference another element by name.</span>
         </div>
       ) : null}
       {node.kind === "stock" || node.kind === "flow" ? <p className="inspector-sfd-hint"><strong>SFD behavior</strong> Flow → stock adds to the level. Stock → flow subtracts from the level.</p> : null}

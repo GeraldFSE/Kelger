@@ -156,9 +156,9 @@ The graph is a visual language, not a collection of generic cards.
 
 - Variables are neutral rounded nodes.
 - Stocks are neutral rectangular nodes.
-- Flows use a directional outline with an arrowhead.
+- Flows are directional stock/cloud connections with a rate label and arrowhead; their rate equation is edited on the connection.
 - Clouds are light boundary markers for a flow entering or leaving the model.
-- Causal arrows are thin gray lines with an arrowhead. Polarity is shown as `+` or `−` beside the line and is also announced in text.
+- Causal arrows are thin gray lines with an arrowhead. Polarity is shown as `+` or `−` beside the line and is also announced in text. Direct stock–flow and cloud–flow connections use direction for physical accounting and do not display a causal polarity.
 - Feedback loops may use a small `R` or `B` label; the sign must also be available in the inspector.
 - Default nodes use neutral gray outlines and a light gray/white fill.
 - A selected node uses a black outline and a light-gray fill.
@@ -172,7 +172,7 @@ Node editing should feel like PowerPoint or Canva:
 - Blur or the check action commits the text; Escape restores the previous text.
 - Right click opens the standard dropdown menu with edit, connect, inspect, and delete actions.
 
-Arrow creation starts from a node handle or the arrow tool. After the target is chosen, let the learner choose positive or negative polarity. Clicking or right-clicking an existing arrow opens the same compact edit surface for polarity, connection style, and deletion.
+Arrow creation starts from a node handle or the arrow tool. Causal arrows ask for positive or negative polarity. The Flow tool connects a stock to another stock or to a cloud (and a cloud to a stock), then stores the rate equation on that connection instead of creating a separate flow node. Clicking or right-clicking an existing arrow opens the same compact edit surface for its relevant properties, connection style, and deletion.
 
 ## Context and simulation
 

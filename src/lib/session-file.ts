@@ -1,4 +1,4 @@
-import type { GraphConnectionStyle, GraphEdge, GraphNode, GraphNodeKind } from "@/lib/demo-model";
+import type { GraphConnectionStyle, GraphEdge, GraphEdgeKind, GraphNode, GraphNodeKind } from "@/lib/demo-model";
 
 export const SESSION_FILE_FORMAT = "utc2704-session";
 export const SESSION_FILE_VERSION = 1;
@@ -16,6 +16,7 @@ export type SessionFile = {
 type ParsedSessionFile = Pick<SessionFile, "title" | "nodes" | "edges">;
 
 const NODE_KINDS = new Set<GraphNodeKind>(["variable", "stock", "flow", "cloud", "loop"]);
+const EDGE_KINDS = new Set<GraphEdgeKind>(["causal", "flow"]);
 const CONNECTION_STYLES = new Set<GraphConnectionStyle>(["smoothstep", "bezier", "straight"]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -50,13 +51,14 @@ export function parseSessionFile(input: unknown): { ok: true; value: ParsedSessi
   const nodes: GraphNode[] = [];
   for (const [index, rawNode] of input.nodes.entries()) {
     if (!isRecord(rawNode)) return invalid(`node ${index + 1} is not valid.`);
-    const { id, label, kind, x, y, detail, value, initialValue, equation } = rawNode;
+    const { id, label, kind, x, y, detail, units, value, initialValue, equation } = rawNode;
     if (typeof id !== "string" || !id.trim()) return invalid(`node ${index + 1} needs an ID.`);
     if (nodeIds.has(id)) return invalid(`node ID "${id}" is repeated.`);
     if (typeof label !== "string" || !label.trim()) return invalid(`node "${id}" needs a name.`);
     if (typeof kind !== "string" || !NODE_KINDS.has(kind as GraphNodeKind)) return invalid(`node "${id}" has an unsupported type.`);
     if (typeof x !== "number" || !Number.isFinite(x) || typeof y !== "number" || !Number.isFinite(y)) return invalid(`node "${id}" needs a valid position.`);
     if (detail !== undefined && typeof detail !== "string") return invalid(`node "${id}" has invalid detail text.`);
+    if (units !== undefined && typeof units !== "string") return invalid(`node "${id}" has invalid units.`);
     if (value !== undefined && typeof value !== "string" && typeof value !== "number") return invalid(`node "${id}" has an invalid value.`);
     if (initialValue !== undefined && (typeof initialValue !== "number" || !Number.isFinite(initialValue))) return invalid(`node "${id}" has an invalid initial value.`);
     if (equation !== undefined && typeof equation !== "string") return invalid(`node "${id}" has an invalid equation.`);
@@ -69,6 +71,7 @@ export function parseSessionFile(input: unknown): { ok: true; value: ParsedSessi
       x,
       y,
       detail: typeof detail === "string" ? detail : "",
+      ...(typeof units === "string" && units.trim() ? { units: units.trim().slice(0, 40) } : {}),
       ...(value !== undefined ? { value: String(value) } : {}),
       ...(initialValue !== undefined ? { initialValue } : {}),
       ...(equation !== undefined ? { equation } : {}),
@@ -80,15 +83,18 @@ export function parseSessionFile(input: unknown): { ok: true; value: ParsedSessi
   const edges: GraphEdge[] = [];
   for (const [index, rawEdge] of input.edges.entries()) {
     if (!isRecord(rawEdge)) return invalid(`arrow ${index + 1} is not valid.`);
-    const { id, from, to, polarity, label, connectionStyle } = rawEdge;
+    const { id, from, to, kind, polarity, label, units, equation, connectionStyle } = rawEdge;
     if (typeof id !== "string" || !id.trim()) return invalid(`arrow ${index + 1} needs an ID.`);
     if (edgeIds.has(id)) return invalid(`arrow ID "${id}" is repeated.`);
     if (typeof from !== "string" || !nodeIds.has(from) || typeof to !== "string" || !nodeIds.has(to)) return invalid(`arrow "${id}" points to a missing node.`);
     if (from === to) return invalid(`arrow "${id}" cannot point to itself.`);
     const pair = `${from}→${to}`;
+    if (kind !== undefined && (typeof kind !== "string" || !EDGE_KINDS.has(kind as GraphEdgeKind))) return invalid(`arrow "${id}" has an unsupported type.`);
     if (edgePairs.has(pair)) return invalid(`the connection from "${from}" to "${to}" is repeated.`);
     if (polarity !== undefined && polarity !== "+" && polarity !== "-") return invalid(`arrow "${id}" has an invalid polarity.`);
     if (label !== undefined && typeof label !== "string") return invalid(`arrow "${id}" has invalid label text.`);
+    if (units !== undefined && typeof units !== "string") return invalid(`arrow "${id}" has invalid units.`);
+    if (equation !== undefined && typeof equation !== "string") return invalid(`arrow "${id}" has an invalid equation.`);
     if (connectionStyle !== undefined || connectionStyle === null) {
       if (typeof connectionStyle !== "string" || !CONNECTION_STYLES.has(connectionStyle as GraphConnectionStyle)) return invalid(`arrow "${id}" has an unsupported connection style.`);
     }
@@ -99,8 +105,11 @@ export function parseSessionFile(input: unknown): { ok: true; value: ParsedSessi
       id,
       from,
       to,
+      ...(kind !== undefined ? { kind: kind as GraphEdgeKind } : {}),
       ...(polarity !== undefined ? { polarity } : {}),
       ...(label !== undefined ? { label } : {}),
+      ...(units !== undefined ? { units } : {}),
+      ...(equation !== undefined ? { equation } : {}),
       ...(connectionStyle !== undefined ? { connectionStyle: connectionStyle as GraphConnectionStyle } : {}),
     });
   }

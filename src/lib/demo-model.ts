@@ -7,6 +7,8 @@ export type GraphNode = {
   x: number;
   y: number;
   detail: string;
+  /** Optional model unit, such as people, dollars, or people/day. */
+  units?: string;
   value?: string;
   /** Starting level for a stock in a stock-and-flow simulation. */
   initialValue?: number;
@@ -15,15 +17,37 @@ export type GraphNode = {
 };
 
 export type GraphConnectionStyle = "smoothstep" | "bezier" | "straight";
+export type GraphEdgeKind = "causal" | "flow";
 
 export type GraphEdge = {
   id: string;
   from: string;
   to: string;
+  /** A flow edge is the visible rate connection between stocks and clouds. */
+  kind?: GraphEdgeKind;
   polarity?: "+" | "-";
   label?: string;
+  units?: string;
+  equation?: string;
   connectionStyle?: GraphConnectionStyle;
 };
+
+export function isFlowConnectionEndpoint(node: GraphNode | undefined) {
+  return node?.kind === "stock" || node?.kind === "cloud";
+}
+
+/** Flow-tool endpoints must include at least one stock; cloud-to-cloud is not a stock-flow connection. */
+export function canCreateFlowConnection(from: GraphNode | undefined, to: GraphNode | undefined) {
+  return Boolean(from && to && from.id !== to.id && isFlowConnectionEndpoint(from) && isFlowConnectionEndpoint(to)
+    && (from.kind === "stock" || to.kind === "stock"));
+}
+
+/** A legacy flow-node connection is structural, so direction—not polarity—drives SFD behavior. */
+export function isPhysicalFlowConnection(from: GraphNode | undefined, to: GraphNode | undefined) {
+  if (!from || !to) return false;
+  return (from.kind === "flow" && (to.kind === "stock" || to.kind === "cloud"))
+    || (to.kind === "flow" && (from.kind === "stock" || from.kind === "cloud"));
+}
 
 export const demoNodes: GraphNode[] = [
   {

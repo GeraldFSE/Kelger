@@ -230,6 +230,7 @@ Suggested values are 1, 3 and 5 time units, subject to pilot testing.
 
 - **P0 `MOD-01`:** Users can add, move, edit and delete task-relevant variables, stocks, flows and links.
 - **P0 `MOD-02`:** Links support polarity and labels.
+- **P0 `MOD-02a`:** The Flow tool creates a rate connection between stocks and clouds; the rate name, equation and units are edited on the connection rather than as a standalone flow node.
 - **P0 `MOD-03`:** Equations, parameters and initial values are editable.
 - **P0 `MOD-04`:** The tool validates missing equations, invalid links and incomplete stock-flow structures.
 - **P0 `MOD-05`:** Users can run simulations over a configured time range.
@@ -248,20 +249,21 @@ It is not merely ChatGPT embedded inside a side panel.
 - **P0 `AI-01`:** The assistant receives nodes, links, stocks, flows, equations, parameters and delays.
 - **P0 `AI-02`:** The assistant receives the current revision, validation issues, recent changes and simulation summaries.
 - **P0 `AI-03`:** The assistant receives the current task stage and learner prediction.
-- **P0 `AI-04`:** The assistant returns concise Socratic guidance instead of a completed model.
+- **P0 `AI-04`:** The assistant returns one concise Socratic step at a time instead of a completed model. It may answer general Systems Thinking questions briefly when they are not requests for the task's answer key.
 - **P0 `AI-05`:** The assistant can return target node or link IDs.
 - **P0 `AI-06`:** Referenced model elements are highlighted or focused in the interface.
 - **P0 `AI-07`:** The assistant cannot silently alter the model.
 - **P0 `AI-08`:** Invalid or stale target IDs are rejected.
 - **P0 `AI-09`:** AI prompts, responses, targets and timestamps are logged with consent.
 - **P0 `AI-10`:** If the AI is unavailable, the tool displays a neutral error and does not provide hidden substitute assistance.
+- **P0 `AI-11`:** Direct requests for the system diagram's answer key are redirected to one Socratic question or narrow hint; the assistant never provides the full answer, exact completed structure, or step-by-step solution in one response.
 
 ~~~ts
 type IntegratedAIResponse = {
   message: string;
   targetNodeIds: string[];
   targetLinkIds: string[];
-  promptType: "metacognitive" | "socratic" | "targeted_hint";
+  promptType: "metacognitive" | "socratic" | "targeted_hint" | "explanation";
 };
 ~~~
 
