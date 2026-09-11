@@ -280,6 +280,20 @@ type IntegratedAIResponse = {
 ## 13. Study and model contracts
 
 ~~~ts
+// MVP guide request (src/lib/guide.ts): question + chat history + live model in; message + highlight IDs out.
+type GuideRequest = {
+  sessionId: string;
+  condition: StudyCondition;
+  trigger: "request" | "simulation";
+  taskVersion?: string;
+  question?: string;
+  history: Array<{ role: "user" | "assistant"; content: string }>; // newest 12 turns
+  nodes: Record<string, unknown>[];
+  links: Record<string, unknown>[];
+  learnerPrediction?: string;
+  simulationRuns?: SimulationRunSummary[];
+};
+
 type StudyCondition =
   | "no_ai"
   | "external_ai"
