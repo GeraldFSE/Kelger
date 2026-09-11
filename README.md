@@ -34,7 +34,34 @@ pnpm dev
 
 Open [http://localhost:3000](http://localhost:3000), sign in, and create a project. Without InsForge, the prototype uses a browser-local email/password account and same-origin collaboration. This is a development access gate, not production authentication.
 
-For integrated AI, set `OPENAI_API_KEY` in `.env.local` (default model `gpt-4o-mini`, configurable with `OPENAI_MODEL`). Without a key, `AI_PROVIDER=auto` falls back to a local Ollama instance (`llama3.2:latest`, configurable with `OLLAMA_MODEL` and `OLLAMA_BASE_URL`). The browser calls only `/api/intervention`; the provider adapters in `src/lib/ai-provider.ts` and the key stay server-side. If the provider is unavailable or its response fails validation, the Studio shows a neutral unavailable error and supplies no hidden substitute AI message. See `.env.example` for every variable.
+### Integrated AI provider
+
+Copy `.env.example` to `.env.local`. The guide phrases through one of two server-side providers, selected by `AI_PROVIDER=auto`:
+
+- **OpenAI** — set `OPENAI_API_KEY` (default model `gpt-4o-mini`, configurable with `OPENAI_MODEL`).
+- **Ollama (no key)** — leave `OPENAI_API_KEY` empty and run Ollama locally:
+
+  ```bash
+  brew install ollama          # or download the app from https://ollama.com/download
+  brew services start ollama   # the desktop app starts the server itself
+  ollama pull llama3.2:latest
+  curl -s http://127.0.0.1:11434/api/tags   # should list llama3.2:latest
+  ```
+
+  `OLLAMA_MODEL` and `OLLAMA_BASE_URL` override the defaults. The first reply after startup can take 10–20 s while the model loads; raise `AI_TIMEOUT_MS` (default 20000, max 60000) if the first call times out. `llama3.2` is small, so the reply guard rejects some of its answers; each request gets one stricter retry before the neutral error.
+
+Restart `pnpm dev` after changing `.env.local`. The browser calls only `/api/intervention`; the provider adapters in `src/lib/ai-provider.ts` and any key stay server-side. If the provider is unavailable or its response fails validation, the Studio shows a neutral unavailable error and supplies no hidden substitute AI message.
+
+### Testing the guide by hand
+
+1. Sign in at `/studio`, create a project, and add a few elements (wait a few seconds after edits before navigating; the local save is debounced).
+2. In `/admin`, set the project's condition to **Integrated AI**; the editor header badge should change.
+3. Use the **Issues** control in the editor header: it lists live diagnostics, and selecting one tags the element on the canvas.
+4. Open the **Guide** tab and click **Ask for a step** — expect a turn tagged *Next step* naming a model element, a `GUIDE` tag on the canvas, and the highlighted names listed with *Focus on canvas* / *Clear highlight*.
+5. Click **Need more help here?** — expect a *Hint* about the same element, still without the exact equation or link.
+6. Ask a concept question (a *Concept* reply, no highlight) and then ask for the answer outright (a single next step, never the solution).
+7. Run **Simulate** without a prediction; guidance stays at *Next step* until something is written in *Before running*.
+8. Studio menu → **Export guide trace** downloads one JSON entry per turn (`promptType`, highlights, provider, model, outcome, `failureStage` when unavailable). Switching the project to **External AI** or **No AI** removes the Guide tab.
 
 ## Checks
 
