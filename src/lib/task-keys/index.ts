@@ -1,5 +1,5 @@
 import type { GraphEdge, GraphNode } from "@/lib/demo-model";
-import type { TaskLeakPatterns } from "@/lib/guidance-guard";
+import type { TaskLeakPatterns } from "@/lib/guide-leak";
 import type { Diagnostic } from "@/lib/model-diagnostics";
 import { diagnoseInventoryTask, inventoryLeakPatterns, INVENTORY_V1_TASK_VERSION } from "@/lib/task-keys/inventory-v1";
 

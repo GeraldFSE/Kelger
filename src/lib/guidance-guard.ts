@@ -22,12 +22,8 @@ export type GuardRejection =
 
 export type GuardResult = { ok: true } | { ok: false; reason: GuardRejection; detail: string };
 
-export type TaskLeakPatterns = {
-  /** Label pairs (either order) that must not be joined by a link verb in one sentence. */
-  forbiddenLinkPairs: Array<[string, string]>;
-  /** Equation shapes from the answer key that must never appear. */
-  forbiddenEquationFragments: RegExp[];
-};
+export type { TaskLeakPatterns } from "@/lib/guide-leak";
+import type { TaskLeakPatterns } from "@/lib/guide-leak";
 
 const ANSWER_KEY_PHRASES = /\b(?:complete model|whole model|full model|answer key|correct answer|final answer|the answer is|the solution is|here is the solution|here's the solution|for example|e\.g\.|here is)\b/i;
 const LIST_MARKERS = /(?:^|\n)\s*(?:\d+[.)]|[-*•])\s/;
