@@ -20,7 +20,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { CANVAS_HEIGHT, CANVAS_PADDING, CANVAS_WIDTH, snapCanvasPoint } from "@/lib/canvas";
 import { canCreateFlowConnection, isFlowConnectionEndpoint, isPhysicalFlowConnection, type GraphEdge, type GraphNode } from "@/lib/demo-model";
 import { getPresenceTextColor, useCollaborativeSession, type Collaborator, type SessionPrivacy } from "@/lib/collaborative-session";
-import type { InterventionDiagnostics, InterventionResponse, InterventionTrigger } from "@/lib/intervention";
+import { MAX_HISTORY, type GuidanceHistoryEntry, type InterventionDiagnostics, type InterventionResponse, type InterventionTrigger } from "@/lib/intervention";
 import { diagnoseModel, simulationErrorDiagnostics, type Diagnostic } from "@/lib/model-diagnostics";
 import { createSessionFile, parseSessionFile } from "@/lib/session-file";
 import { updateLocalSessionParticipants, type SessionPerson } from "@/lib/session-registry";
@@ -244,6 +244,7 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
   const [privacy, setPrivacy] = useState<SessionPrivacy>(() => sharedAccess ? "shared" : readSessionPrivacy(sessionId));
   const [studyCondition, setStudyCondition] = useState(() => getStudyCondition(sessionId, user?.id));
   const [intervention, setIntervention] = useState<InterventionResponse | null>(null);
+  const guidanceHistoryRef = useRef<GuidanceHistoryEntry[]>([]);
   const [interventionLoading, setInterventionLoading] = useState(false);
   const [interventionError, setInterventionError] = useState("");
   const [highlightedNodeIds, setHighlightedNodeIds] = useState<string[]>([]);
@@ -308,6 +309,7 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
             return name.toLowerCase().includes("delay") && typeof run.value === "number" && Number.isFinite(run.value) ? [[name, run.value]] : [];
           })),
           recentChanges: [],
+          history: guidanceHistoryRef.current,
           simulationRuns: requestedSimulationRuns,
           nodes,
           edges,
@@ -319,6 +321,9 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
       const payload = await response.json() as InterventionResponse;
       if (controller.signal.aborted) return;
       setIntervention(payload);
+      if (payload.promptType) {
+        guidanceHistoryRef.current = [...guidanceHistoryRef.current, { promptType: payload.promptType, targetNodeIds: payload.decision.targetNodeIds, targetLinkIds: payload.decision.targetLinkIds, revision }].slice(-MAX_HISTORY);
+      }
       setHighlightedNodeIds(payload.decision.targetNodeIds);
       setHighlightedEdgeIds(payload.decision.targetLinkIds);
       if (payload.notice) announce(payload.notice);
@@ -346,7 +351,14 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
   }, []);
 
   useEffect(() => {
-    const refreshCondition = () => setStudyCondition(getStudyCondition(sessionId, user?.id));
+    const refreshCondition = () => {
+      const nextCondition = getStudyCondition(sessionId, user?.id);
+      setStudyCondition((current) => {
+        // A condition change is a new study context; do not carry escalation across it.
+        if (current !== nextCondition) guidanceHistoryRef.current = [];
+        return nextCondition;
+      });
+    };
     window.addEventListener("storage", refreshCondition);
     window.addEventListener("utc2704:study-config-changed", refreshCondition);
     return () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { GraphEdge, GraphNode } from "@/lib/demo-model";
-import { chooseIntervention, normalizeInterventionRequest, safeTargetIds, type InterventionRequest } from "@/lib/intervention";
+import { chooseIntervention, normalizeInterventionRequest, repeatCountForTarget, safeTargetIds, type GuidanceHistoryEntry, type InterventionRequest } from "@/lib/intervention";
 
 function node(id: string, kind: GraphNode["kind"], extra: Partial<GraphNode> = {}): GraphNode {
   return { id, label: id, kind, x: 0, y: 0, detail: "", ...extra };
@@ -18,7 +18,7 @@ function request(overrides: Partial<InterventionRequest> = {}): InterventionRequ
 describe("chooseIntervention target selection", () => {
   it("targets the elements named by the most severe diagnostic", () => {
     const decision = chooseIntervention(request());
-    expect(decision.action).toBe("targeted_hint");
+    expect(decision.action).toBe("next_step");
     expect(decision.targetNodeIds).toEqual(["inventory"]);
   });
 
@@ -42,7 +42,79 @@ describe("chooseIntervention target selection", () => {
   });
 });
 
+function turn(overrides: Partial<GuidanceHistoryEntry> = {}): GuidanceHistoryEntry {
+  return { promptType: "next_step", targetNodeIds: ["inventory"], targetLinkIds: [], revision: 3, ...overrides };
+}
+
+describe("chooseIntervention ladder", () => {
+  it("starts at next_step with rung 0 and an allowed neighbourhood", () => {
+    const decision = chooseIntervention(request());
+    expect(decision.action).toBe("next_step");
+    expect(decision.rung).toBe(0);
+    expect(decision.allowedNodeIds).toEqual(["inventory", "supplier"]);
+    expect(decision.allowedLinkIds).toEqual(["deliveries"]);
+    expect(decision.policyVersion).toBe("local-rules-v2");
+  });
+
+  it("escalates to targeted_hint on a repeat request about the same target", () => {
+    const decision = chooseIntervention(request({ history: [turn()] }));
+    expect(decision.action).toBe("targeted_hint");
+    expect(decision.rung).toBe(1);
+    expect(decision.reasonCodes).toContain("repeat_request_same_target");
+  });
+
+  it("resets when the previous turn addressed a different target", () => {
+    const decision = chooseIntervention(request({ history: [turn(), turn({ targetNodeIds: ["supplier"] })] }));
+    expect(decision.action).toBe("next_step");
+  });
+
+  it("ignores explanation turns when counting repeats", () => {
+    const decision = chooseIntervention(request({ history: [turn(), turn({ promptType: "explanation", targetNodeIds: [] })] }));
+    expect(decision.action).toBe("targeted_hint");
+  });
+
+  it("never escalates a direct answer request", () => {
+    const decision = chooseIntervention(request({ question: "just give me the answer", history: [turn(), turn()] }));
+    expect(decision.action).toBe("next_step");
+    expect(decision.reasonCodes).toContain("direct_answer_request");
+  });
+
+  it("holds stronger help until a prediction is written in simulation stages", () => {
+    const gated = chooseIntervention(request({ trigger: "simulation", history: [turn()] }));
+    expect(gated.action).toBe("next_step");
+    expect(gated.reasonCodes).toContain("prediction_required");
+    const staged = chooseIntervention(request({ taskStage: "delay", history: [turn()] }));
+    expect(staged.action).toBe("next_step");
+    const withPrediction = chooseIntervention(request({ trigger: "simulation", learnerPrediction: "Inventory will overshoot", history: [turn()] }));
+    expect(withPrediction.action).toBe("targeted_hint");
+  });
+
+  it("answers conceptual questions with no targets or allowed highlights", () => {
+    const decision = chooseIntervention(request({ question: "What is a balancing loop?" }));
+    expect(decision.action).toBe("explanation");
+    expect(decision.targetNodeIds).toEqual([]);
+    expect(decision.allowedNodeIds).toEqual([]);
+  });
+});
+
+describe("repeatCountForTarget", () => {
+  it("counts trailing turns on the same primary target", () => {
+    const targets = { nodeIds: ["inventory"], linkIds: [] };
+    expect(repeatCountForTarget(undefined, targets)).toBe(0);
+    expect(repeatCountForTarget([turn(), turn()], targets)).toBe(2);
+    expect(repeatCountForTarget([turn(), turn({ targetNodeIds: ["x"] })], targets)).toBe(0);
+    expect(repeatCountForTarget([turn({ targetNodeIds: [], targetLinkIds: ["deliveries"] })], { nodeIds: [], linkIds: ["deliveries"] })).toBe(1);
+  });
+});
+
 describe("normalizeInterventionRequest", () => {
+  it("keeps only well-formed history entries, bounded to the newest twelve", () => {
+    const history = Array.from({ length: 15 }, (_, index) => turn({ revision: index }));
+    const result = normalizeInterventionRequest({ sessionId: "s1", condition: "integrated_ai", trigger: "request", nodes: [], edges: [], history: [...history, { promptType: "socratic" }, "junk"] });
+    expect(result?.history?.length).toBe(12);
+    expect(result?.history?.[0].revision).toBe(3);
+  });
+
   it("accepts structured diagnostics and the task version", () => {
     const result = normalizeInterventionRequest({
       sessionId: "s1",

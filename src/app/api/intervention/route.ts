@@ -9,9 +9,8 @@ export const runtime = "nodejs";
 
 function actionInstruction(action: InterventionDecision["action"]) {
   return {
-    metacognitive_prompt: "Ask one reflective question that helps the learner inspect their own reasoning.",
-    socratic_question: "Write exactly one concrete, answerable Systems Dynamics question ending with a question mark. Do not state the answer.",
-    targeted_hint: "Write one narrow hint pointing to the supplied model issue. Do not provide the complete answer.",
+    next_step: "Give exactly one next step: say which part of the model to look at (name the approved target) and what to check there. Do not say what the fix is.",
+    targeted_hint: "Give exactly one hint about the approved target: say what is missing or wrong there and the kind of change that would address it, without the exact equation, value, or link to add.",
     explanation: "Answer the learner's general Systems Thinking question briefly. Explain one concept only, and do not solve the current system diagram.",
     observe: "Return no learner-facing message.",
   }[action];
@@ -40,7 +39,7 @@ function buildPrompt(request: InterventionRequest, decision: InterventionDecisio
     `Approved prompt type: ${decision.action}. ${actionInstruction(decision.action)}`,
     `Approved targets: ${JSON.stringify({ nodes: decision.action === "explanation" ? [] : approvedTargets, links: decision.action === "explanation" ? [] : approvedLinks })}. If a target is supplied, mention its exact label. Only refer to these targets or the supplied issue.`,
     "Use only the JSON context supplied by the user message. Do not invent variables, links, equations, or learner history.",
-    "Never provide a full solution, answer key, exact required node/link/equation, or step-by-step completion of the diagram. Give one useful idea at a time. If the learner asks for the answer key, ask one Socratic question instead. You may answer general conceptual questions that are not requests for the diagram's answer.",
+    "Never provide a full solution, answer key, exact required node/link/equation, or a list of steps. Give one step at a time; the learner can ask again for the next one. If the learner asks for the answer, give only the first next step instead. You may answer general conceptual questions that are not requests for the diagram's answer.",
     "Return plain text only, in at most 2 short sentences. No greeting, markdown, complete model, or generic motivational speech.",
   ].join("\n\n");
   return { system, user: graphContextForPrompt(request, diagnostics) };
@@ -51,8 +50,9 @@ function isSafePhrase(message: string, action: InterventionDecision["action"], r
   if (message.includes("```") || /\b(?:complete model|whole model|answer key|correct answer|final answer|the answer is|for example|e\.g\.|here is)\b/i.test(message)) return false;
   if (message.split(/[.!?]+/).map((part) => part.trim()).filter(Boolean).length > 2) return false;
   if (action === "explanation" && isDirectAnswerRequest(request.question)) return false;
-  if ((action === "socratic_question" || action === "metacognitive_prompt") && !message.trim().endsWith("?")) return false;
-  if ((action === "socratic_question" || action === "metacognitive_prompt") && (message.match(/\?/g) ?? []).length !== 1) return false;
+  // Enumerated multi-step answers defeat one-step-at-a-time guidance.
+  if (/(?:^|\n)\s*(?:\d+[.)]|[-*•])\s/.test(message)) return false;
+  if ((message.match(/\b(?:first|second|third|then|after that|finally)\b/gi) ?? []).length >= 2) return false;
   const targetLabels = request.nodes
     .filter((node) => decision.targetNodeIds.includes(node.id))
     .map((node) => node.label.trim().toLowerCase())

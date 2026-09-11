@@ -172,7 +172,7 @@ Students must:
 - **P0 `SENS-06`:** All three conditions expose identical sensitivity controls.
 - **P0 `SENS-AI-01`:** Integrated AI receives the tested values and simulation summaries.
 - **P0 `SENS-AI-02`:** Integrated AI may highlight relevant parameters, nodes or feedback links.
-- **P0 `SENS-AI-03`:** Integrated AI asks Socratic questions instead of immediately revealing the assessed conclusion.
+- **P0 `SENS-AI-03`:** Integrated AI gives one guided step at a time (where to look, then what is wrong there) instead of revealing the assessed conclusion.
 - **P0 `SENS-AI-04`:** The learner must make an initial attempt before receiving stronger guidance.
 
 ### 9.3 Sensitivity scoring rubric
@@ -251,21 +251,22 @@ It is not merely ChatGPT embedded inside a side panel.
 - **P0 `AI-02`:** The assistant receives the current revision, validation issues, recent changes and simulation summaries. Validation issues are the structured diagnostics from `MOD-04a`, recomputed server-side; the client may only add simulation-run errors.
 - **P0 `AI-02a`:** Likely task-specific mistakes (missing inventory stock, inflow, outflow, adjustment loop, or delay) are detected against a server-only task key selected by `taskVersion`. The key is never sent to the browser or included verbatim in a prompt.
 - **P0 `AI-03`:** The assistant receives the current task stage and learner prediction.
-- **P0 `AI-04`:** The assistant returns one concise Socratic step at a time instead of a completed model. It may answer general Systems Thinking questions briefly when they are not requests for the task's answer key.
+- **P0 `AI-04`:** The assistant returns one concise guided step at a time instead of a completed model: `next_step` (which part of the model to look at and what to check) first, then `targeted_hint` (what is wrong there and the kind of fix) only when the learner asks again about the same target. It may answer general Systems Thinking questions briefly when they are not requests for the task's answer key.
+- **P0 `AI-04a`:** Escalation is decided by the deterministic policy from the bounded guide history, resets when the target changes, and is withheld in simulation, sensitivity and delay stages until the learner has saved a prediction (`SENS-AI-04`, `DELAY-AI-04`).
 - **P0 `AI-05`:** The assistant can return target node or link IDs.
 - **P0 `AI-06`:** Referenced model elements are highlighted or focused in the interface.
 - **P0 `AI-07`:** The assistant cannot silently alter the model.
 - **P0 `AI-08`:** Invalid or stale target IDs are rejected.
 - **P0 `AI-09`:** AI prompts, responses, targets and timestamps are logged with consent.
 - **P0 `AI-10`:** If the AI is unavailable, the tool displays a neutral error and does not provide hidden substitute assistance.
-- **P0 `AI-11`:** Direct requests for the system diagram's answer key are redirected to one Socratic question or narrow hint; the assistant never provides the full answer, exact completed structure, or step-by-step solution in one response.
+- **P0 `AI-11`:** Direct requests for the system diagram's answer key are redirected to a single `next_step` and never escalate; the assistant never provides the full answer, exact completed structure, or an enumerated multi-step solution in one response.
 
 ~~~ts
 type IntegratedAIResponse = {
   message: string;
   targetNodeIds: string[];
   targetLinkIds: string[];
-  promptType: "metacognitive" | "socratic" | "targeted_hint" | "explanation";
+  promptType: "next_step" | "targeted_hint" | "explanation";
 };
 ~~~
 
@@ -437,7 +438,7 @@ Success means the pilot is runnable. It does not mean that any hypothesis has be
 ### Days 3–6: Parallel implementation
 
 - Build parameter variation, delay controls and overlay graphs.
-- Build AI context, Socratic prompting, response validation and highlighting.
+- Build AI context, step-by-step guidance prompting, response validation and highlighting.
 - Prepare the research instruments, protocol and event schema.
 
 ### Day 7: Integration checkpoint
@@ -474,7 +475,7 @@ Success means the pilot is runnable. It does not mean that any hypothesis has be
 | Owner | Main responsibility | Required outputs |
 | --- | --- | --- |
 | Person 1 | Modelling and simulation | Inventory model, sensitivity controls, delay logic and overlay graphs |
-| Person 2 | Integrated AI | Structured context, Socratic prompting, response validation and highlighting |
+| Person 2 | Integrated AI | Structured context, step-by-step guidance prompting, mistake detection, response validation and highlighting |
 | Person 3 | Research and evaluation | Instruments, protocol, recruitment, logging specification, scoring and analysis |
 
 ### Shared responsibilities

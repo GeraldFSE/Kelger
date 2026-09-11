@@ -63,7 +63,8 @@ The existing `client/` and `server/` tree is migration reference material until 
 ## AI and research guardrails
 
 - The intervention policy, not the LLM, selects the support level.
-- The only allowed levels are `observe`, `metacognitive_prompt`, `socratic_question`, `targeted_hint`, `explanation`, and `direct_correction`.
+- The only allowed actions are `observe`, `next_step`, `targeted_hint`, and `explanation` (`src/lib/intervention.ts`, policy `local-rules-v2`). Guidance is step-by-step, one step per turn: `next_step` first, `targeted_hint` only on a repeat request about the same target, never a full solution or an enumerated list of steps.
+- Escalation is stateless: the client returns the bounded guide `history`; the policy resets on a target change, holds at `next_step` in simulation/sensitivity/delay stages until a learner prediction exists, and never escalates direct answer requests.
 - `observe` must remain a real no-interruption outcome.
 - LLM output must be grounded in structured model/project context and must not generate a complete model or silently edit one.
 - Task answer keys live only in `src/lib/task-keys/` and are imported only by server code. Never import them from components, send them to the client, or paste them into a prompt.

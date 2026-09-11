@@ -71,17 +71,17 @@ flowchart TD
     Event[Explicit help request or simulation]
     Context[Structured project context<br/>graph + revision + task state]
     Policy[Frozen intervention policy]
-    Ladder{Choose one prompt type}
-    Prompt[Metacognitive prompt]
-    Socratic[Socratic question]
-    Hint[Targeted hint]
+    Ladder{Choose one rung}
+    Prompt[Next step<br/>where to look]
+    HintRung[Targeted hint<br/>repeat request only]
+    Hint[Explanation<br/>concept questions]
     Phrase[Server-side phrasing<br/>OpenAI or Ollama]
     Focus[Validated node/link focus]
     Trace[Consented study trace]
 
     Event --> Context --> Policy --> Ladder
     Ladder --> Prompt
-    Ladder --> Socratic
+    Ladder --> HintRung
     Ladder --> Hint
     Policy --> Phrase
     Phrase --> UI[Guide surface]
