@@ -20,7 +20,9 @@ function collectDiagnostics(input: GuideRequest): Diagnostic[] {
   return sortDiagnostics([...diagnoseModel(input.nodes, input.edges), ...diagnoseTask(input.taskVersion, input.nodes, input.edges), ...runErrors]).slice(0, MAX_DIAGNOSTICS);
 }
 
-function unavailable(stage: GuideErrorResponse["stage"], detail: string) {
+function unavailable(stage: GuideErrorResponse["stage"], detail: string, provider?: { provider: string | null; model: string | null; status?: number }) {
+  // The learner sees a neutral card; the reason goes to the server console so a developer can tell timeout from rate limit from leak.
+  console.warn(`[guide] unavailable stage=${stage} detail=${detail}${provider?.provider ? ` provider=${provider.provider}/${provider.model}` : ""}${provider?.status ? ` status=${provider.status}` : ""}`);
   const body: GuideErrorResponse = { error: "Integrated AI is unavailable. Check the guide configuration and try again.", code: "AI_UNAVAILABLE", stage, detail };
   return NextResponse.json(body, { status: 503 });
 }
@@ -41,7 +43,7 @@ export async function POST(request: Request) {
     format: { type: "json", name: GUIDE_SCHEMA_NAME, schema: GUIDE_RESPONSE_SCHEMA },
     maxTokens: 260,
   });
-  if (!phrased.ok) return unavailable("provider", phrased.reason);
+  if (!phrased.ok) return unavailable("provider", phrased.reason, phrased);
 
   const reply = parseGuideReply(phrased.text);
   if (!reply) return unavailable("parse", "the reply was not valid JSON with a message field");
