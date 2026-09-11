@@ -7,7 +7,7 @@ function config(overrides: Partial<AIProviderConfig> = {}): AIProviderConfig {
     selection: "auto",
     timeoutMs: 3000,
     openai: { apiKey: "test-key", baseUrl: "https://api.example.test/v1", model: "gpt-test" },
-    gemini: { apiKey: null, baseUrl: "https://gemini.test/v1beta", model: "gemini-test" },
+    gemini: { apiKey: null, baseUrl: "https://gemini.test/v1beta", model: "gemini-test", thinkingLevel: "minimal" },
     ollama: { baseUrl: "http://ollama.test", model: "llama-test" },
     ...overrides,
   };
@@ -29,13 +29,16 @@ describe("readAIProviderConfig", () => {
     expect(result.openai.model).toBe("gpt-4o-mini");
     expect(result.ollama.model).toBe("llama3.2:latest");
     expect(result.gemini.apiKey).toBeNull();
-    expect(result.gemini.model).toBe("gemini-2.5-flash");
+    expect(result.gemini.model).toBe("gemini-3.6-flash");
+    expect(result.gemini.thinkingLevel).toBe("minimal");
   });
 
   it("reads the Gemini key from GEMINI_API_KEY or GOOGLE_API_KEY", () => {
     expect(readAIProviderConfig({ GEMINI_API_KEY: " g " }).gemini.apiKey).toBe("g");
     expect(readAIProviderConfig({ GOOGLE_API_KEY: "goog" }).gemini.apiKey).toBe("goog");
     expect(readAIProviderConfig({ AI_PROVIDER: "gemini" }).selection).toBe("gemini");
+    expect(readAIProviderConfig({ GEMINI_THINKING_LEVEL: "none" }).gemini.thinkingLevel).toBeNull();
+    expect(readAIProviderConfig({ GEMINI_THINKING_LEVEL: "Low" }).gemini.thinkingLevel).toBe("low");
   });
 
   it("strips trailing slashes and honours an explicit selection", () => {
@@ -61,7 +64,7 @@ describe("resolveAIProvider", () => {
   });
 
   it("uses Gemini in auto mode when only a Gemini key exists, and when pinned", () => {
-    const gemini = { apiKey: "g", baseUrl: "https://gemini.test/v1beta", model: "gemini-test" };
+    const gemini = { apiKey: "g", baseUrl: "https://gemini.test/v1beta", model: "gemini-test", thinkingLevel: "minimal" };
     expect(resolveAIProvider(config({ openai: { apiKey: null, baseUrl: "x", model: "gpt-test" }, gemini }))).toEqual({ provider: "gemini", model: "gemini-test" });
     expect(resolveAIProvider(config({ gemini }))).toEqual({ provider: "openai", model: "gpt-test" });
     expect(resolveAIProvider(config({ selection: "gemini", gemini }))).toEqual({ provider: "gemini", model: "gemini-test" });
@@ -133,7 +136,7 @@ describe("phraseWithProvider", () => {
 
   it("sends Gemini a system instruction, user/model contents, and a schema without additionalProperties", async () => {
     const fetchImpl = vi.fn(async () => jsonResponse({ candidates: [{ finishReason: "STOP", content: { role: "model", parts: [{ text: "{\"message\":\"Look at the loop.\"}" }] } }] }));
-    const gemini = config({ selection: "gemini", gemini: { apiKey: "g-key", baseUrl: "https://gemini.test/v1beta", model: "gemini-test" } });
+    const gemini = config({ selection: "gemini", gemini: { apiKey: "g-key", baseUrl: "https://gemini.test/v1beta", model: "gemini-test", thinkingLevel: "minimal" } });
     const schema = { type: "object", properties: { message: { type: "string" } }, required: ["message"], additionalProperties: false };
     const result = await phraseWithProvider({ ...conversation, format: { type: "json", name: "guide", schema }, maxTokens: 260 }, { config: gemini, fetchImpl });
 
@@ -149,11 +152,11 @@ describe("phraseWithProvider", () => {
       { role: "model", parts: [{ text: "reply" }] },
       { role: "user", parts: [{ text: "second" }] },
     ]);
-    expect(body.generationConfig).toEqual({ temperature: 0.2, maxOutputTokens: 260, responseMimeType: "application/json", responseSchema: { type: "object", properties: { message: { type: "string" } }, required: ["message"] } });
+    expect(body.generationConfig).toEqual({ temperature: 0.2, maxOutputTokens: 260, thinkingConfig: { thinkingLevel: "minimal" }, responseMimeType: "application/json", responseSchema: { type: "object", properties: { message: { type: "string" } }, required: ["message"] } });
   });
 
   it("maps Gemini safety blocks to refused and missing parts to empty", async () => {
-    const gemini = config({ selection: "gemini", gemini: { apiKey: "g-key", baseUrl: "https://gemini.test/v1beta", model: "gemini-test" } });
+    const gemini = config({ selection: "gemini", gemini: { apiKey: "g-key", baseUrl: "https://gemini.test/v1beta", model: "gemini-test", thinkingLevel: "minimal" } });
     const blocked = vi.fn(async () => jsonResponse({ candidates: [{ finishReason: "SAFETY", content: { parts: [] } }] }));
     expect(await phraseWithProvider(request, { config: gemini, fetchImpl: blocked })).toMatchObject({ ok: false, reason: "refused", provider: "gemini" });
     const empty = vi.fn(async () => jsonResponse({ candidates: [{ finishReason: "STOP", content: { parts: [] } }] }));

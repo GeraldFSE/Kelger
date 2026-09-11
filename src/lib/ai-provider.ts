@@ -14,7 +14,7 @@ export type AIProviderConfig = {
   selection: AIProviderSelection;
   timeoutMs: number;
   openai: { apiKey: string | null; baseUrl: string; model: string };
-  gemini: { apiKey: string | null; baseUrl: string; model: string };
+  gemini: { apiKey: string | null; baseUrl: string; model: string; thinkingLevel: string | null };
   ollama: { baseUrl: string; model: string };
 };
 
@@ -44,7 +44,9 @@ export type PhrasingResult =
 
 export const DEFAULT_OPENAI_MODEL = "gpt-4o-mini";
 export const DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1";
-export const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
+export const DEFAULT_GEMINI_MODEL = "gemini-3.6-flash";
+/** Gemini 3.x models think by default (~50 s per reply); "minimal" brings a guide reply to ~2 s. */
+export const DEFAULT_GEMINI_THINKING_LEVEL = "minimal";
 export const DEFAULT_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
 export const DEFAULT_OLLAMA_MODEL = "llama3.2:latest";
 export const DEFAULT_OLLAMA_BASE_URL = "http://127.0.0.1:11434";
@@ -58,6 +60,13 @@ function clampTimeout(raw: string | undefined) {
   const parsed = Number.parseInt(raw ?? "", 10);
   if (!Number.isFinite(parsed)) return DEFAULT_TIMEOUT_MS;
   return Math.max(MIN_TIMEOUT_MS, Math.min(parsed, MAX_TIMEOUT_MS));
+}
+
+/** `GEMINI_THINKING_LEVEL=none` omits thinkingConfig (for models that reject it); anything else is passed through. */
+function readThinkingLevel(raw: string | undefined) {
+  const value = raw?.trim().toLowerCase();
+  if (value === "none" || value === "off") return null;
+  return value || DEFAULT_GEMINI_THINKING_LEVEL;
 }
 
 function trimSlash(url: string) {
@@ -79,6 +88,7 @@ export function readAIProviderConfig(env: Env = process.env): AIProviderConfig {
       apiKey: env.GEMINI_API_KEY?.trim() || env.GOOGLE_API_KEY?.trim() || null,
       baseUrl: trimSlash(env.GEMINI_BASE_URL?.trim() || DEFAULT_GEMINI_BASE_URL),
       model: env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL,
+      thinkingLevel: readThinkingLevel(env.GEMINI_THINKING_LEVEL),
     },
     ollama: {
       baseUrl: trimSlash(env.OLLAMA_BASE_URL?.trim() || DEFAULT_OLLAMA_BASE_URL),
@@ -184,7 +194,7 @@ function toGeminiContents(messages: ChatMessage[]) {
 }
 
 async function phraseWithGemini(request: PhrasingRequest, config: AIProviderConfig, fetchImpl: FetchLike): Promise<PhrasingResult> {
-  const { apiKey, baseUrl, model } = config.gemini;
+  const { apiKey, baseUrl, model, thinkingLevel } = config.gemini;
   if (!apiKey) return { ok: false, reason: "no_provider", provider: "gemini", model };
   const format = request.format ?? { type: "text" };
   const { system, contents } = toGeminiContents(request.messages);
@@ -194,6 +204,7 @@ async function phraseWithGemini(request: PhrasingRequest, config: AIProviderConf
     generationConfig: {
       temperature: request.temperature ?? 0.2,
       maxOutputTokens: request.maxTokens ?? 200,
+      ...(thinkingLevel ? { thinkingConfig: { thinkingLevel } } : {}),
       ...(format.type === "json" ? { responseMimeType: "application/json", responseSchema: toGeminiSchema(format.schema) } : {}),
     },
   };

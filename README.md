@@ -39,7 +39,7 @@ Open [http://localhost:3000](http://localhost:3000), sign in, and create a proje
 Copy `.env.example` to `.env.local`. The guide phrases through one of three server-side providers; `AI_PROVIDER=auto` picks OpenAI, then Gemini, whichever has a key, and otherwise Ollama (`AI_PROVIDER=openai|gemini|ollama` pins one):
 
 - **OpenAI** — set `OPENAI_API_KEY` (default model `gpt-4o-mini`, configurable with `OPENAI_MODEL`).
-- **Google Gemini** — set `GEMINI_API_KEY` (free tier at https://aistudio.google.com/apikey; default model `gemini-2.5-flash`, configurable with `GEMINI_MODEL`). Replies take 1–4 s. Restart `pnpm dev` after editing `.env.local`.
+- **Google Gemini** — set `GEMINI_API_KEY` (free tier at https://aistudio.google.com/apikey; default model `gemini-3.6-flash`, configurable with `GEMINI_MODEL`). Gemini 3.x models think before answering (about 50 s per reply by default), so the route sends `thinkingConfig.thinkingLevel=minimal` (`GEMINI_THINKING_LEVEL`; `none` omits it for models that reject the field); guide replies then take about 2 s, with occasional slow ones on the free tier. `gemini-2.5-flash` is no longer offered to new keys. Restart `pnpm dev` after editing `.env.local`.
 - **Ollama (no key)** — leave both keys empty and run Ollama locally:
 
   ```bash
