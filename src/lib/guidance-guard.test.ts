@@ -27,8 +27,8 @@ const hint: InterventionDecision = { ...nextStep, action: "targeted_hint", rung:
 const explanation: InterventionDecision = { ...nextStep, action: "explanation", targetNodeIds: [], allowedNodeIds: [], allowedLinkIds: [] };
 const leaks: TaskLeakPatterns = inventoryLeakPatterns(nodes);
 
-const reason = (message: string, decision = nextStep, input = base, patterns: TaskLeakPatterns | undefined = leaks) => {
-  const result = checkGuidance(message, input, decision, patterns);
+const reason = (message: string, decision = nextStep, input = base, patterns: TaskLeakPatterns | null = leaks) => {
+  const result = checkGuidance(message, input, decision, patterns ?? undefined);
   return result.ok ? "ok" : result.reason;
 };
 
@@ -63,22 +63,23 @@ describe("checkGuidance rejects leaks and multi-step answers", () => {
     expect(reason("First look at Order rate, then check Inventory.")).toBe("multi_step");
   });
 
-  it("rejects imperatives that name the exact edit", () => {
-    expect(reason("Add an arrow from Inventory to Order rate.")).toBe("explicit_edit");
-    expect(reason("Connect Inventory to Order rate with a negative link.")).toBe("explicit_edit");
-    expect(reason("Set Order rate to 20.")).toBe("explicit_edit");
-    expect(reason("Change the Order rate equation to the gap over the delay.")).toBe("explicit_edit");
+  it("rejects imperatives that name the exact edit (independent of the task key)", () => {
+    expect(reason("Add an arrow from Inventory to Order rate.", nextStep, base, null)).toBe("explicit_edit");
+    expect(reason("Connect Inventory to Order rate with a negative link.", nextStep, base, null)).toBe("explicit_edit");
+    expect(reason("Set Order rate to 20.", nextStep, base, null)).toBe("explicit_edit");
+    expect(reason("Change the Order rate equation to the gap over the delay.", nextStep, base, null)).toBe("explicit_edit");
   });
 
-  it("rejects equations written out", () => {
-    expect(reason("Try Order rate = gap / Delivery delay.")).toBe("equation_literal");
-    expect(reason("Order rate should be Inventory * 0.2 each step.")).toBe("equation_literal");
+  it("rejects equations written out (independent of the task key)", () => {
+    expect(reason("Try Order rate = gap / Delivery delay.", nextStep, base, null)).toBe("equation_literal");
+    expect(reason("Order rate should be Inventory * 0.2 each step.", nextStep, base, null)).toBe("equation_literal");
   });
 
-  it("rejects the task key's required links and equation shapes", () => {
+  it("rejects the task key's required links and equation shapes on every rung", () => {
     expect(reason("Order rate needs to feed back into Inventory so the loop closes.", hint)).toBe("task_key_link");
-    expect(reason("Order rate should use (Target inventory - Inventory) / adjustment time.", hint)).toBe("equation_literal");
+    expect(reason("Order rate should use (Target inventory - Inventory) / adjustment time.", hint)).toBe("task_key_equation");
     expect(reason("Order rate should use the gap between target inventory - inventory divided by the delay.", hint)).toBe("task_key_equation");
+    expect(reason("In this kind of model the Order rate is driven by Inventory, so an arrow links Inventory to Order rate.", explanation, request({ question: "give me an example of such CLD diagram" }))).toBe("task_key_link");
   });
 
   it("does not apply task patterns for a pair when only one label exists", () => {
@@ -98,8 +99,8 @@ describe("checkGuidance rejects leaks and multi-step answers", () => {
     const placeholderNodes = [{ ...nodes[0], id: "stock-1", label: "New stock" }];
     const input = request({ nodes: placeholderNodes });
     const decision: InterventionDecision = { ...nextStep, targetNodeIds: ["stock-1"], allowedNodeIds: ["stock-1"] };
-    expect(reason("Look at the stock and check whether anything drains it over time.", decision, input, undefined)).toBe("ok");
-    expect(reason("Look at New stock and check whether anything drains it.", decision, input, undefined)).toBe("ok");
-    expect(reason("Look at the model and check what drains it.", decision, input, undefined)).toBe("target_not_mentioned");
+    expect(reason("Look at the stock and check whether anything drains it over time.", decision, input, null)).toBe("ok");
+    expect(reason("Look at New stock and check whether anything drains it.", decision, input, null)).toBe("ok");
+    expect(reason("Look at the model and check what drains it.", decision, input, null)).toBe("target_not_mentioned");
   });
 });

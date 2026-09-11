@@ -60,14 +60,8 @@ export function checkGuidance(message: string, request: InterventionRequest, dec
   if (text.includes("```") || /[*_#]{2}/.test(text)) return { ok: false, reason: "markdown", detail: "plain text only, no markdown" };
   if (ANSWER_KEY_PHRASES.test(text)) return { ok: false, reason: "answer_key_phrase", detail: "do not refer to an answer key, solution, or examples" };
 
-  if (action === "explanation") {
-    if (isDirectAnswerRequest(request.question)) return { ok: false, reason: "explanation_for_answer_request", detail: "the learner asked for the answer; give one next step instead" };
-    return { ok: true };
-  }
-
-  if (EXPLICIT_EDIT.test(text)) return { ok: false, reason: "explicit_edit", detail: "do not name the exact edit to make; describe where to look or what is wrong" };
-  if (EQUATION_LITERAL.test(text)) return { ok: false, reason: "equation_literal", detail: "do not write out an equation or formula" };
-
+  // The task key applies to every rung: a "general example" that reproduces
+  // the assessed structure is still a leak.
   if (taskLeaks) {
     for (const pattern of taskLeaks.forbiddenEquationFragments) {
       if (pattern.test(text)) return { ok: false, reason: "task_key_equation", detail: "do not reproduce the task's equation" };
@@ -76,6 +70,14 @@ export function checkGuidance(message: string, request: InterventionRequest, dec
       if (mentionsPairInOneSentence(text, pair)) return { ok: false, reason: "task_key_link", detail: "do not tell the learner which two elements to connect" };
     }
   }
+
+  if (action === "explanation") {
+    if (isDirectAnswerRequest(request.question)) return { ok: false, reason: "explanation_for_answer_request", detail: "the learner asked for the answer; give one next step instead" };
+    return { ok: true };
+  }
+
+  if (EXPLICIT_EDIT.test(text)) return { ok: false, reason: "explicit_edit", detail: "do not name the exact edit to make; describe where to look or what is wrong" };
+  if (EQUATION_LITERAL.test(text)) return { ok: false, reason: "equation_literal", detail: "do not write out an equation or formula" };
 
   // Placeholder labels ("New stock", "New variable") are not names the learner
   // chose, so a reply that says "the stock" is still anchored to the target.

@@ -27,9 +27,24 @@ describe("chooseIntervention target selection", () => {
     expect(decision.targetNodeIds).toEqual(["supplier", "inventory"]);
   });
 
-  it("falls back to the first node when diagnostics carry no IDs", () => {
-    const decision = chooseIntervention(request({ diagnostics: [{ code: "simulation_error", severity: "error", message: "x", nodeIds: [], linkIds: [] }] }));
-    expect(decision.targetNodeIds).toEqual(["inventory"]);
+  it("keeps a model-level finding as the focus with no targets instead of inventing one", () => {
+    const decision = chooseIntervention(request({ diagnostics: [{ code: "task:missing_inventory_stock", severity: "warning", message: "No inventory stock yet.", nodeIds: [], linkIds: [] }] }));
+    expect(decision.targetNodeIds).toEqual([]);
+    expect(decision.allowedNodeIds).toEqual([]);
+    expect(decision.focus).toEqual({ code: "task:missing_inventory_stock", severity: "warning", message: "No inventory stock yet." });
+  });
+
+  it("escalates on a repeated model-level finding via its focus code", () => {
+    const diagnostics = [{ code: "task:missing_inventory_stock" as const, severity: "warning" as const, message: "No inventory stock yet.", nodeIds: [], linkIds: [] }];
+    const first = chooseIntervention(request({ diagnostics }));
+    expect(first.action).toBe("next_step");
+    const second = chooseIntervention(request({ diagnostics, history: [{ promptType: "next_step", targetNodeIds: [], targetLinkIds: [], focusCode: "task:missing_inventory_stock", revision: 1 }] }));
+    expect(second.action).toBe("targeted_hint");
+  });
+
+  it("treats example requests as concept questions", () => {
+    expect(isConceptualQuestion("give me an example of such CLD diagram")).toBe(true);
+    expect(chooseIntervention(request({ question: "can you show an example of a balancing loop" })).action).toBe("explanation");
   });
 
   it("uses link IDs when a diagnostic points at an arrow", () => {

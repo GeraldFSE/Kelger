@@ -1,5 +1,5 @@
 import type { GraphEdge, GraphNode } from "@/lib/demo-model";
-import { diagnoseModel, normalizeDiagnostics, sortDiagnostics, type Diagnostic } from "@/lib/model-diagnostics";
+import { diagnoseModel, normalizeDiagnostics, sortDiagnostics, type Diagnostic, type DiagnosticSeverity } from "@/lib/model-diagnostics";
 
 export type StudyCondition = "no_ai" | "external_ai" | "integrated_ai";
 export type InterventionTrigger = "request" | "simulation";
@@ -17,6 +17,8 @@ export type GuidanceHistoryEntry = {
   promptType: IntegratedAIPromptType;
   targetNodeIds: string[];
   targetLinkIds: string[];
+  /** Diagnostic code the turn addressed; used for escalation when no element was targeted. */
+  focusCode?: string;
   revision: number;
 };
 
@@ -54,6 +56,8 @@ export type InterventionDecision = {
   allowedLinkIds: string[];
   /** 0 = first look at this target, 1 = repeat request on the same target. */
   rung: number;
+  /** The finding this step must address; model-level findings have no target IDs. */
+  focus: { code: string; severity: DiagnosticSeverity; message: string } | null;
   reasonCodes: string[];
   cooldownMs: number;
   policyVersion: string;
@@ -113,6 +117,8 @@ const GUIDANCE_REQUEST_PATTERNS = [
 
 /** Questions about a Systems Thinking idea in general, phrased without reference to the learner's own model. */
 const CONCEPT_QUESTION_PATTERNS = [
+  /\b(?:an?\s+)?examples?\s+of\b/i,
+  /^(?:give|show)\s+(?:me\s+)?(?:an?\s+)?examples?\b/i,
   /^(?:what|which)\s+(?:is|are|does|do)\s+(?:a|an|the)?\s*(?!next\b|wrong\b|missing\b)/i,
   /^(?:why|when)\s+(?:is|are|does|do|would|should|can)\b/i,
   /^(?:explain|define|describe)\b/i,
@@ -152,19 +158,27 @@ export function getGraphDiagnostics(nodes: GraphNode[], edges: GraphEdge[]): Int
 function selectedTargets(request: InterventionRequest, diagnostics: InterventionDiagnostics) {
   const nodeIds = new Set(request.nodes.map((node) => node.id));
   const linkIds = new Set(request.edges.map((edge) => edge.id));
-  const grounded = sortDiagnostics(diagnostics).find((diagnostic) => diagnostic.nodeIds.some((id) => nodeIds.has(id)) || diagnostic.linkIds.some((id) => linkIds.has(id)));
+  const ordered = sortDiagnostics(diagnostics);
+  // Prefer the most severe finding that names real elements; otherwise keep the
+  // most severe model-level finding as the focus with no targets at all. Never
+  // invent a target from an arbitrary node: ungrounded guidance reads as noise.
+  const grounded = ordered.find((diagnostic) => diagnostic.nodeIds.some((id) => nodeIds.has(id)) || diagnostic.linkIds.some((id) => linkIds.has(id)));
+  const focus = grounded ?? ordered[0] ?? null;
   const targetNodeIds = grounded ? grounded.nodeIds.filter((id) => nodeIds.has(id)) : [];
   const targetLinkIds = grounded ? grounded.linkIds.filter((id) => linkIds.has(id)) : [];
   if (request.selectedNodeId && nodeIds.has(request.selectedNodeId) && !targetNodeIds.includes(request.selectedNodeId)) {
     targetNodeIds.unshift(request.selectedNodeId);
   }
-  if (!targetNodeIds.length && !targetLinkIds.length && request.nodes.length) targetNodeIds.push(request.nodes[0].id);
-  return { nodeIds: uniqueIds(targetNodeIds), linkIds: uniqueIds(targetLinkIds) };
+  return {
+    nodeIds: uniqueIds(targetNodeIds),
+    linkIds: uniqueIds(targetLinkIds),
+    focus: focus ? { code: focus.code, severity: focus.severity, message: focus.message } : null,
+  };
 }
 
-function sameTarget(entry: GuidanceHistoryEntry, targets: { nodeIds: string[]; linkIds: string[] }) {
+function sameTarget(entry: GuidanceHistoryEntry, targets: { nodeIds: string[]; linkIds: string[]; focus?: { code: string } | null }) {
   const primary = targets.nodeIds[0] ?? targets.linkIds[0];
-  if (!primary) return false;
+  if (!primary) return Boolean(targets.focus && entry.focusCode === targets.focus.code && !entry.targetNodeIds.length && !entry.targetLinkIds.length);
   return entry.targetNodeIds.includes(primary) || entry.targetLinkIds.includes(primary);
 }
 
@@ -173,7 +187,7 @@ function sameTarget(entry: GuidanceHistoryEntry, targets: { nodeIds: string[]; l
  * primary target. The count resets as soon as a turn addressed something else,
  * so escalation only happens on repeated requests about one place in the model.
  */
-export function repeatCountForTarget(history: GuidanceHistoryEntry[] | undefined, targets: { nodeIds: string[]; linkIds: string[] }) {
+export function repeatCountForTarget(history: GuidanceHistoryEntry[] | undefined, targets: { nodeIds: string[]; linkIds: string[]; focus?: { code: string } | null }) {
   let count = 0;
   for (let index = (history?.length ?? 0) - 1; index >= 0; index -= 1) {
     const entry = history![index];
@@ -224,6 +238,7 @@ export function chooseIntervention(request: InterventionRequest): InterventionDe
     targetLinkIds: targets.linkIds,
     ...neighbourhood(request, targets),
     rung: 0,
+    focus: targets.focus,
     cooldownMs: 0,
     policyVersion: POLICY_VERSION,
   };
@@ -233,7 +248,7 @@ export function chooseIntervention(request: InterventionRequest): InterventionDe
   }
 
   if (request.trigger === "request" && isConceptualQuestion(request.question)) {
-    return { ...policyBase, targetNodeIds: [], targetLinkIds: [], allowedNodeIds: [], allowedLinkIds: [], action: "explanation", reasonCodes: ["conceptual_question", "answer_key_boundary"] };
+    return { ...policyBase, targetNodeIds: [], targetLinkIds: [], allowedNodeIds: [], allowedLinkIds: [], focus: null, action: "explanation", reasonCodes: ["conceptual_question", "answer_key_boundary"] };
   }
 
   const reasonCodes: string[] = [request.trigger === "request" ? "explicit_request" : hasErrors ? "simulation_error" : "simulation_complete"];
@@ -266,6 +281,7 @@ function normalizeHistory(value: unknown): GuidanceHistoryEntry[] | undefined {
       promptType: entry.promptType,
       targetNodeIds: ids(entry.targetNodeIds),
       targetLinkIds: ids(entry.targetLinkIds),
+      ...(typeof entry.focusCode === "string" && entry.focusCode.trim() ? { focusCode: entry.focusCode.slice(0, 60) } : {}),
       revision: typeof entry.revision === "number" && Number.isFinite(entry.revision) ? Math.max(0, Math.round(entry.revision)) : 0,
     });
   }

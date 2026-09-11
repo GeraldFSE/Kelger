@@ -18,7 +18,7 @@ function memoryStorage() {
 const input: GuidanceTraceInput = { sessionId: "s1", condition: "integrated_ai", taskVersion: "inventory-v1", taskStage: "modelling", trigger: "request", modelRevision: 7, question: "  What should I check?  " };
 
 const response: InterventionResponse = {
-  decision: { action: "next_step", targetNodeIds: ["inventory"], targetLinkIds: [], allowedNodeIds: ["inventory", "supplier"], allowedLinkIds: ["deliveries"], rung: 0, reasonCodes: ["explicit_request"], cooldownMs: 0, policyVersion: "local-rules-v2" },
+  decision: { action: "next_step", targetNodeIds: ["inventory"], targetLinkIds: [], allowedNodeIds: ["inventory", "supplier"], allowedLinkIds: ["deliveries"], rung: 0, focus: { code: "stock_no_flows", severity: "warning", message: "Inventory has no inflow or outflow." }, reasonCodes: ["explicit_request"], cooldownMs: 0, policyVersion: "local-rules-v2" },
   message: "Look at Inventory and check what leaves it.",
   source: "openai",
   model: "gpt-test",

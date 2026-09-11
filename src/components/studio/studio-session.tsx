@@ -404,7 +404,7 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
       if (controller.signal.aborted) return;
       recordGuidanceResponse(traceInput, payload);
       if (payload.promptType) {
-        guidanceHistoryRef.current = [...guidanceHistoryRef.current, { promptType: payload.promptType, targetNodeIds: payload.decision.targetNodeIds, targetLinkIds: payload.decision.targetLinkIds, revision }].slice(-MAX_HISTORY);
+        guidanceHistoryRef.current = [...guidanceHistoryRef.current, { promptType: payload.promptType, targetNodeIds: payload.decision.targetNodeIds, targetLinkIds: payload.decision.targetLinkIds, ...(payload.decision.focus ? { focusCode: payload.decision.focus.code } : {}), revision }].slice(-MAX_HISTORY);
       }
       // Validate against the live model: the learner may have edited while waiting.
       const live = modelRef.current;

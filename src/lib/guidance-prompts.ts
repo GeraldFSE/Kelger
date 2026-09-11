@@ -41,8 +41,8 @@ const RUNG_INSTRUCTIONS: Record<Rung, string> = {
     "Never give the exact equation, value, variable name to reference, or the exact link to draw. Describe the relationship in words.",
   ].join(" "),
   explanation: [
-    "Rung: EXPLANATION. Answer the learner's general Systems Thinking question briefly.",
-    "Explain one concept only, in plain language, without referring to the learner's specific model elements or solving the task.",
+    "Rung: EXPLANATION. Answer the learner's general Systems Thinking question briefly and specifically: if they ask for an example, give one short generic example (such as births and population, or a thermostat and room temperature), not a definition.",
+    "Explain one concept only, in plain language, without referring to the learner's specific model elements and without describing the inventory task's own structure.",
   ].join(" "),
 };
 
@@ -65,6 +65,7 @@ const RUNG_EXAMPLES: Record<Rung, Array<{ situation: string; reply: string }>> =
   explanation: [
     { situation: "Learner asks what a balancing loop is.", reply: "A balancing loop pushes a system back toward a goal: when something drifts too high the loop acts to lower it, and when it drifts too low the loop raises it." },
     { situation: "Learner asks why delays cause oscillation.", reply: "With a delay, corrections keep arriving after the problem has already changed, so the system tends to overshoot and then over-correct in the other direction." },
+    { situation: "Learner asks for an example of a causal loop diagram.", reply: "A simple one is a thermostat: room temperature affects the heater output with a minus sign, and heater output affects room temperature with a plus sign, which together form a balancing loop." },
   ],
 };
 
@@ -111,17 +112,24 @@ export function buildGuidancePrompt(request: InterventionRequest, decision: Inte
   const isExplanation = rung === "explanation";
   const approvedTargets = isExplanation ? { nodes: [], links: [] } : { nodes: labelled(request, decision.targetNodeIds, "node"), links: labelled(request, decision.targetLinkIds, "link") };
   const allowed = isExplanation ? { nodes: [], links: [] } : { nodes: labelled(request, decision.allowedNodeIds, "node"), links: labelled(request, decision.allowedLinkIds, "link") };
-  const targetLabel = approvedTargets.nodes[0]?.label ?? approvedTargets.links[0]?.label ?? "the target";
+  const targetLabel = approvedTargets.nodes[0]?.label ?? approvedTargets.links[0]?.label ?? "this part of the model";
   const fill = (text: string) => text.replaceAll("{target}", targetLabel);
   const examples = RUNG_EXAMPLES[rung].map((example, index) => `Example ${index + 1}. Situation: ${fill(example.situation)} Reply message: "${fill(example.reply)}"`).join("\n");
+  const hasTargets = approvedTargets.nodes.length > 0 || approvedTargets.links.length > 0;
+  const situation = !isExplanation && decision.focus
+    ? `This learner's actual situation (${decision.focus.severity}): ${decision.focus.message} Your step must address this situation and nothing else; do not reuse an example's situation if it does not match.${hasTargets ? "" : " No existing element is the target here: something is missing from the model as a whole, so ask the learner to look at their diagram and consider what it does not yet represent. Never tell them to look at an element that does not exist."}`
+    : !isExplanation
+      ? "No structural issue was detected. Your step should invite the learner to check the behaviour their loop produces (which way it pushes the system) or what the task still needs."
+      : null;
 
   const system = [
     ...SHARED_RULES,
     RUNG_INSTRUCTIONS[rung],
     `Approved targets (mention at least one by its exact label, written exactly as given even if it is a placeholder such as "New stock", unless this is an explanation): ${JSON.stringify(approvedTargets)}`,
     `Allowed highlight IDs (the only IDs you may return): ${JSON.stringify({ nodes: allowed.nodes.map((node) => node.id), links: allowed.links.map((link) => link.id) })}`,
+    ...(situation ? [situation] : []),
     `Examples of the expected tone and scope for this rung (do not copy their wording; write about this learner's model):\n${examples}`,
-    ...(request.question && !isExplanation ? [`The learner asked: "${request.question}". Your one step must respond to this question directly, using the approved target.`] : []),
+    ...(request.question ? [isExplanation ? `The learner asked: "${request.question}". Answer exactly this question.` : `The learner asked: "${request.question}". Your one step must respond to this question directly${hasTargets ? ", using the approved target" : ""}.`] : []),
     ...(options.strictReason ? [`Your previous reply was rejected because: ${options.strictReason}. Reply again and follow every rule exactly; keep it to one short sentence if needed.`] : []),
   ].join("\n\n");
 

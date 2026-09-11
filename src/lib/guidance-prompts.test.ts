@@ -32,6 +32,19 @@ describe("buildGuidancePrompt", () => {
     expect(context.nodes).toHaveLength(3);
   });
 
+  it("states the learner's actual situation from the focus finding", () => {
+    const diagnostics = [{ code: "flow_missing_equation" as const, severity: "error" as const, message: "Deliveries needs a rate equation.", nodeIds: [], linkIds: ["deliveries"] }];
+    const input = request({ diagnostics });
+    const { system } = buildGuidancePrompt(input, chooseIntervention(input), diagnostics);
+    expect(system).toContain("This learner's actual situation (error): Deliveries needs a rate equation.");
+  });
+
+  it("falls back to a behaviour check when nothing is wrong", () => {
+    const input = request({ diagnostics: [] });
+    const { system } = buildGuidancePrompt(input, chooseIntervention(input), []);
+    expect(system).toContain("No structural issue was detected");
+  });
+
   it("adds the rejection reason on a strict retry", () => {
     const input = request();
     const { system } = buildGuidancePrompt(input, chooseIntervention(input), [], { strictReason: "do not write out an equation" });
