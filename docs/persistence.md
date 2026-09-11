@@ -15,7 +15,7 @@ Use a project-scoped relational model. Names below are the target contract; they
 | `studio_study_assignments` | `session_id`, `team_id`, `condition`, `task_version`, `assigned_at`, `config_revision`, `updated_at`, `updated_by` | Versioned facilitator routing for the `no_ai`, `external_ai`, or `integrated_ai` condition. |
 | `studio_study_user_assignments` | `user_id`, `condition`, `config_revision`, `updated_at`, `updated_by` | Versioned facilitator routing that overrides a project fallback for one signed-in user. |
 | `studio_simulation_runs` | `id`, `session_id`, `model_revision`, `changed_variable`, `value`, `summary_metrics`, `occurred_at` | Bounded, labelled baseline, parameter, and delay run summaries for comparison graphs and study traces. |
-| `studio_research_events` | `id`, `session_id`, `team_id`, `participant_key`, `condition`, `task_version`, `event_type`, `payload`, `occurred_at` | Consent-gated, de-identified process and outcome events for the pilot export. |
+| `studio_research_events` | `id`, `session_id`, `team_id`, `participant_key`, `condition`, `task_version`, `event_type`, `payload`, `occurred_at` | Consent-gated, de-identified process and outcome events for the pilot export. Each entry of the local guide trace (`src/lib/guidance-trace.ts`, `utc2704:ai-trace:<sessionId>`) maps to one row with `event_type = "guide_turn"` and the entry as `payload`. |
 
 `session_id` is the existing client-facing project identifier and is required on both entity tables even though the edge endpoints also identify a project. This keeps tenant/project filtering explicit and makes project-scoped queries and row-level security indexable.
 

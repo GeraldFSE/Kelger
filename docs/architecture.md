@@ -89,7 +89,7 @@ flowchart TD
     Policy --> Trace
 ```
 
-The policy chooses the prompt type and grounding targets. The phrasing provider only phrases that approved action; it must not invent graph facts, silently alter the model, or produce a complete model. The trace stores the event, prompt, targets, learner response, and outcome only after the appropriate consent flow.
+The policy chooses the prompt type and grounding targets. The phrasing provider only phrases that approved action; it must not invent graph facts, silently alter the model, or produce a complete model. The trace stores the event, targets, learner question, delivered message, and outcome. Today it is a bounded local store per project (`src/lib/guidance-trace.ts`) with a manual JSON export; the consented InsForge path is described in `docs/persistence.md`.
 
 Diagnostics are computed by `src/lib/model-diagnostics.ts` as structured, ID-bearing entries and shared by the Issues panel, the policy's target selection, and the prompt context. The server recomputes them on every guide request and adds task-key checks from the server-only `src/lib/task-keys/` registry, selected by the study assignment's `taskVersion`.
 

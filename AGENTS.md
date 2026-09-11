@@ -73,7 +73,7 @@ The existing `client/` and `server/` tree is migration reference material until 
 - Keep `no_ai`, `external_ai`, and `integrated_ai` behavior behind explicit study-condition flags. There is no autonomous-timing condition in the revised study.
 - Treat the editor, collaboration, validation, sensitivity/delay analyses, and SFD simulation as the research instrument. The evaluation asks whether model-aware AI integration adds value beyond no AI and separate-window ChatGPT.
 - The proposal's primary three-condition evaluation is individual-use. Do not introduce collaboration as an uncontrolled second independent variable; hold it constant or specify a separate study design.
-- Log policy version, task version, model revision, selected action, target IDs, and learner response when consent and study protocol allow it.
+- Log policy version, task version, model revision, selected action, target IDs, and learner response when consent and study protocol allow it. The local guide trace (`src/lib/guidance-trace.ts`) is the current shape of that record; keep it free of prompt bodies, names, and emails, and keep new fields additive so exported files stay comparable.
 - Do not include unnecessary personally identifying information in prompts, traces, fixtures, screenshots, or tests.
 - Never present telemetry as evidence of learning improvement without approved analysis.
 

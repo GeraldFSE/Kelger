@@ -20,6 +20,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { CANVAS_HEIGHT, CANVAS_PADDING, CANVAS_WIDTH, snapCanvasPoint } from "@/lib/canvas";
 import { canCreateFlowConnection, isFlowConnectionEndpoint, isPhysicalFlowConnection, type GraphEdge, type GraphNode } from "@/lib/demo-model";
 import { getPresenceTextColor, useCollaborativeSession, type Collaborator, type SessionPrivacy } from "@/lib/collaborative-session";
+import { createGuidanceTraceExport, listGuidanceTrace, recordGuidanceResponse, recordGuidanceUnavailable } from "@/lib/guidance-trace";
 import { MAX_HISTORY, type GuidanceHistoryEntry, type IntegratedAIPromptType, type InterventionDiagnostics, type InterventionResponse, type InterventionTrigger } from "@/lib/intervention";
 import { diagnoseModel, simulationErrorDiagnostics, type Diagnostic } from "@/lib/model-diagnostics";
 import { createSessionFile, parseSessionFile } from "@/lib/session-file";
@@ -130,6 +131,18 @@ const MODEL_NODE_COPY: Record<GraphNode["kind"], { label: string; detail: string
   cloud: { label: "New cloud", detail: "Describe the source or sink outside the model boundary." },
   loop: { label: "New loop", detail: "Describe the reinforcing or balancing feedback loop." },
 };
+
+function downloadJson(fileName: string, payload: unknown) {
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+  const objectUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = objectUrl;
+  anchor.download = fileName;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
+}
 
 function createModelNode(kind: GraphNode["kind"], position: { x: number; y: number }): GraphNode {
   const nodeId = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
@@ -342,6 +355,9 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
         ? { id: createTurnId(), role: "learner", kind: "question", text: question, at: new Date().toISOString() }
         : { id: createTurnId(), role: "learner", kind: more ? "more" : "step", text: more ? "Asked for more help here" : "Asked for the next step", at: new Date().toISOString() };
     setGuideThread((current) => [...current, learnerTurn].slice(-MAX_GUIDE_TURNS));
+    const taskVersion = getStudyAssignment(sessionId)?.taskVersion ?? DEFAULT_TASK_VERSION;
+    const taskStage = trigger === "simulation" ? "simulation" : "modelling";
+    const traceInput = { sessionId, condition: studyCondition, taskVersion, taskStage, trigger, modelRevision: revision, question };
     try {
       const response = await fetch("/api/intervention", {
         method: "POST",
@@ -353,8 +369,8 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
           question,
           selectedNodeId: selectedId,
           modelRevision: revision,
-          taskVersion: getStudyAssignment(sessionId)?.taskVersion ?? DEFAULT_TASK_VERSION,
-          taskStage: trigger === "simulation" ? "simulation" : "modelling",
+          taskVersion,
+          taskStage,
           learnerPrediction,
           parameters: Object.fromEntries(nodes.flatMap((node) => {
             const value = Number(node.value?.replace(/,/g, ""));
@@ -373,9 +389,20 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
         }),
         signal: controller.signal,
       });
-      if (!response.ok) throw new Error("The guide could not be reached");
+      if (!response.ok) {
+        let stage = `http_${response.status}`;
+        try {
+          const failure = await response.json() as { stage?: unknown };
+          if (typeof failure.stage === "string") stage = failure.stage;
+        } catch {
+          // Keep the HTTP status as the failure stage.
+        }
+        if (!controller.signal.aborted) recordGuidanceUnavailable(traceInput, stage);
+        throw new Error("The guide could not be reached");
+      }
       const payload = await response.json() as InterventionResponse;
       if (controller.signal.aborted) return;
+      recordGuidanceResponse(traceInput, payload);
       if (payload.promptType) {
         guidanceHistoryRef.current = [...guidanceHistoryRef.current, { promptType: payload.promptType, targetNodeIds: payload.decision.targetNodeIds, targetLinkIds: payload.decision.targetLinkIds, revision }].slice(-MAX_HISTORY);
       }
@@ -399,6 +426,7 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return;
       if (controller.signal.aborted) return;
+      if (!(error instanceof Error && error.message === "The guide could not be reached")) recordGuidanceUnavailable(traceInput, "network");
       setInterventionError("The guide is unavailable right now. Try again in a moment.");
       announce("The guide is unavailable");
     } finally {
@@ -435,20 +463,36 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
     };
   }, [sessionId, user?.id]);
 
+  const safeTitle = sessionTitle.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "model";
+
   const exportModel = useCallback(() => {
     const file = createSessionFile(sessionId, sessionTitle, nodes, edges);
-    const blob = new Blob([JSON.stringify(file, null, 2)], { type: "application/json" });
-    const objectUrl = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    const safeTitle = sessionTitle.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "model";
-    anchor.href = objectUrl;
-    anchor.download = `nodal-${safeTitle}.json`;
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
+    downloadJson(`nodal-${safeTitle}.json`, file);
     announce(`Exported ${nodes.length} ${nodes.length === 1 ? "node" : "nodes"} as JSON`);
-  }, [announce, edges, nodes, sessionId, sessionTitle]);
+  }, [announce, edges, nodes, safeTitle, sessionId, sessionTitle]);
+
+  const [traceCount, setTraceCount] = useState(0);
+  useEffect(() => {
+    const refresh = () => setTraceCount(listGuidanceTrace(sessionId).length);
+    const frame = window.requestAnimationFrame(refresh);
+    window.addEventListener("utc2704:guidance-trace-changed", refresh);
+    window.addEventListener("storage", refresh);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener("utc2704:guidance-trace-changed", refresh);
+      window.removeEventListener("storage", refresh);
+    };
+  }, [sessionId]);
+
+  const exportGuidanceTrace = useCallback(() => {
+    const trace = createGuidanceTraceExport(sessionId);
+    if (!trace.entryCount) {
+      announce("No guide turns recorded for this project yet");
+      return;
+    }
+    downloadJson(`nodal-${safeTitle}-guide-trace.json`, trace);
+    announce(`Exported ${trace.entryCount} guide ${trace.entryCount === 1 ? "turn" : "turns"} as JSON`);
+  }, [announce, safeTitle, sessionId]);
 
   const openImportPicker = useCallback(() => {
     importInputRef.current?.click();
@@ -1128,6 +1172,12 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
                 <span>Export JSON</span>
                 <DropdownMenuShortcut>⌘ E</DropdownMenuShortcut>
               </DropdownMenuItem>
+              {studyCondition === "integrated_ai" ? (
+                <DropdownMenuItem disabled={!traceCount} onSelect={exportGuidanceTrace}>
+                  <span>Export guide trace</span>
+                  <DropdownMenuShortcut>{traceCount}</DropdownMenuShortcut>
+                </DropdownMenuItem>
+              ) : null}
               <DropdownMenuSeparator />
               <DropdownMenuItem disabled={!nodes.length && !edges.length} onSelect={() => setClearCanvasOpen(true)}>
                 Clear canvas

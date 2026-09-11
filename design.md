@@ -137,7 +137,7 @@ Header:
 - Connected people in the top-right as small circular avatars. The current user is distinguished by a subtle outline only; do not add a `You` badge unless needed for accessibility.
 - The signed-in user's circular avatar is the final top-right control and opens the shared account menu with Projects, Account, Analytics, Admin, and Sign out.
 - An `Issues` control with a live count sits before Help; it opens the context panel on the Issues tab. Errors and notes are distinguished by text and shape (filled `!` disc versus dashed rule), never by hue alone.
-- Help, a restrained overflow menu, Share, and the primary `Simulate` action sit immediately before the account avatar.
+- Help, a restrained overflow menu, Share, and the primary `Simulate` action sit immediately before the account avatar. In the integrated-AI condition the studio menu also offers `Export guide trace` with the current turn count; it is disabled when nothing has been recorded.
 - Do not add a row of unrelated controls above the header.
 
 Canvas:

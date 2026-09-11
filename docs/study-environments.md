@@ -34,7 +34,7 @@ Study assignments are team-level: `sessionId`, `teamId`, `condition`, `taskVersi
 - Integrated AI context containing the current revision, graph, equations, parameters, delays, validation issues, recent changes, task stage, learner prediction, and simulation summaries.
 - Validated target IDs for AI focus, chosen from structured diagnostics rather than label matching. The AI cannot edit the model or generate a complete model.
 - Server-only task keys (`src/lib/task-keys/`) that detect likely task-specific mistakes for the assigned `taskVersion`; the key never reaches the browser.
-- Research-event export after consent and de-identification have been implemented in the backend.
+- Research-event export after consent and de-identification have been implemented in the backend. Until then, guide turns are traced locally per project and exported by hand from the studio menu (`Export guide trace`), with no prompt bodies or identity fields.
 
 ## Integrated AI boundary
 
