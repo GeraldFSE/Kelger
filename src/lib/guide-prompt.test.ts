@@ -60,6 +60,8 @@ describe("buildGuideMessages", () => {
     expect(GUIDE_SYSTEM_PROMPT).toContain("one useful step at a time");
     expect(GUIDE_SYSTEM_PROMPT).toContain("do not give the exact equation");
     expect(GUIDE_SYSTEM_PROMPT).toContain("Reply with JSON only");
+    expect(GUIDE_SYSTEM_PROMPT).toContain("CLD is a causal loop diagram");
+    expect(GUIDE_SYSTEM_PROMPT).toContain("balancing loop counteracts change");
     expect(GUIDE_RESPONSE_SCHEMA.required).toEqual(["message", "highlightNodeIds", "highlightLinkIds"]);
   });
 });
