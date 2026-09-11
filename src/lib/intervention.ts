@@ -1,14 +1,13 @@
 import type { GraphEdge, GraphNode } from "@/lib/demo-model";
+import { diagnoseModel, normalizeDiagnostics, sortDiagnostics, type Diagnostic } from "@/lib/model-diagnostics";
 
 export type StudyCondition = "no_ai" | "external_ai" | "integrated_ai";
 export type InterventionTrigger = "request" | "simulation";
 export type InterventionAction = "observe" | "metacognitive_prompt" | "socratic_question" | "targeted_hint" | "explanation";
 export type IntegratedAIPromptType = "metacognitive" | "socratic" | "targeted_hint" | "explanation";
 
-export type InterventionDiagnostics = {
-  errors: string[];
-  warnings: string[];
-};
+/** Structured, ID-bearing diagnostics; see `src/lib/model-diagnostics.ts`. */
+export type InterventionDiagnostics = Diagnostic[];
 
 export type InterventionRequest = {
   sessionId: string;
@@ -17,6 +16,8 @@ export type InterventionRequest = {
   question?: string;
   selectedNodeId?: string;
   modelRevision?: number;
+  /** Study task pack version; selects server-side task checks. */
+  taskVersion?: string;
   taskStage?: string;
   learnerPrediction?: string;
   parameters?: Record<string, number>;
@@ -85,43 +86,31 @@ function uniqueIds(ids: string[]) {
 }
 
 export function getGraphDiagnostics(nodes: GraphNode[], edges: GraphEdge[]): InterventionDiagnostics {
-  const errors: string[] = [];
-  const warnings: string[] = [];
-  const nodeIds = new Set(nodes.map((node) => node.id));
-  const connectedIds = new Set(edges.flatMap((edge) => [edge.from, edge.to]));
-
-  for (const node of nodes) {
-    if (!node.label.trim()) errors.push(`${node.kind} is missing a label`);
-    if (node.kind === "stock" && node.initialValue === undefined && !node.value?.trim()) errors.push(`${node.label || "Stock"} has no initial level`);
-    if (node.kind === "flow" && !node.equation?.trim() && !node.value?.trim()) errors.push(`${node.label || "Flow"} has no equation`);
-    if (nodes.length > 1 && !connectedIds.has(node.id)) warnings.push(`${node.label || "This element"} is disconnected from the model`);
-  }
-
-  for (const edge of edges) {
-    if (!nodeIds.has(edge.from) || !nodeIds.has(edge.to)) errors.push("An arrow points to a missing node");
-    if (edge.kind === "flow") {
-      if (!edge.label?.trim()) errors.push("A flow connection is missing a name");
-      if (!edge.equation?.trim()) errors.push(`${edge.label || "Flow"} has no rate equation`);
-    }
-  }
-
-  return { errors: errors.slice(0, 8), warnings: warnings.slice(0, 8) };
+  return diagnoseModel(nodes, edges);
 }
 
+/**
+ * Targets come from the most severe diagnostic that names real elements; a
+ * learner's explicit selection is added alongside so guidance stays anchored
+ * to what they are looking at. Label matching is never used.
+ */
 function selectedTargets(request: InterventionRequest, diagnostics: InterventionDiagnostics) {
-  if (request.selectedNodeId && request.nodes.some((node) => node.id === request.selectedNodeId)) return { nodeIds: [request.selectedNodeId], linkIds: [] };
-  if (diagnostics.errors.length) {
-    const error = diagnostics.errors[0].toLowerCase();
-    const target = request.nodes.find((node) => error.includes(node.label.toLowerCase()));
-    if (target) return { nodeIds: [target.id], linkIds: [] };
+  const nodeIds = new Set(request.nodes.map((node) => node.id));
+  const linkIds = new Set(request.edges.map((edge) => edge.id));
+  const grounded = sortDiagnostics(diagnostics).find((diagnostic) => diagnostic.nodeIds.some((id) => nodeIds.has(id)) || diagnostic.linkIds.some((id) => linkIds.has(id)));
+  const targetNodeIds = grounded ? grounded.nodeIds.filter((id) => nodeIds.has(id)) : [];
+  const targetLinkIds = grounded ? grounded.linkIds.filter((id) => linkIds.has(id)) : [];
+  if (request.selectedNodeId && nodeIds.has(request.selectedNodeId) && !targetNodeIds.includes(request.selectedNodeId)) {
+    targetNodeIds.unshift(request.selectedNodeId);
   }
-  return { nodeIds: request.nodes.slice(0, 1).map((node) => node.id), linkIds: [] };
+  if (!targetNodeIds.length && !targetLinkIds.length && request.nodes.length) targetNodeIds.push(request.nodes[0].id);
+  return { nodeIds: uniqueIds(targetNodeIds), linkIds: uniqueIds(targetLinkIds) };
 }
 
 export function chooseIntervention(request: InterventionRequest): InterventionDecision {
   const diagnostics = request.diagnostics ?? getGraphDiagnostics(request.nodes, request.edges);
   const targets = selectedTargets(request, diagnostics);
-  const hasErrors = diagnostics.errors.length > 0;
+  const hasErrors = diagnostics.some((diagnostic) => diagnostic.severity === "error");
   const policyBase = { targetNodeIds: targets.nodeIds, targetLinkIds: targets.linkIds, cooldownMs: 0, policyVersion: POLICY_VERSION };
 
   if (request.condition !== "integrated_ai") {
@@ -159,12 +148,7 @@ export function normalizeInterventionRequest(value: unknown): InterventionReques
   const nodes = input.nodes.slice(0, 120).filter((node): node is GraphNode => typeof node === "object" && node !== null && typeof node.id === "string" && typeof node.label === "string" && typeof node.kind === "string" && typeof node.x === "number" && Number.isFinite(node.x) && typeof node.y === "number" && Number.isFinite(node.y));
   const edges = input.edges.slice(0, 240).filter((edge): edge is GraphEdge => typeof edge === "object" && edge !== null && typeof edge.id === "string" && typeof edge.from === "string" && typeof edge.to === "string");
   if (nodes.length !== Math.min(input.nodes.length, 120) || edges.length !== Math.min(input.edges.length, 240)) return null;
-  const diagnostics = input.diagnostics && typeof input.diagnostics === "object"
-    ? {
-      errors: Array.isArray(input.diagnostics.errors) ? input.diagnostics.errors.filter((item): item is string => typeof item === "string").slice(0, 8) : [],
-      warnings: Array.isArray(input.diagnostics.warnings) ? input.diagnostics.warnings.filter((item): item is string => typeof item === "string").slice(0, 8) : [],
-    }
-    : undefined;
+  const diagnostics = input.diagnostics !== undefined ? normalizeDiagnostics(input.diagnostics) : undefined;
 
   return {
     sessionId: input.sessionId.trim().slice(0, 120),
@@ -173,6 +157,7 @@ export function normalizeInterventionRequest(value: unknown): InterventionReques
     question,
     selectedNodeId: typeof input.selectedNodeId === "string" ? input.selectedNodeId.slice(0, 120) : undefined,
     modelRevision: typeof input.modelRevision === "number" && Number.isFinite(input.modelRevision) ? Math.max(0, Math.round(input.modelRevision)) : undefined,
+    taskVersion: typeof input.taskVersion === "string" && input.taskVersion.trim() ? input.taskVersion.trim().slice(0, 60) : undefined,
     taskStage: typeof input.taskStage === "string" ? input.taskStage.trim().slice(0, 120) : undefined,
     learnerPrediction: typeof input.learnerPrediction === "string" ? input.learnerPrediction.trim().slice(0, 1000) : undefined,
     parameters: input.parameters && typeof input.parameters === "object" && !Array.isArray(input.parameters)
@@ -202,7 +187,7 @@ export function graphContextForPrompt(request: InterventionRequest, diagnostics:
     simulationRuns: request.simulationRuns ?? [],
     nodes,
     edges,
-    diagnostics,
+    diagnostics: diagnostics.map((diagnostic) => ({ code: diagnostic.code, severity: diagnostic.severity, message: diagnostic.message, nodeIds: diagnostic.nodeIds, linkIds: diagnostic.linkIds })),
     selectedNodeId: request.selectedNodeId,
     learnerQuestion: request.question ?? null,
   });

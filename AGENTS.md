@@ -66,6 +66,7 @@ The existing `client/` and `server/` tree is migration reference material until 
 - The only allowed levels are `observe`, `metacognitive_prompt`, `socratic_question`, `targeted_hint`, `explanation`, and `direct_correction`.
 - `observe` must remain a real no-interruption outcome.
 - LLM output must be grounded in structured model/project context and must not generate a complete model or silently edit one.
+- Task answer keys live only in `src/lib/task-keys/` and are imported only by server code. Never import them from components, send them to the client, or paste them into a prompt.
 - Model-changing suggestions must be scoped to diagnosed target IDs and require explicit user acceptance.
 - Keep `no_ai`, `external_ai`, and `integrated_ai` behavior behind explicit study-condition flags. There is no autonomous-timing condition in the revised study.
 - Treat the editor, collaboration, validation, sensitivity/delay analyses, and SFD simulation as the research instrument. The evaluation asks whether model-aware AI integration adds value beyond no AI and separate-window ChatGPT.

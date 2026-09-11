@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
 import type { Connection } from "@xyflow/react";
-import { ArrowRightLeft, ArrowUpRight, Circle, CircleHelp, Cloud, LoaderCircle, Maximize2, Menu, MousePointer2, Pause, Play, Redo2, RotateCcw, Square, Undo2 } from "lucide-react";
+import { ArrowRightLeft, ArrowUpRight, Circle, CircleAlert, CircleHelp, Cloud, LoaderCircle, Maximize2, Menu, MousePointer2, Pause, Play, Redo2, RotateCcw, Square, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { useAuth } from "@/app/providers";
@@ -21,10 +21,11 @@ import { CANVAS_HEIGHT, CANVAS_PADDING, CANVAS_WIDTH, snapCanvasPoint } from "@/
 import { canCreateFlowConnection, isFlowConnectionEndpoint, isPhysicalFlowConnection, type GraphEdge, type GraphNode } from "@/lib/demo-model";
 import { getPresenceTextColor, useCollaborativeSession, type Collaborator, type SessionPrivacy } from "@/lib/collaborative-session";
 import type { InterventionDiagnostics, InterventionResponse, InterventionTrigger } from "@/lib/intervention";
+import { diagnoseModel, simulationErrorDiagnostics, type Diagnostic } from "@/lib/model-diagnostics";
 import { createSessionFile, parseSessionFile } from "@/lib/session-file";
 import { updateLocalSessionParticipants, type SessionPerson } from "@/lib/session-registry";
 import { simulateModel, type SimulationOptions, type SimulationResult } from "@/lib/simulation";
-import { getStudyCondition, getStudyEnvironment } from "@/lib/study-environments";
+import { DEFAULT_TASK_VERSION, getStudyAssignment, getStudyCondition, getStudyEnvironment } from "@/lib/study-environments";
 import { cn } from "@/lib/utils";
 
 type ContextPanel = "inspector" | "issues" | "assistant";
@@ -255,6 +256,8 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
   const sessionMembers = useMemo<SessionPerson[]>(() => members.map((member) => ({ id: member.id, name: member.label, ...(member.email ? { email: member.email } : {}), avatar: member.avatar ?? "person", color: member.color })), [members]);
   const selectedNode = useMemo(() => nodes.find((node) => node.id === selectedId), [nodes, selectedId]);
   const studyEnvironment = useMemo(() => getStudyEnvironment(studyCondition), [studyCondition]);
+  const diagnostics = useMemo(() => diagnoseModel(nodes, edges), [edges, nodes]);
+  const errorCount = diagnostics.filter((diagnostic) => diagnostic.severity === "error").length;
   const effectiveContextPanel = studyCondition !== "integrated_ai" && contextPanel === "assistant" ? "inspector" : contextPanel;
   const handleSelectedNodePositionChange = useCallback((position: NodeScreenRect | null) => {
     setInspectorAnchor((current) => {
@@ -293,6 +296,7 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
           question,
           selectedNodeId: selectedId,
           modelRevision: revision,
+          taskVersion: getStudyAssignment(sessionId)?.taskVersion ?? DEFAULT_TASK_VERSION,
           taskStage: trigger === "simulation" ? "simulation" : "modelling",
           learnerPrediction,
           parameters: Object.fromEntries(nodes.flatMap((node) => {
@@ -930,7 +934,7 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
     setSimulationRuns((current) => [...current, run].slice(-6));
     setSimulationOpen(true);
     if (studyCondition === "integrated_ai") {
-      void requestIntervention({ trigger: "simulation", diagnostics: { errors: run.errors, warnings: run.warnings }, simulationRuns: [...simulationRuns, run].slice(-6).map(summarizeSimulationRun) });
+      void requestIntervention({ trigger: "simulation", diagnostics: simulationErrorDiagnostics(run.errors), simulationRuns: [...simulationRuns, run].slice(-6).map(summarizeSimulationRun) });
     }
   }
 
@@ -951,7 +955,7 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
       const stockCount = run.series.filter((series) => series.kind === "stock").length;
       announce(run.errors.length ? "Simulation needs attention before it can be trusted" : `Simulation complete · ${stockCount} stock${stockCount === 1 ? "" : "s"} projected`);
       if (studyCondition === "integrated_ai") {
-        void requestIntervention({ trigger: "simulation", diagnostics: { errors: run.errors, warnings: run.warnings }, simulationRuns: [summarizeSimulationRun(run)] });
+        void requestIntervention({ trigger: "simulation", diagnostics: simulationErrorDiagnostics(run.errors), simulationRuns: [summarizeSimulationRun(run)] });
       }
     }, 180);
   }
@@ -994,6 +998,27 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
   }
 
   const isSaving = saveState === "saving";
+
+  function openIssues() {
+    setContextPanel("issues");
+    setPanelOpen(true);
+    setNodeMenu(null);
+    setEdgeMenu(null);
+  }
+
+  function focusDiagnostic(diagnostic: Diagnostic) {
+    setHighlightedNodeIds(diagnostic.nodeIds);
+    setHighlightedEdgeIds(diagnostic.linkIds);
+    setSelectedEdgeId(diagnostic.linkIds[0] ?? "");
+    setEdgeMenu(null);
+    setNodeMenu(null);
+    if (diagnostic.nodeIds[0]) {
+      setSelectedId(diagnostic.nodeIds[0]);
+    } else {
+      setSelectedId("");
+    }
+    announce(diagnostic.nodeIds.length || diagnostic.linkIds.length ? "Issue highlighted on the canvas" : "This issue is not tied to one element");
+  }
 
   return (
     <div className="studio-app">
@@ -1094,6 +1119,14 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
             </span>
           </div>
           <PresenceStack members={members} />
+          <span className="t-tt-wrap">
+            <Button type="button" variant="ghost" size="sm" className={cn("studio-issues-button t-tt-trigger", errorCount > 0 && "has-errors")} onClick={openIssues} aria-label={`Open issues: ${diagnostics.length} ${diagnostics.length === 1 ? "issue" : "issues"}, ${errorCount} ${errorCount === 1 ? "error" : "errors"}`} aria-describedby="studio-tooltip-issues" aria-pressed={panelOpen && effectiveContextPanel === "issues"}>
+              <CircleAlert aria-hidden="true" size={15} strokeWidth={1.7} />
+              <span>Issues</span>
+              <span className="context-count" aria-hidden="true">{diagnostics.length}</span>
+            </Button>
+            <span className="t-tt" id="studio-tooltip-issues" role="tooltip"><span>{diagnostics.length ? `${errorCount} ${errorCount === 1 ? "error" : "errors"} · ${diagnostics.length - errorCount} ${diagnostics.length - errorCount === 1 ? "note" : "notes"}` : "No open issues"}</span></span>
+          </span>
           <span className="t-tt-wrap studio-help-wrap">
             <Button type="button" variant="ghost" size="icon" className="studio-help-button t-tt-trigger" onClick={() => setHelpOpen(true)} aria-label="Keyboard shortcuts" aria-describedby="studio-tooltip-shortcuts" aria-keyshortcuts="?"><CircleHelp aria-hidden="true" size={16} strokeWidth={1.65} /></Button>
             <span className="t-tt" id="studio-tooltip-shortcuts" role="tooltip"><span>Keyboard shortcuts</span><Kbd className="tooltip-kbd">?</Kbd></span>
@@ -1146,6 +1179,7 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
           <ContextPanelShell
             effectiveContextPanel={effectiveContextPanel}
             studyCondition={studyCondition}
+            issueCount={diagnostics.length}
             anchored={effectiveContextPanel === "inspector" && Boolean(selectedNode)}
             anchor={inspectorAnchor}
             anchorId={selectedNode?.id}
@@ -1153,7 +1187,7 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
             onClose={() => setPanelOpen(false)}
           >
             {effectiveContextPanel === "inspector" && selectedNode ? <InspectorPanel key={selectedNode.id} node={selectedNode} canOfferGuide={studyCondition === "integrated_ai"} onOpenGuide={() => setContextPanel("assistant")} onUpdateNode={updateNode} /> : null}
-            {effectiveContextPanel === "issues" ? <IssuesPanel onSelect={(id) => { setSelectedId(id); setContextPanel("inspector"); }} /> : null}
+            {effectiveContextPanel === "issues" ? <IssuesPanel diagnostics={diagnostics} onFocus={focusDiagnostic} /> : null}
             {effectiveContextPanel === "assistant" && studyCondition === "integrated_ai" ? <AssistantPanel response={intervention} loading={interventionLoading} error={interventionError} questionOpen={questionOpen} setQuestionOpen={setQuestionOpen} onRequest={requestIntervention} /> : null}
           </ContextPanelShell>
         ) : null}
@@ -1703,7 +1737,7 @@ function PresenceStack({ members }: { members: Collaborator[] }) {
 
 type PanelPlacement = "right" | "left" | "above" | "below";
 
-function ContextPanelShell({ effectiveContextPanel, studyCondition, anchored, anchor, anchorId, onTabChange, onClose, children }: { effectiveContextPanel: ContextPanel; studyCondition: string; anchored: boolean; anchor: NodeScreenRect | null; anchorId?: string; onTabChange: (panel: ContextPanel) => void; onClose: () => void; children: ReactNode }) {
+function ContextPanelShell({ effectiveContextPanel, studyCondition, issueCount, anchored, anchor, anchorId, onTabChange, onClose, children }: { effectiveContextPanel: ContextPanel; studyCondition: string; issueCount: number; anchored: boolean; anchor: NodeScreenRect | null; anchorId?: string; onTabChange: (panel: ContextPanel) => void; onClose: () => void; children: ReactNode }) {
   const panelRef = useRef<HTMLElement>(null);
   const [layout, setLayout] = useState<{ placement: PanelPlacement; style: CSSProperties }>(() => ({
     placement: "right",
@@ -1828,7 +1862,7 @@ function ContextPanelShell({ effectiveContextPanel, studyCondition, anchored, an
       <div className="studio-context-header">
         <div className="context-tabs" role="tablist" aria-label="Project context">
           <Button type="button" variant="ghost" size="sm" className={cn("context-tab", effectiveContextPanel === "inspector" && "is-active")} onClick={() => onTabChange("inspector")} role="tab" aria-selected={effectiveContextPanel === "inspector"}>Inspector</Button>
-          <Button type="button" variant="ghost" size="sm" className={cn("context-tab", effectiveContextPanel === "issues" && "is-active")} onClick={() => onTabChange("issues")} role="tab" aria-selected={effectiveContextPanel === "issues"}>Issues <span className="context-count">2</span></Button>
+          <Button type="button" variant="ghost" size="sm" className={cn("context-tab", effectiveContextPanel === "issues" && "is-active")} onClick={() => onTabChange("issues")} role="tab" aria-selected={effectiveContextPanel === "issues"}>Issues <span className="context-count">{issueCount}</span></Button>
           {studyCondition === "integrated_ai" ? <Button type="button" variant="ghost" size="sm" className={cn("context-tab", effectiveContextPanel === "assistant" && "is-active")} onClick={() => onTabChange("assistant")} role="tab" aria-selected={effectiveContextPanel === "assistant"}>Guide</Button> : null}
         </div>
         <Button type="button" variant="ghost" size="sm" className="context-close-button" aria-label="Close context panel" onClick={onClose}>Close</Button>
@@ -1890,14 +1924,14 @@ function InspectorPanel({ node, canOfferGuide, onOpenGuide, onUpdateNode }: { no
         <div className="inspector-equation-section">
           <label className="studio-modal-label" htmlFor={`flow-equation-${node.id}`}>Flow equation</label>
           <Input id={`flow-equation-${node.id}`} value={equationDraft} placeholder="10 or Demand * 0.2" onChange={(event) => setEquationDraft(event.target.value)} onBlur={commitEquation} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); commitEquation(); event.currentTarget.blur(); } }} />
-          <span className="inspector-field-hint">Use node names, TIME, + − × ÷, and functions such as MIN or IF.</span>
+          <span className="inspector-field-hint">Reference other elements by name with underscores for spaces (order_rate), plus TIME, + − × ÷, and functions such as MIN or IF.</span>
         </div>
       ) : null}
       {node.kind === "variable" ? (
         <div className="inspector-equation-section">
           <label className="studio-modal-label" htmlFor={`variable-equation-${node.id}`}>Variable equation</label>
           <Input id={`variable-equation-${node.id}`} value={equationDraft} placeholder="10 or Demand * 0.2" onChange={(event) => setEquationDraft(event.target.value)} onBlur={commitEquation} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); commitEquation(); event.currentTarget.blur(); } }} />
-          <span className="inspector-field-hint">Use a number for a fixed value, or reference another element by name.</span>
+          <span className="inspector-field-hint">Use a number for a fixed value, or reference another element by name with underscores for spaces (target_inventory).</span>
         </div>
       ) : null}
       {node.kind === "stock" || node.kind === "flow" ? <p className="inspector-sfd-hint"><strong>SFD behavior</strong> Flow → stock adds to the level. Stock → flow subtracts from the level.</p> : null}
@@ -1914,17 +1948,32 @@ function InspectorPanel({ node, canOfferGuide, onOpenGuide, onUpdateNode }: { no
   );
 }
 
-function IssuesPanel({ onSelect }: { onSelect: (id: string) => void }) {
+function IssuesPanel({ diagnostics, onFocus }: { diagnostics: Diagnostic[]; onFocus: (diagnostic: Diagnostic) => void }) {
+  const errors = diagnostics.filter((diagnostic) => diagnostic.severity === "error").length;
+  const notes = diagnostics.length - errors;
+
+  if (!diagnostics.length) {
+    return (
+      <div className="issues-panel">
+        <div className="panel-intro"><Badge tone="neutral">Clear</Badge><h2>No open issues</h2><p>Every element is named, connected, and has what it needs. Run Simulate to check behaviour over time.</p></div>
+      </div>
+    );
+  }
+
   return (
     <div className="issues-panel">
-      <div className="panel-intro"><Badge tone="coral">Needs attention</Badge><h2>Two open threads</h2><p>Small gaps worth making visible before the model runs.</p></div>
-      <div className="issue-list">
-        <Button type="button" variant="ghost" size="sm" className="issue-item" onClick={() => onSelect("churn")}>
-          <span><strong>Churn has no definition</strong><small>Describe what causes users to leave.</small></span>
-        </Button>
-        <Button type="button" variant="ghost" size="sm" className="issue-item" onClick={() => onSelect("support")}>
-          <span><strong>Support direction is unclear</strong><small>Check whether capacity changes with users.</small></span>
-        </Button>
+      <div className="panel-intro">
+        <Badge tone={errors ? "coral" : "neutral"}>{errors ? "Needs attention" : "Notes"}</Badge>
+        <h2>{errors ? `${errors} ${errors === 1 ? "error" : "errors"}` : `${notes} ${notes === 1 ? "note" : "notes"}`}{errors && notes ? ` · ${notes} ${notes === 1 ? "note" : "notes"}` : ""}</h2>
+        <p>Errors stop the simulation. Notes are gaps worth checking before you trust the result.</p>
+      </div>
+      <div className="issue-list" role="list" aria-label="Model issues">
+        {diagnostics.map((diagnostic, index) => (
+          <Button key={`${diagnostic.code}-${index}`} type="button" variant="ghost" size="sm" className={cn("issue-item", diagnostic.severity === "error" ? "issue-item--error" : "issue-item--warning")} onClick={() => onFocus(diagnostic)} role="listitem">
+            <span className="issue-severity" aria-hidden="true">{diagnostic.severity === "error" ? "!" : "·"}</span>
+            <span><strong>{diagnostic.severity === "error" ? "Error" : "Note"}</strong><small>{diagnostic.message}</small></span>
+          </Button>
+        ))}
       </div>
     </div>
   );

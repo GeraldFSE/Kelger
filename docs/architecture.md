@@ -91,6 +91,8 @@ flowchart TD
 
 The policy chooses the prompt type and grounding targets. The phrasing provider only phrases that approved action; it must not invent graph facts, silently alter the model, or produce a complete model. The trace stores the event, prompt, targets, learner response, and outcome only after the appropriate consent flow.
 
+Diagnostics are computed by `src/lib/model-diagnostics.ts` as structured, ID-bearing entries and shared by the Issues panel, the policy's target selection, and the prompt context. The server recomputes them on every guide request and adds task-key checks from the server-only `src/lib/task-keys/` registry, selected by the study assignment's `taskVersion`.
+
 The current implementation keeps this boundary in `/api/intervention`: `local-rules-v1` selects a prompt type, then `src/lib/ai-provider.ts` phrases it server-side using bounded graph, revision, task-stage, prediction, and simulation context. OpenAI (`gpt-4o-mini` by default) is used when `OPENAI_API_KEY` is configured; otherwise Ollama (`llama3.2:latest`) is the local fallback. The response records which provider and model produced the text. Malformed or unavailable output returns a neutral error; there is no hidden rule-based learner message.
 
 The administration path is a routing seam for the experiment, not an intervention itself. The facilitator assigns a project/team to one of `no_ai`, `external_ai`, or `integrated_ai`, and the Studio exposes the effective condition for verification. The evaluation boundary and measures are defined in [Study conditions](./study-environments.md).

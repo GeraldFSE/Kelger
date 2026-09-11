@@ -921,6 +921,14 @@ button {
 .issue-item strong { color: var(--ink); font-size: .75rem; }
 .issue-item small { margin-top: .25rem; color: var(--ink-soft); font-size: .67rem; line-height: 1.4; }
 .issue-item > svg:last-child { color: #a9a9a9; transform: rotate(-90deg); }
+.issue-item { grid-template-columns: auto 1fr; height: auto; }
+.issue-severity { display: inline-grid; width: 1.15rem; height: 1.15rem; margin-top: .05rem; place-items: center; border-radius: 50%; border: 1px solid #afafaf; font-family: var(--font-utility), monospace; font-size: .68rem; font-weight: 600; line-height: 1; color: var(--ink); }
+.issue-item--error .issue-severity { background: var(--ink); border-color: var(--ink); color: #fff; }
+.issue-item--error { border-left: 3px solid var(--ink); }
+.issue-item--warning { border-left: 3px dashed #afafaf; }
+.studio-issues-button { height: 2.25rem; gap: .35rem; padding: 0 .6rem; color: var(--ink-soft); font-size: .78rem; }
+.studio-issues-button.has-errors { color: var(--ink); }
+.studio-issues-button .context-count { margin-left: 0; }
 .assistant-orb { display: grid; width: 2.3rem; height: 2.3rem; flex: 0 0 auto; place-items: center; border-radius: 50%; background: var(--ink); color: var(--citrus); }
 .assistant-card { margin-top: 1.35rem; border-left: 2px solid var(--signal); border-radius: 0 10px 10px 0; background: #f7f7f7; padding: 1rem; }
 .assistant-card p { margin: 0; color: var(--ink); font-family: var(--font-display), sans-serif; font-size: .92rem; font-weight: 570; line-height: 1.45; letter-spacing: -.03em; }

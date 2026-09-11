@@ -45,7 +45,7 @@ The LLM only phrases the selected action against structured context. It must not
 
 The server-only `/api/intervention` route phrases through `src/lib/ai-provider.ts`: OpenAI when `OPENAI_API_KEY` is set (default `gpt-4o-mini`), otherwise Ollama (`llama3.2:latest`) as the local fallback; `AI_PROVIDER` can pin either. Keep the deterministic policy as the action selector, bound the graph context, keep provider keys out of client code, and return the neutral `AI_UNAVAILABLE` error when the provider is unreachable or its response fails validation.
 
-Keep `no_ai`, `external_ai`, and `integrated_ai` study conditions explicit and testable. Do not collect or expose personal data beyond what the approved study workflow needs.
+Diagnostics come from `src/lib/model-diagnostics.ts` (structured, with node/link IDs) and are recomputed server-side; task-specific checks in `src/lib/task-keys/` are server-only. Keep `no_ai`, `external_ai`, and `integrated_ai` study conditions explicit and testable. Do not collect or expose personal data beyond what the approved study workflow needs.
 
 The study question is whether model-aware AI integration adds value beyond no AI and separate-window ChatGPT during collaborative Systems Dynamics modelling. The primary unit is a team-created model; individual post-tests remain individual-level evidence.
 

@@ -136,6 +136,7 @@ Header:
 - Save state: `Saving` with a spinner during the debounced local write, then `Saved` with a checkmark.
 - Connected people in the top-right as small circular avatars. The current user is distinguished by a subtle outline only; do not add a `You` badge unless needed for accessibility.
 - The signed-in user's circular avatar is the final top-right control and opens the shared account menu with Projects, Account, Analytics, Admin, and Sign out.
+- An `Issues` control with a live count sits before Help; it opens the context panel on the Issues tab. Errors and notes are distinguished by text and shape (filled `!` disc versus dashed rule), never by hue alone.
 - Help, a restrained overflow menu, Share, and the primary `Simulate` action sit immediately before the account avatar.
 - Do not add a row of unrelated controls above the header.
 
@@ -176,7 +177,7 @@ Arrow creation starts from a node handle or the arrow tool. Causal arrows ask fo
 
 ## Context and simulation
 
-The inspector, Issues, and Guide panels are contextual and closed by default. The inspector stays beside its selected node and moves above or below it when the nearby viewport space is tighter; opening one must not cover the whole model or move the selected target out of view.
+The inspector, Issues, and Guide panels are contextual and closed by default. The Issues panel lists live structural and equation diagnostics; selecting one selects and highlights the elements it names on the canvas, and an empty state confirms the model is clear. The inspector stays beside its selected node and moves above or below it when the nearby viewport space is tighter; opening one must not cover the whole model or move the selected target out of view.
 
 The local SFD simulation is a small, honest result sheet:
 

@@ -32,7 +32,8 @@ Study assignments are team-level: `sessionId`, `teamId`, `condition`, `taskVersi
 - At least three parameter values and at least three delay values with labelled overlays.
 - Initial prediction and final explanation fields for both analyses.
 - Integrated AI context containing the current revision, graph, equations, parameters, delays, validation issues, recent changes, task stage, learner prediction, and simulation summaries.
-- Validated target IDs for AI focus. The AI cannot edit the model or generate a complete model.
+- Validated target IDs for AI focus, chosen from structured diagnostics rather than label matching. The AI cannot edit the model or generate a complete model.
+- Server-only task keys (`src/lib/task-keys/`) that detect likely task-specific mistakes for the assigned `taskVersion`; the key never reaches the browser.
 - Research-event export after consent and de-identification have been implemented in the backend.
 
 ## Integrated AI boundary

@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 
 import { phraseWithProvider } from "@/lib/ai-provider";
-import { getGraphDiagnostics, graphContextForPrompt, isDirectAnswerRequest, normalizeInterventionRequest, promptTypeForAction, safeTargetIds, chooseIntervention, type InterventionDecision, type InterventionRequest } from "@/lib/intervention";
+import { getGraphDiagnostics, graphContextForPrompt, isDirectAnswerRequest, normalizeInterventionRequest, promptTypeForAction, safeTargetIds, chooseIntervention, type InterventionDecision, type InterventionDiagnostics, type InterventionRequest } from "@/lib/intervention";
+import { MAX_DIAGNOSTICS, sortDiagnostics } from "@/lib/model-diagnostics";
+import { diagnoseTask } from "@/lib/task-keys";
 
 export const runtime = "nodejs";
 
@@ -15,7 +17,18 @@ function actionInstruction(action: InterventionDecision["action"]) {
   }[action];
 }
 
-function buildPrompt(request: InterventionRequest, decision: InterventionDecision, diagnostics: ReturnType<typeof getGraphDiagnostics>): { system: string; user: string } {
+/**
+ * The server is the authority on diagnostics: generic checks and task-key
+ * checks are recomputed here. The client may only contribute simulation-run
+ * errors, which depend on a run the server did not perform.
+ */
+function collectDiagnostics(input: InterventionRequest): InterventionDiagnostics {
+  const runErrors = (input.diagnostics ?? []).filter((diagnostic) => diagnostic.code === "simulation_error");
+  const merged = [...getGraphDiagnostics(input.nodes, input.edges), ...diagnoseTask(input.taskVersion, input.nodes, input.edges), ...runErrors];
+  return sortDiagnostics(merged).slice(0, MAX_DIAGNOSTICS);
+}
+
+function buildPrompt(request: InterventionRequest, decision: InterventionDecision, diagnostics: InterventionDiagnostics): { system: string; user: string } {
   const approvedTargets = request.nodes
     .filter((node) => decision.targetNodeIds.includes(node.id))
     .map((node) => ({ id: node.id, label: node.label, kind: node.kind }));
@@ -58,7 +71,7 @@ export async function POST(request: Request) {
   if (!input) return NextResponse.json({ error: "Invalid intervention request" }, { status: 400 });
   if (input.condition !== "integrated_ai") return NextResponse.json({ error: "Integrated AI is not enabled for this condition" }, { status: 403 });
 
-  const diagnostics = input.diagnostics ?? getGraphDiagnostics(input.nodes, input.edges);
+  const diagnostics = collectDiagnostics(input);
   const decision = chooseIntervention({ ...input, diagnostics });
   const scopedDecision = { ...decision, ...safeTargetIds(input, decision) };
   if (scopedDecision.action === "observe") {

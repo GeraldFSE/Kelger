@@ -233,6 +233,7 @@ Suggested values are 1, 3 and 5 time units, subject to pilot testing.
 - **P0 `MOD-02a`:** The Flow tool creates a rate connection between stocks and clouds; the rate name, equation and units are edited on the connection rather than as a standalone flow node.
 - **P0 `MOD-03`:** Equations, parameters and initial values are editable.
 - **P0 `MOD-04`:** The tool validates missing equations, invalid links and incomplete stock-flow structures.
+- **P0 `MOD-04a`:** Validation produces structured diagnostics (`code`, `severity`, `message`, `nodeIds`, `linkIds`) so each issue can be selected and highlighted on the canvas from the Issues panel; the same diagnostics ground integrated AI targets.
 - **P0 `MOD-05`:** Users can run simulations over a configured time range.
 - **P0 `MOD-06`:** Simulation errors identify the relevant model element.
 - **P0 `COL-01`:** Connected collaborators receive accepted graph edits in near real time.
@@ -247,7 +248,8 @@ The integrated assistant is distinguished by automatic access to the model state
 It is not merely ChatGPT embedded inside a side panel.
 
 - **P0 `AI-01`:** The assistant receives nodes, links, stocks, flows, equations, parameters and delays.
-- **P0 `AI-02`:** The assistant receives the current revision, validation issues, recent changes and simulation summaries.
+- **P0 `AI-02`:** The assistant receives the current revision, validation issues, recent changes and simulation summaries. Validation issues are the structured diagnostics from `MOD-04a`, recomputed server-side; the client may only add simulation-run errors.
+- **P0 `AI-02a`:** Likely task-specific mistakes (missing inventory stock, inflow, outflow, adjustment loop, or delay) are detected against a server-only task key selected by `taskVersion`. The key is never sent to the browser or included verbatim in a prompt.
 - **P0 `AI-03`:** The assistant receives the current task stage and learner prediction.
 - **P0 `AI-04`:** The assistant returns one concise Socratic step at a time instead of a completed model. It may answer general Systems Thinking questions briefly when they are not requests for the task's answer key.
 - **P0 `AI-05`:** The assistant can return target node or link IDs.
