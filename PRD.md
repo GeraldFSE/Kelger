@@ -248,7 +248,7 @@ The integrated assistant is distinguished by automatic access to the model state
 It is not merely ChatGPT embedded inside a side panel.
 
 - **P0 `AI-01`:** The assistant receives nodes, links, stocks, flows, equations, parameters and delays.
-- **P0 `AI-02`:** The assistant receives the current revision, validation issues, recent changes and simulation summaries. Validation issues are the structured diagnostics from `MOD-04a`, recomputed server-side; the client may only add simulation-run errors.
+- **P0 `AI-02`:** The assistant receives the current revision, validation issues, recent changes and simulation summaries. Validation issues are the structured diagnostics from `MOD-04a`, recomputed server-side; the client may only add simulation-run errors. Recent changes are payload-free summaries (operation type, revision, element IDs, own/collaborator) of the last ten accepted operations.
 - **P0 `AI-02a`:** Likely task-specific mistakes (missing inventory stock, inflow, outflow, adjustment loop, or delay) are detected against a server-only task key selected by `taskVersion`. The key is never sent to the browser or included verbatim in a prompt.
 - **P0 `AI-03`:** The assistant receives the current task stage and learner prediction.
 - **P0 `AI-04`:** The assistant returns one concise guided step at a time instead of a completed model: `next_step` (which part of the model to look at and what to check) first, then `targeted_hint` (what is wrong there and the kind of fix) only when the learner asks again about the same target. It may answer general Systems Thinking questions briefly when they are not requests for the task's answer key.
@@ -256,6 +256,8 @@ It is not merely ChatGPT embedded inside a side panel.
 - **P0 `AI-05`:** The assistant can return target node or link IDs.
 - **P0 `AI-06`:** Referenced model elements are highlighted or focused in the interface.
 - **P0 `AI-07`:** The assistant cannot silently alter the model.
+- **P0 `AI-07a`:** Every provider reply is checked by a deterministic guard before it reaches a learner: at most two sentences, no lists or step sequences, no markdown, no answer-key phrasing, no imperative naming an exact edit, no written-out equation, no required task link or task equation shape, and the approved target must be named. A rejected reply is retried once with the rule named; a second rejection returns the neutral unavailable error (`AI-10`).
+- **P0 `AI-07b`:** The provider returns structured JSON (`message`, `highlightNodeIds`, `highlightLinkIds`); highlight IDs outside the policy's allowed set are discarded and replaced by the approved targets.
 - **P0 `AI-08`:** Invalid or stale target IDs are rejected.
 - **P0 `AI-09`:** AI prompts, responses, targets and timestamps are logged with consent.
 - **P0 `AI-10`:** If the AI is unavailable, the tool displays a neutral error and does not provide hidden substitute assistance.

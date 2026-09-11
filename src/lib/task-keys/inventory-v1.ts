@@ -1,4 +1,5 @@
 import type { GraphEdge, GraphNode } from "@/lib/demo-model";
+import type { TaskLeakPatterns } from "@/lib/guidance-guard";
 import type { Diagnostic } from "@/lib/model-diagnostics";
 
 /**
@@ -33,7 +34,7 @@ export const INVENTORY_V1_KEY = {
     ["demand", "inventory"],
   ] as const,
   equationFragments: [
-    /\(?\s*target\s*(?:inventory)?\s*-\s*inventory\s*\)?\s*\/\s*(?:adjustment|delay)/i,
+    /\(?\s*target\s*(?:inventory)?\s*(?:-|minus)\s*inventory\s*\)?\s*(?:\/|divided by|over)\s*(?:the\s+)?(?:adjustment|delay|lead)/i,
     /\border\s*rate\s*=\s*/i,
   ],
 };
@@ -108,4 +109,21 @@ export function diagnoseInventoryTask(nodes: GraphNode[], edges: GraphEdge[]): D
   }
 
   return diagnostics;
+}
+
+/**
+ * Resolves the answer key into concrete leak patterns for this learner's
+ * model: label pairs that must not be joined by a link verb, and equation
+ * shapes that must not be written out. Only labels already in the model are
+ * used, so the guard never learns about elements the learner has not created.
+ */
+export function inventoryLeakPatterns(nodes: GraphNode[]): TaskLeakPatterns {
+  const roles = findRoles(nodes);
+  const forbiddenLinkPairs: Array<[string, string]> = [];
+  for (const [fromRole, toRole] of INVENTORY_V1_KEY.requiredLinks) {
+    const from = roles.get(fromRole);
+    const to = roles.get(toRole);
+    if (from && to && from.id !== to.id) forbiddenLinkPairs.push([from.label, to.label]);
+  }
+  return { forbiddenLinkPairs, forbiddenEquationFragments: [...INVENTORY_V1_KEY.equationFragments] };
 }

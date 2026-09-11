@@ -252,7 +252,7 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
   const simulationTimerRef = useRef<number | null>(null);
   const interventionAbortRef = useRef<AbortController | null>(null);
   const participantsSignatureRef = useRef("");
-  const { nodes, edges, revision, title: sessionTitle, members, cursors, addNode, addEdge, moveNodes, formatNodes: formatSessionNodes, updateNode, updateEdge, updateTitle, updateCursor, deleteNodes, deleteEdges, saveState, importSnapshot, canUndo, canRedo, undo, redo } = useCollaborativeSession(sessionId, emptyNodes, emptyEdges, privacy);
+  const { nodes, edges, revision, title: sessionTitle, members, cursors, recentChanges, addNode, addEdge, moveNodes, formatNodes: formatSessionNodes, updateNode, updateEdge, updateTitle, updateCursor, deleteNodes, deleteEdges, saveState, importSnapshot, canUndo, canRedo, undo, redo } = useCollaborativeSession(sessionId, emptyNodes, emptyEdges, privacy);
   const sessionCreator = useMemo<SessionPerson | undefined>(() => user ? { id: user.id, name: user.name, email: user.email, avatar: user.avatar, color: user.color } : undefined, [user]);
   const sessionMembers = useMemo<SessionPerson[]>(() => members.map((member) => ({ id: member.id, name: member.label, ...(member.email ? { email: member.email } : {}), avatar: member.avatar ?? "person", color: member.color })), [members]);
   const selectedNode = useMemo(() => nodes.find((node) => node.id === selectedId), [nodes, selectedId]);
@@ -308,7 +308,7 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
             const name = typeof run.changedVariable === "string" ? run.changedVariable : "";
             return name.toLowerCase().includes("delay") && typeof run.value === "number" && Number.isFinite(run.value) ? [[name, run.value]] : [];
           })),
-          recentChanges: [],
+          recentChanges,
           history: guidanceHistoryRef.current,
           simulationRuns: requestedSimulationRuns,
           nodes,
@@ -343,7 +343,7 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
         setInterventionLoading(false);
       }
     }
-  }, [announce, edges, learnerPrediction, nodes, revision, selectedId, sessionId, studyCondition]);
+  }, [announce, edges, learnerPrediction, nodes, recentChanges, revision, selectedId, sessionId, studyCondition]);
 
   useEffect(() => () => {
     if (simulationTimerRef.current !== null) window.clearTimeout(simulationTimerRef.current);

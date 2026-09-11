@@ -1,20 +1,13 @@
 import { NextResponse } from "next/server";
 
-import { phraseWithProvider } from "@/lib/ai-provider";
-import { getGraphDiagnostics, graphContextForPrompt, isDirectAnswerRequest, normalizeInterventionRequest, promptTypeForAction, safeTargetIds, chooseIntervention, type InterventionDecision, type InterventionDiagnostics, type InterventionRequest } from "@/lib/intervention";
+import { phraseWithProvider, type PhrasingResult } from "@/lib/ai-provider";
+import { checkGuidance, type GuardResult } from "@/lib/guidance-guard";
+import { buildGuidancePrompt, GUIDANCE_RESPONSE_SCHEMA, GUIDANCE_SCHEMA_NAME, parseGuidanceReply, scopeHighlights, type GuidanceReply } from "@/lib/guidance-prompts";
+import { getGraphDiagnostics, normalizeInterventionRequest, promptTypeForAction, safeTargetIds, chooseIntervention, type InterventionDecision, type InterventionDiagnostics, type InterventionRequest } from "@/lib/intervention";
 import { MAX_DIAGNOSTICS, sortDiagnostics } from "@/lib/model-diagnostics";
-import { diagnoseTask } from "@/lib/task-keys";
+import { diagnoseTask, taskLeakPatterns } from "@/lib/task-keys";
 
 export const runtime = "nodejs";
-
-function actionInstruction(action: InterventionDecision["action"]) {
-  return {
-    next_step: "Give exactly one next step: say which part of the model to look at (name the approved target) and what to check there. Do not say what the fix is.",
-    targeted_hint: "Give exactly one hint about the approved target: say what is missing or wrong there and the kind of change that would address it, without the exact equation, value, or link to add.",
-    explanation: "Answer the learner's general Systems Thinking question briefly. Explain one concept only, and do not solve the current system diagram.",
-    observe: "Return no learner-facing message.",
-  }[action];
-}
 
 /**
  * The server is the authority on diagnostics: generic checks and task-key
@@ -27,38 +20,19 @@ function collectDiagnostics(input: InterventionRequest): InterventionDiagnostics
   return sortDiagnostics(merged).slice(0, MAX_DIAGNOSTICS);
 }
 
-function buildPrompt(request: InterventionRequest, decision: InterventionDecision, diagnostics: InterventionDiagnostics): { system: string; user: string } {
-  const approvedTargets = request.nodes
-    .filter((node) => decision.targetNodeIds.includes(node.id))
-    .map((node) => ({ id: node.id, label: node.label, kind: node.kind }));
-  const approvedLinks = request.edges
-    .filter((edge) => decision.targetLinkIds.includes(edge.id))
-    .map((edge) => ({ id: edge.id, from: edge.from, to: edge.to, kind: edge.kind, polarity: edge.polarity, label: edge.label }));
-  const system = [
-    "You are a concise Systems Dynamics learning assistant inside a modelling editor.",
-    `Approved prompt type: ${decision.action}. ${actionInstruction(decision.action)}`,
-    `Approved targets: ${JSON.stringify({ nodes: decision.action === "explanation" ? [] : approvedTargets, links: decision.action === "explanation" ? [] : approvedLinks })}. If a target is supplied, mention its exact label. Only refer to these targets or the supplied issue.`,
-    "Use only the JSON context supplied by the user message. Do not invent variables, links, equations, or learner history.",
-    "Never provide a full solution, answer key, exact required node/link/equation, or a list of steps. Give one step at a time; the learner can ask again for the next one. If the learner asks for the answer, give only the first next step instead. You may answer general conceptual questions that are not requests for the diagram's answer.",
-    "Return plain text only, in at most 2 short sentences. No greeting, markdown, complete model, or generic motivational speech.",
-  ].join("\n\n");
-  return { system, user: graphContextForPrompt(request, diagnostics) };
-}
+type Attempt =
+  | { ok: true; reply: GuidanceReply; phrased: Extract<PhrasingResult, { ok: true }> }
+  | { ok: false; stage: "provider" | "parse" | "guard"; detail: string };
 
-function isSafePhrase(message: string, action: InterventionDecision["action"], request: InterventionRequest, decision: InterventionDecision) {
-  if (message.length > 420 || message.split(/\s+/).length > 60) return false;
-  if (message.includes("```") || /\b(?:complete model|whole model|answer key|correct answer|final answer|the answer is|for example|e\.g\.|here is)\b/i.test(message)) return false;
-  if (message.split(/[.!?]+/).map((part) => part.trim()).filter(Boolean).length > 2) return false;
-  if (action === "explanation" && isDirectAnswerRequest(request.question)) return false;
-  // Enumerated multi-step answers defeat one-step-at-a-time guidance.
-  if (/(?:^|\n)\s*(?:\d+[.)]|[-*•])\s/.test(message)) return false;
-  if ((message.match(/\b(?:first|second|third|then|after that|finally)\b/gi) ?? []).length >= 2) return false;
-  const targetLabels = request.nodes
-    .filter((node) => decision.targetNodeIds.includes(node.id))
-    .map((node) => node.label.trim().toLowerCase())
-    .filter(Boolean);
-  if (action !== "explanation" && targetLabels.length && !targetLabels.some((label) => message.toLowerCase().includes(label))) return false;
-  return true;
+async function attemptGuidance(input: InterventionRequest, decision: InterventionDecision, diagnostics: InterventionDiagnostics, strictReason?: string): Promise<Attempt> {
+  const prompt = buildGuidancePrompt(input, decision, diagnostics, { strictReason });
+  const phrased = await phraseWithProvider({ ...prompt, format: { type: "json", name: GUIDANCE_SCHEMA_NAME, schema: GUIDANCE_RESPONSE_SCHEMA }, maxTokens: 220 });
+  if (!phrased.ok) return { ok: false, stage: "provider", detail: phrased.reason };
+  const reply = parseGuidanceReply(phrased.text);
+  if (!reply) return { ok: false, stage: "parse", detail: "the reply was not valid JSON with a message field" };
+  const guard: GuardResult = checkGuidance(reply.message, input, decision, taskLeakPatterns(input.taskVersion, input.nodes));
+  if (!guard.ok) return { ok: false, stage: "guard", detail: guard.detail };
+  return { ok: true, reply, phrased };
 }
 
 export async function POST(request: Request) {
@@ -73,17 +47,31 @@ export async function POST(request: Request) {
 
   const diagnostics = collectDiagnostics(input);
   const decision = chooseIntervention({ ...input, diagnostics });
-  const scopedDecision = { ...decision, ...safeTargetIds(input, decision) };
+  const scopedDecision: InterventionDecision = { ...decision, ...safeTargetIds(input, decision) };
   if (scopedDecision.action === "observe") {
-    return NextResponse.json({ decision: scopedDecision, message: null, source: "policy", targetNodeIds: scopedDecision.targetNodeIds, targetLinkIds: scopedDecision.targetLinkIds, promptType: null });
+    return NextResponse.json({ decision: scopedDecision, message: null, source: "policy", targetNodeIds: scopedDecision.targetNodeIds, targetLinkIds: scopedDecision.targetLinkIds, highlightNodeIds: [], highlightLinkIds: [], promptType: null });
   }
 
-  const prompt = buildPrompt(input, scopedDecision, diagnostics);
-  const phrased = await phraseWithProvider({ ...prompt, format: { type: "text" }, maxTokens: 120 });
-  if (phrased.ok && isSafePhrase(phrased.text, scopedDecision.action, input, scopedDecision)) {
-    return NextResponse.json({ decision: scopedDecision, message: phrased.text, source: phrased.provider, model: phrased.model, targetNodeIds: scopedDecision.targetNodeIds, targetLinkIds: scopedDecision.targetLinkIds, promptType: promptTypeForAction(scopedDecision.action) });
+  // One stricter retry when the first reply breaks a rule; provider outages are not retried.
+  let attempt = await attemptGuidance(input, scopedDecision, diagnostics);
+  if (!attempt.ok && attempt.stage !== "provider") {
+    attempt = await attemptGuidance(input, scopedDecision, diagnostics, attempt.detail);
+  }
+
+  if (attempt.ok) {
+    const highlights = scopeHighlights(attempt.reply, scopedDecision);
+    return NextResponse.json({
+      decision: scopedDecision,
+      message: attempt.reply.message,
+      source: attempt.phrased.provider,
+      model: attempt.phrased.model,
+      targetNodeIds: scopedDecision.targetNodeIds,
+      targetLinkIds: scopedDecision.targetLinkIds,
+      ...highlights,
+      promptType: promptTypeForAction(scopedDecision.action),
+    });
   }
 
   // Neutral error only: no rule-based substitute message reaches the learner.
-  return NextResponse.json({ error: "Integrated AI is unavailable. Check the guide configuration and try again.", code: "AI_UNAVAILABLE" }, { status: 503 });
+  return NextResponse.json({ error: "Integrated AI is unavailable. Check the guide configuration and try again.", code: "AI_UNAVAILABLE", stage: attempt.stage }, { status: 503 });
 }

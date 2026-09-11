@@ -68,6 +68,9 @@ export type InterventionResponse = {
   source: InterventionSource;
   targetNodeIds?: string[];
   targetLinkIds?: string[];
+  /** IDs to highlight on the canvas: provider-chosen from the allowed set, or the targets. */
+  highlightNodeIds?: string[];
+  highlightLinkIds?: string[];
   promptType?: IntegratedAIPromptType | null;
   /** Provider model identifier, for the study trace. Absent when source is "policy". */
   model?: string;
@@ -276,25 +279,6 @@ export function normalizeInterventionRequest(value: unknown): InterventionReques
     edges,
     diagnostics,
   };
-}
-
-export function graphContextForPrompt(request: InterventionRequest, diagnostics: InterventionDiagnostics) {
-  const nodes = request.nodes.map((node) => ({ id: node.id, label: node.label, kind: node.kind, equation: node.equation, initialValue: node.initialValue })).slice(0, 80);
-  const edges = request.edges.map((edge) => ({ from: edge.from, to: edge.to, kind: edge.kind, polarity: edge.polarity, label: edge.label, units: edge.units, equation: edge.equation })).slice(0, 160);
-  return JSON.stringify({
-    modelRevision: request.modelRevision ?? null,
-    taskStage: request.taskStage ?? null,
-    learnerPrediction: request.learnerPrediction ?? null,
-    parameters: request.parameters ?? {},
-    delays: request.delays ?? {},
-    recentChanges: request.recentChanges ?? [],
-    simulationRuns: request.simulationRuns ?? [],
-    nodes,
-    edges,
-    diagnostics: diagnostics.map((diagnostic) => ({ code: diagnostic.code, severity: diagnostic.severity, message: diagnostic.message, nodeIds: diagnostic.nodeIds, linkIds: diagnostic.linkIds })),
-    selectedNodeId: request.selectedNodeId,
-    learnerQuestion: request.question ?? null,
-  });
 }
 
 export function promptTypeForAction(action: InterventionAction): IntegratedAIPromptType | null {

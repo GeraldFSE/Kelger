@@ -67,7 +67,8 @@ The existing `client/` and `server/` tree is migration reference material until 
 - Escalation is stateless: the client returns the bounded guide `history`; the policy resets on a target change, holds at `next_step` in simulation/sensitivity/delay stages until a learner prediction exists, and never escalates direct answer requests.
 - `observe` must remain a real no-interruption outcome.
 - LLM output must be grounded in structured model/project context and must not generate a complete model or silently edit one.
-- Task answer keys live only in `src/lib/task-keys/` and are imported only by server code. Never import them from components, send them to the client, or paste them into a prompt.
+- Task answer keys live only in `src/lib/task-keys/` and are imported only by server code. Never import them from components, send them to the client, or paste them into a prompt. The guard (`src/lib/guidance-guard.ts`) receives the key only as resolved label pairs and regexes.
+- Prompt text lives in `src/lib/guidance-prompts.ts`; keep it pure (no I/O) so prompts and the guard stay unit-testable. Any new rule in the guard needs a rejecting and an accepting test.
 - Model-changing suggestions must be scoped to diagnosed target IDs and require explicit user acceptance.
 - Keep `no_ai`, `external_ai`, and `integrated_ai` behavior behind explicit study-condition flags. There is no autonomous-timing condition in the revised study.
 - Treat the editor, collaboration, validation, sensitivity/delay analyses, and SFD simulation as the research instrument. The evaluation asks whether model-aware AI integration adds value beyond no AI and separate-window ChatGPT.
