@@ -56,7 +56,8 @@ The study prototype provides:
 - delay analysis through delay variation;
 - overlaid simulation graphs;
 - condition-specific AI access;
-- integrated AI grounded in live model state;
+- structured diagnostics and likely-mistake detection surfaced in a live Issues panel;
+- integrated AI grounded in live model state, giving step-by-step guidance one step per turn;
 - visual node/link highlighting;
 - consented event logging and de-identified export.
 
@@ -107,7 +108,8 @@ Participants should record or export their external AI interactions where feasib
 - Parameter and delay controls.
 - Multiple deterministic simulation runs.
 - Overlay graph comparison.
-- Integrated AI with structured live context.
+- Structured diagnostics with element IDs and task-key mistake detection.
+- Integrated AI with structured live context and a guarded step-by-step ladder.
 - Validated node/link highlighting.
 - Pre-test, post-test and scoring rubric.
 - Research event logging and export.
@@ -116,7 +118,7 @@ Participants should record or export their external AI interactions where feasib
 
 - Facilitator condition-assignment page.
 - Automated rubric assistance.
-- AI interaction review timeline.
+- AI interaction review timeline (the local guide trace and its JSON export exist; the review UI does not).
 - In-app participant survey.
 
 ### 7.3 Non-goals

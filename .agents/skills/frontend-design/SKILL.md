@@ -50,6 +50,8 @@ Prefer whitespace, thin rules, and one quiet shadow over nested cards or decorat
 - Keep connected collaborators as circular avatars in the top-right; distinguish the current user with a subtle outline.
 - Show measurement and alignment guides only while moving nodes.
 - Keep tooltips inside the viewport and place top-edge tooltips below their trigger.
+- Pair every highlight with text: highlighted nodes carry a `Guide` or `Issue` tag and the Guide panel lists highlighted names; never rely on the outline alone.
+- Keep the Guide panel a short thread with rung tags (`Next step`, `Hint`, `Concept`), not a floating chatbot; the Issues panel lists live diagnostics with `Error`/`Note` text and shape.
 - Use shadcn/ui `Button`, `Input`, `Textarea`, `Dialog`, `DropdownMenu`, `Table`, and related primitives for application controls.
 
 ## Self-critique before handoff

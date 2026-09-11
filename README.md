@@ -12,13 +12,13 @@ Nodal is the Simfella Learning Studio: a collaborative causal-loop and stock-and
 
 ## Study comparison
 
-The same task, editor, collaboration, diagnostics, simulation controls, instructions, and time allowance are used in all conditions:
+The same task, editor, collaboration, diagnostics (the live Issues panel), simulation controls, instructions, and time allowance are used in all conditions:
 
 | Condition | AI access |
 | --- | --- |
 | `no_ai` | Control: no AI support. |
 | `external_ai` | ChatGPT in a separate window; the pilot does not provide model files or screenshots. |
-| `integrated_ai` | Model-aware support from the current graph, revision, diagnostics, task stage, predictions, and simulation summaries. Relevant nodes and links can be highlighted. |
+| `integrated_ai` | Model-aware, step-by-step guidance (next step → hint, one step per turn) grounded in the current graph, revision, structured diagnostics, recent changes, task stage, predictions, and simulation summaries. Relevant nodes and links are highlighted with a text tag, and each turn is traced locally for facilitator export. |
 
 The study tests model quality, sensitivity and delay reasoning, error correction, transfer, cognitive load, usefulness, trust, and feasibility. It does not claim an outcome in advance or aim for complete Vensim parity.
 
