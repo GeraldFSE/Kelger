@@ -66,11 +66,9 @@ export type InterventionResponse = {
   message: string | null;
   /** Which layer produced the message: a phrasing provider, or the policy alone (observe). */
   source: InterventionSource;
-  targetNodeIds?: string[];
-  targetLinkIds?: string[];
-  /** IDs to highlight on the canvas: provider-chosen from the allowed set, or the targets. */
-  highlightNodeIds?: string[];
-  highlightLinkIds?: string[];
+  /** IDs to highlight on the canvas: provider-chosen from the allowed set, else the policy targets. */
+  highlightNodeIds: string[];
+  highlightLinkIds: string[];
   promptType?: IntegratedAIPromptType | null;
   /** Provider model identifier, for the study trace. Absent when source is "policy". */
   model?: string;

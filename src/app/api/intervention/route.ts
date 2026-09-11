@@ -49,7 +49,7 @@ export async function POST(request: Request) {
   const decision = chooseIntervention({ ...input, diagnostics });
   const scopedDecision: InterventionDecision = { ...decision, ...safeTargetIds(input, decision) };
   if (scopedDecision.action === "observe") {
-    return NextResponse.json({ decision: scopedDecision, message: null, source: "policy", targetNodeIds: scopedDecision.targetNodeIds, targetLinkIds: scopedDecision.targetLinkIds, highlightNodeIds: [], highlightLinkIds: [], promptType: null });
+    return NextResponse.json({ decision: scopedDecision, message: null, source: "policy", highlightNodeIds: [], highlightLinkIds: [], promptType: null });
   }
 
   // One stricter retry when the first reply breaks a rule; provider outages are not retried.
@@ -65,8 +65,6 @@ export async function POST(request: Request) {
       message: attempt.reply.message,
       source: attempt.phrased.provider,
       model: attempt.phrased.model,
-      targetNodeIds: scopedDecision.targetNodeIds,
-      targetLinkIds: scopedDecision.targetLinkIds,
       ...highlights,
       promptType: promptTypeForAction(scopedDecision.action),
     });

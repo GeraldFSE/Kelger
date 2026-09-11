@@ -29,6 +29,9 @@ import { DEFAULT_TASK_VERSION, getStudyAssignment, getStudyCondition, getStudyEn
 import { cn } from "@/lib/utils";
 
 type ContextPanel = "inspector" | "issues" | "assistant";
+type HighlightSource = "guide" | "issue";
+type CanvasHighlight = { nodeIds: string[]; edgeIds: string[]; source: HighlightSource; revision: number };
+type FocusRequest = { nodeIds: string[]; token: number };
 type NodeScreenRect = { x: number; y: number; width: number; height: number };
 type NodeMenu = { nodeId: string; x: number; y: number };
 type EdgeMenu = { edgeId: string; x: number; y: number };
@@ -91,6 +94,7 @@ const HOTKEY_GROUPS = [
 
 const emptyNodes: GraphNode[] = [];
 const emptyEdges: GraphEdge[] = [];
+const emptyIds: string[] = [];
 
 function sessionSettingsKey(sessionId: string) {
   return `utc2704:session-settings:${encodeURIComponent(sessionId)}`;
@@ -247,8 +251,9 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
   const guidanceHistoryRef = useRef<GuidanceHistoryEntry[]>([]);
   const [interventionLoading, setInterventionLoading] = useState(false);
   const [interventionError, setInterventionError] = useState("");
-  const [highlightedNodeIds, setHighlightedNodeIds] = useState<string[]>([]);
-  const [highlightedEdgeIds, setHighlightedEdgeIds] = useState<string[]>([]);
+  const [highlight, setHighlight] = useState<CanvasHighlight | null>(null);
+  const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null);
+  const modelRef = useRef<{ nodes: GraphNode[]; edges: GraphEdge[] }>({ nodes: emptyNodes, edges: emptyEdges });
   const simulationTimerRef = useRef<number | null>(null);
   const interventionAbortRef = useRef<AbortController | null>(null);
   const participantsSignatureRef = useRef("");
@@ -258,6 +263,25 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
   const selectedNode = useMemo(() => nodes.find((node) => node.id === selectedId), [nodes, selectedId]);
   const studyEnvironment = useMemo(() => getStudyEnvironment(studyCondition), [studyCondition]);
   const diagnostics = useMemo(() => diagnoseModel(nodes, edges), [edges, nodes]);
+  useEffect(() => {
+    modelRef.current = { nodes, edges };
+  }, [edges, nodes]);
+
+  // AI-08: highlights only ever point at elements that still exist. The live
+  // highlight is derived from the stored one, so a deleted element drops out
+  // immediately and an empty result reads as no highlight at all.
+  const liveHighlight = useMemo(() => {
+    if (!highlight) return null;
+    const nodeIds = highlight.nodeIds.filter((id) => nodes.some((node) => node.id === id));
+    const edgeIds = highlight.edgeIds.filter((id) => edges.some((edge) => edge.id === id));
+    if (!nodeIds.length && !edgeIds.length) return null;
+    return { ...highlight, nodeIds, edgeIds };
+  }, [edges, highlight, nodes]);
+  const highlightedNodeIds = liveHighlight?.nodeIds ?? emptyIds;
+  const highlightedEdgeIds = liveHighlight?.edgeIds ?? emptyIds;
+  const highlightedNodes = useMemo(() => nodes.filter((node) => highlightedNodeIds.includes(node.id)), [highlightedNodeIds, nodes]);
+  const highlightedEdges = useMemo(() => edges.filter((edge) => highlightedEdgeIds.includes(edge.id)), [edges, highlightedEdgeIds]);
+
   const errorCount = diagnostics.filter((diagnostic) => diagnostic.severity === "error").length;
   const effectiveContextPanel = studyCondition !== "integrated_ai" && contextPanel === "assistant" ? "inspector" : contextPanel;
   const handleSelectedNodePositionChange = useCallback((position: NodeScreenRect | null) => {
@@ -270,6 +294,22 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
   const announce = useCallback((message: string) => {
     toast(message);
   }, []);
+
+  const focusHighlight = useCallback(() => {
+    if (!liveHighlight) return;
+    const endpointIds = liveHighlight.edgeIds.flatMap((edgeId) => {
+      const edge = edges.find((item) => item.id === edgeId);
+      return edge ? [edge.from, edge.to] : [];
+    });
+    const nodeIds = [...new Set([...liveHighlight.nodeIds, ...endpointIds])];
+    if (!nodeIds.length) return;
+    setFocusRequest((current) => ({ nodeIds, token: (current?.token ?? 0) + 1 }));
+  }, [edges, liveHighlight]);
+
+  const clearHighlight = useCallback(() => {
+    setHighlight(null);
+    announce("Highlight cleared");
+  }, [announce]);
 
   useEffect(() => {
     if (!sessionMembers.length && !sessionCreator) return;
@@ -324,8 +364,11 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
       if (payload.promptType) {
         guidanceHistoryRef.current = [...guidanceHistoryRef.current, { promptType: payload.promptType, targetNodeIds: payload.decision.targetNodeIds, targetLinkIds: payload.decision.targetLinkIds, revision }].slice(-MAX_HISTORY);
       }
-      setHighlightedNodeIds(payload.decision.targetNodeIds);
-      setHighlightedEdgeIds(payload.decision.targetLinkIds);
+      // Validate against the live model: the learner may have edited while waiting.
+      const live = modelRef.current;
+      const nodeIds = payload.highlightNodeIds.filter((id) => live.nodes.some((node) => node.id === id));
+      const edgeIds = payload.highlightLinkIds.filter((id) => live.edges.some((edge) => edge.id === id));
+      setHighlight(nodeIds.length || edgeIds.length ? { nodeIds, edgeIds, source: "guide", revision } : null);
       if (payload.notice) announce(payload.notice);
       if (payload.message) {
         setContextPanel("assistant");
@@ -1019,8 +1062,7 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
   }
 
   function focusDiagnostic(diagnostic: Diagnostic) {
-    setHighlightedNodeIds(diagnostic.nodeIds);
-    setHighlightedEdgeIds(diagnostic.linkIds);
+    setHighlight(diagnostic.nodeIds.length || diagnostic.linkIds.length ? { nodeIds: diagnostic.nodeIds, edgeIds: diagnostic.linkIds, source: "issue", revision } : null);
     setSelectedEdgeId(diagnostic.linkIds[0] ?? "");
     setEdgeMenu(null);
     setNodeMenu(null);
@@ -1183,7 +1225,7 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
         </aside>
 
         <section className="studio-canvas-shell" aria-label="Model editor">
-          <GraphCanvas nodes={nodes} edges={edges} selectedId={selectedId} editingNodeId={editingNodeId} selectedEdgeId={selectedEdgeId} onSelect={handleNodeSelect} onNodeDoubleClick={startInlineNodeEdit} onNodeEditCancel={cancelInlineNodeEdit} onNodeLabelSave={saveNodeLabel} onCanvasClick={handleCanvasClick} onNodesMove={moveNodes} onNodeContextMenu={handleNodeContextMenu} onConnect={handleConnect} onEdgeSelect={openEdgeEditor} onEdgeContextMenu={openEdgeEditor} onNodesDelete={handleDeleteNodes} onEdgesDelete={handleDeleteEdges} cursors={cursors} onCursorMove={updateCursor} highlightedNodeIds={highlightedNodeIds} highlightedEdgeIds={highlightedEdgeIds} onSelectedNodePositionChange={handleSelectedNodePositionChange} />
+          <GraphCanvas nodes={nodes} edges={edges} selectedId={selectedId} editingNodeId={editingNodeId} selectedEdgeId={selectedEdgeId} onSelect={handleNodeSelect} onNodeDoubleClick={startInlineNodeEdit} onNodeEditCancel={cancelInlineNodeEdit} onNodeLabelSave={saveNodeLabel} onCanvasClick={handleCanvasClick} onNodesMove={moveNodes} onNodeContextMenu={handleNodeContextMenu} onConnect={handleConnect} onEdgeSelect={openEdgeEditor} onEdgeContextMenu={openEdgeEditor} onNodesDelete={handleDeleteNodes} onEdgesDelete={handleDeleteEdges} cursors={cursors} onCursorMove={updateCursor} highlightedNodeIds={highlightedNodeIds} highlightedEdgeIds={highlightedEdgeIds} highlightLabel={liveHighlight?.source === "issue" ? "Issue" : "Guide"} focusRequest={focusRequest} onSelectedNodePositionChange={handleSelectedNodePositionChange} />
           <div className="canvas-helper">{activeTool === "flow" ? "Flow mode: select a stock or cloud, then another stock or cloud." : activeTool === "link" ? "Causal link mode: select a source and target, then choose its polarity." : "Tip: select a variable to inspect its role in the system."}</div>
         </section>
 
@@ -1200,7 +1242,7 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
           >
             {effectiveContextPanel === "inspector" && selectedNode ? <InspectorPanel key={selectedNode.id} node={selectedNode} canOfferGuide={studyCondition === "integrated_ai"} onOpenGuide={() => setContextPanel("assistant")} onUpdateNode={updateNode} /> : null}
             {effectiveContextPanel === "issues" ? <IssuesPanel diagnostics={diagnostics} onFocus={focusDiagnostic} /> : null}
-            {effectiveContextPanel === "assistant" && studyCondition === "integrated_ai" ? <AssistantPanel response={intervention} loading={interventionLoading} error={interventionError} questionOpen={questionOpen} setQuestionOpen={setQuestionOpen} onRequest={requestIntervention} /> : null}
+            {effectiveContextPanel === "assistant" && studyCondition === "integrated_ai" ? <AssistantPanel response={intervention} loading={interventionLoading} error={interventionError} questionOpen={questionOpen} setQuestionOpen={setQuestionOpen} onRequest={requestIntervention} highlightedNodes={liveHighlight?.source === "guide" ? highlightedNodes : emptyNodes} highlightedEdges={liveHighlight?.source === "guide" ? highlightedEdges : emptyEdges} onFocusHighlight={focusHighlight} onClearHighlight={clearHighlight} /> : null}
           </ContextPanelShell>
         ) : null}
       </main>
@@ -1991,8 +2033,12 @@ function IssuesPanel({ diagnostics, onFocus }: { diagnostics: Diagnostic[]; onFo
   );
 }
 
-function AssistantPanel({ response, loading, error, questionOpen, setQuestionOpen, onRequest }: { response: InterventionResponse | null; loading: boolean; error: string; questionOpen: boolean; setQuestionOpen: (open: boolean) => void; onRequest: (options: { trigger: InterventionTrigger; question?: string }) => void }) {
+function AssistantPanel({ response, loading, error, questionOpen, setQuestionOpen, onRequest, highlightedNodes, highlightedEdges, onFocusHighlight, onClearHighlight }: { response: InterventionResponse | null; loading: boolean; error: string; questionOpen: boolean; setQuestionOpen: (open: boolean) => void; onRequest: (options: { trigger: InterventionTrigger; question?: string }) => void; highlightedNodes: GraphNode[]; highlightedEdges: GraphEdge[]; onFocusHighlight: () => void; onClearHighlight: () => void }) {
   const [question, setQuestion] = useState("");
+  const highlightNames = [
+    ...highlightedNodes.map((node) => node.label.replace(/\s+/g, " ").trim()),
+    ...highlightedEdges.map((edge) => edge.label?.trim() || "an arrow"),
+  ];
 
   function submitQuestion() {
     const nextQuestion = question.trim();
@@ -2009,6 +2055,18 @@ function AssistantPanel({ response, loading, error, questionOpen, setQuestionOpe
         <div className="assistant-card assistant-card--response">
           <p>{response.message}</p>
           <span className="assistant-card-note">Grounded in the current model · {response.decision.action.replaceAll("_", " ")}{response.source !== "policy" && response.model ? ` · ${response.model}` : ""}</span>
+          {highlightNames.length ? (
+            <div className="assistant-highlights">
+              <span className="assistant-highlights-label">Looking at</span>
+              <ul className="assistant-highlight-list" aria-label="Highlighted model elements">
+                {highlightNames.map((name, index) => <li key={`${name}-${index}`}>{name}</li>)}
+              </ul>
+              <div className="assistant-highlight-actions">
+                <Button type="button" size="sm" variant="secondary" onClick={onFocusHighlight}>Focus on canvas</Button>
+                <Button type="button" size="sm" variant="ghost" onClick={onClearHighlight}>Clear highlight</Button>
+              </div>
+            </div>
+          ) : null}
         </div>
       ) : (
         <div className="assistant-card">

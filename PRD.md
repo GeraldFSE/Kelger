@@ -254,7 +254,7 @@ It is not merely ChatGPT embedded inside a side panel.
 - **P0 `AI-04`:** The assistant returns one concise guided step at a time instead of a completed model: `next_step` (which part of the model to look at and what to check) first, then `targeted_hint` (what is wrong there and the kind of fix) only when the learner asks again about the same target. It may answer general Systems Thinking questions briefly when they are not requests for the task's answer key.
 - **P0 `AI-04a`:** Escalation is decided by the deterministic policy from the bounded guide history, resets when the target changes, and is withheld in simulation, sensitivity and delay stages until the learner has saved a prediction (`SENS-AI-04`, `DELAY-AI-04`).
 - **P0 `AI-05`:** The assistant can return target node or link IDs.
-- **P0 `AI-06`:** Referenced model elements are highlighted or focused in the interface.
+- **P0 `AI-06`:** Referenced model elements are highlighted in the interface with a non-colour cue (outline plus a text tag), listed by name in the guide panel, and can be focused on the canvas on request.
 - **P0 `AI-07`:** The assistant cannot silently alter the model.
 - **P0 `AI-07a`:** Every provider reply is checked by a deterministic guard before it reaches a learner: at most two sentences, no lists or step sequences, no markdown, no answer-key phrasing, no imperative naming an exact edit, no written-out equation, no required task link or task equation shape, and the approved target must be named. A rejected reply is retried once with the rule named; a second rejection returns the neutral unavailable error (`AI-10`).
 - **P0 `AI-07b`:** The provider returns structured JSON (`message`, `highlightNodeIds`, `highlightLinkIds`); highlight IDs outside the policy's allowed set are discarded and replaced by the approved targets.
@@ -266,11 +266,13 @@ It is not merely ChatGPT embedded inside a side panel.
 ~~~ts
 type IntegratedAIResponse = {
   message: string;
-  targetNodeIds: string[];
-  targetLinkIds: string[];
+  highlightNodeIds: string[];
+  highlightLinkIds: string[];
   promptType: "next_step" | "targeted_hint" | "explanation";
 };
 ~~~
+
+`highlightNodeIds` and `highlightLinkIds` are validated server-side against the policy's allowed set and again client-side against the live model; an element deleted after the reply drops out of the highlight immediately. The full API response also carries the policy `decision` (action, targets, allowed set, rung, reason codes, policy version) and the resolved `source`/`model` for the study trace.
 
 ## 13. Study and model contracts
 

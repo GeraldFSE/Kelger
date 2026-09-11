@@ -1463,6 +1463,12 @@ button {
 .studio-app .graph-node.is-ai-highlighted { border-color: #111111; box-shadow: 0 0 0 3px rgba(17,17,17,.13); }
 .studio-app .graph-node.is-ai-highlighted.is-selected { box-shadow: 0 0 0 3px rgba(17,17,17,.18), 0 4px 10px rgba(148,148,148,.14); }
 .studio-app .react-flow__edge.is-ai-highlighted .react-flow__edge-path { stroke: #111111; stroke-width: 2.4; }
+.studio-app .graph-node-highlight-tag { position: absolute; top: -0.65rem; right: 0.55rem; padding: 0.1rem 0.4rem; border: 1px solid #111111; border-radius: 999px; background: #ffffff; color: #111111; font-family: var(--font-utility), monospace; font-size: 0.55rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; line-height: 1.2; pointer-events: none; }
+.assistant-highlights { margin-top: .85rem; padding-top: .75rem; border-top: 1px dashed #d8d8d8; }
+.assistant-highlights-label { display: block; margin-bottom: .35rem; color: var(--ink-soft); font-family: var(--font-utility), monospace; font-size: .6rem; letter-spacing: .12em; text-transform: uppercase; }
+.assistant-highlight-list { display: flex; flex-wrap: wrap; gap: .35rem; margin: 0; padding: 0; list-style: none; }
+.assistant-highlight-list li { padding: .2rem .55rem; border: 1px solid #111111; border-radius: 999px; background: #ffffff; color: var(--ink); font-size: .72rem; font-weight: 600; }
+.assistant-highlight-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .65rem; }
 .studio-app .graph-node-label { max-width: 100%; color: var(--ink); font-family: var(--font-display), sans-serif; font-size: 14px; font-weight: 600; letter-spacing: -.04em; line-height: 1.15; overflow-wrap: anywhere; text-align: center; white-space: pre-line; }
 .studio-app .graph-node-value { color: #666666; font-family: var(--font-utility), monospace; font-size: 11px; line-height: 1; }
 .studio-app .graph-node-inline-input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 1.7rem !important; resize: none; border: 1px solid var(--signal-deep); border-radius: 7px; background: #fff; padding: .25rem .25rem; color: var(--ink); font-family: var(--font-display), sans-serif; font-size: 12px; font-weight: 600; letter-spacing: -.03em; line-height: 1.15; outline: none; overflow: hidden; text-align: center; white-space: pre-wrap; box-shadow: 0 0 0 3px rgba(148,148,148,.13); }

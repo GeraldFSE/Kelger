@@ -189,6 +189,8 @@ The local SFD simulation is a small, honest result sheet:
 
 Support is contextual rather than a floating chatbot. A message names the model element or issue it is about, cites the evidence, and offers one next action. Integrated AI receives structured model context and can highlight validated node or link targets; it never edits the model. The no-AI and external-AI conditions do not expose the integrated guide.
 
+Highlighting is never colour-only. A highlighted node gains a black outline plus a small uppercase text tag (`Guide` or `Issue`, depending on what pointed at it); a highlighted arrow is drawn darker and thicker. The Guide panel repeats the highlighted element names as text chips under the message (`Looking at: Delivery delay, Inventory`) with two actions: `Focus on canvas`, which fits the viewport to those elements (instant under reduced motion), and `Clear highlight`. Highlights are derived from the live model: an element deleted after the reply drops out immediately, and the highlight disappears when nothing remains. There is no pulse, glow animation, or other motion on the canvas.
+
 ## Administration at `/admin`
 
 The admin page is a quiet study-operations table. Use `project` everywhere in the interface.
