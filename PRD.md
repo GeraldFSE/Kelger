@@ -57,7 +57,7 @@ The study prototype provides:
 - overlaid simulation graphs;
 - condition-specific AI access;
 - structured diagnostics and likely-mistake detection surfaced in a live Issues panel;
-- integrated AI grounded in live model state, giving step-by-step guidance one step per turn;
+- integrated AI grounded in live model state and chat history, asked for one useful step per turn;
 - visual node/link highlighting;
 - consented event logging and de-identified export.
 
@@ -109,7 +109,7 @@ Participants should record or export their external AI interactions where feasib
 - Multiple deterministic simulation runs.
 - Overlay graph comparison.
 - Structured diagnostics with element IDs and task-key mistake detection.
-- Integrated AI with structured live context and a guarded step-by-step ladder.
+- Integrated AI with structured live context, chat history, and a thin leak check.
 - Validated node/link highlighting.
 - Pre-test, post-test and scoring rubric.
 - Research event logging and export.
@@ -253,29 +253,29 @@ It is not merely ChatGPT embedded inside a side panel.
 - **P0 `AI-02`:** The assistant receives the current revision, validation issues, recent changes and simulation summaries. Validation issues are the structured diagnostics from `MOD-04a`, recomputed server-side; the client may only add simulation-run errors. Recent changes are payload-free summaries (operation type, revision, element IDs, own/collaborator) of the last ten accepted operations.
 - **P0 `AI-02a`:** Likely task-specific mistakes (missing inventory stock, inflow, outflow, adjustment loop, or delay) are detected against a server-only task key selected by `taskVersion`. The key is never sent to the browser or included verbatim in a prompt.
 - **P0 `AI-03`:** The assistant receives the current task stage and learner prediction.
-- **P0 `AI-04`:** The assistant returns one concise guided step at a time instead of a completed model: `next_step` (which part of the model to look at and what to check) first, then `targeted_hint` (what is wrong there and the kind of fix) only when the learner asks again about the same target. It may answer general Systems Thinking questions briefly when they are not requests for the task's answer key.
-- **P0 `AI-04a`:** Escalation is decided by the deterministic policy from the bounded guide history, resets when the target changes, and is withheld in simulation, sensitivity and delay stages until the learner has saved a prediction (`SENS-AI-04`, `DELAY-AI-04`).
-- **P0 `AI-05`:** The assistant can return target node or link IDs. Targets always come from a diagnostic that names them; when the most relevant finding is model-level (nothing yet represents the inventory stock), the guidance addresses that finding with no target rather than pointing at an arbitrary element.
+- **P0 `AI-04`:** The assistant returns one useful step at a time instead of a completed model, with the recent chat history (newest twelve turns) supplied so follow-ups build on earlier replies. It may answer general Systems Thinking questions briefly when they are not requests for the task's answer key. (MVP: a single fixed system prompt; no deterministic escalation ladder, so `SENS-AI-04`/`DELAY-AI-04` rely on the prompt and the facilitator script rather than a code gate.)
+- **P0 `AI-05`:** The assistant returns the node or link IDs its message is about, chosen by the model from the submitted graph and validated server-side.
 - **P0 `AI-06`:** Referenced model elements are highlighted in the interface with a non-colour cue (outline plus a text tag), listed by name in the guide panel, and can be focused on the canvas on request.
 - **P0 `AI-07`:** The assistant cannot silently alter the model.
-- **P0 `AI-07a`:** Every provider reply is checked by a deterministic guard before it reaches a learner: at most two sentences, no lists or step sequences, no markdown, no answer-key phrasing, no imperative naming an exact edit, no written-out equation, no required task link or task equation shape, and the approved target must be named. A rejected reply is retried once with the rule named; a second rejection returns the neutral unavailable error (`AI-10`) whose response body carries the failure `stage` and `detail` for the trace, never for the learner.
-- **P0 `AI-07b`:** The provider returns structured JSON (`message`, `highlightNodeIds`, `highlightLinkIds`); highlight IDs outside the policy's allowed set are discarded and replaced by the approved targets.
+- **P0 `AI-07a`:** Every provider reply passes a thin leak check before it reaches a learner: no written-out equation, no numbered list of steps, and no required task link or task equation shape. A rejected reply is not retried; it returns the neutral unavailable error (`AI-10`) whose body carries the failure `stage` and `detail` for the trace, never for the learner.
+- **P0 `AI-07b`:** The provider returns structured JSON (`message`, `highlightNodeIds`, `highlightLinkIds`); highlight IDs that do not exist in the submitted model are discarded.
 - **P0 `AI-08`:** Invalid or stale target IDs are rejected.
-- **P0 `AI-09`:** AI prompts, responses, targets and timestamps are logged with consent. The current prototype records each guide turn locally (`src/lib/guidance-trace.ts`): condition, task version and stage, trigger, model revision, policy version, action, rung, reason codes, targets, highlights, learner question, delivered message, outcome (`delivered`, `observed`, `unavailable` with failure stage), provider and model, and timestamp. It stores no prompt bodies, names or emails, is bounded to 200 entries per project, and is exported only by the facilitator action `Export guide trace` in the studio menu. Moving it to consented, de-identified InsForge research events is a backend task.
+- **P0 `AI-09`:** AI prompts, responses, targets and timestamps are logged with consent. The current prototype records each guide turn locally (`src/lib/guidance-trace.ts`): condition, task version and stage, trigger, model revision, prompt version, whether the question asked for the answer outright, highlights, learner question, delivered message, outcome (`delivered` or `unavailable` with failure stage), provider and model, and timestamp. It stores no prompt bodies, names or emails, is bounded to 200 entries per project, and is exported only by the facilitator action `Export guide trace` in the studio menu. Moving it to consented, de-identified InsForge research events is a backend task.
 - **P0 `AI-10`:** If the AI is unavailable, the tool displays a neutral error and does not provide hidden substitute assistance.
-- **P0 `AI-12`:** The integrated guide is presented as a bounded conversation thread (at most twelve turns) inside the Studio context panel. Each guide turn is labelled with its rung and the elements it highlights; a `Need more help here?` action requests the next rung for the same target. The thread is cleared when the study condition changes and is never shown in `no_ai` or `external_ai`.
-- **P0 `AI-11`:** Direct requests for the system diagram's answer key are redirected to a single `next_step` and never escalate; the assistant never provides the full answer, exact completed structure, or an enumerated multi-step solution in one response.
+- **P0 `AI-12`:** The integrated guide is presented as a bounded conversation thread (at most twelve turns) inside the Studio context panel, each guide turn showing the elements it highlights. The thread is cleared when the study condition changes and is never shown in `no_ai` or `external_ai`.
+- **P0 `AI-11`:** Direct requests for the system diagram's answer key are answered with the next thing to check, per the system prompt; the leak check stops a full equation, a step list, or the assessed structure from being returned, and such requests are flagged in the trace for analysis.
 
 ~~~ts
 type IntegratedAIResponse = {
   message: string;
   highlightNodeIds: string[];
   highlightLinkIds: string[];
-  promptType: "next_step" | "targeted_hint" | "explanation";
+  source: "openai" | "ollama";
+  model: string;
 };
 ~~~
 
-`highlightNodeIds` and `highlightLinkIds` are validated server-side against the policy's allowed set and again client-side against the live model; an element deleted after the reply drops out of the highlight immediately. The full API response also carries the policy `decision` (action, targets, allowed set, rung, reason codes, policy version) and the resolved `source`/`model` for the study trace.
+`highlightNodeIds` and `highlightLinkIds` are validated server-side against the submitted model and again client-side against the live model; an element deleted after the reply drops out of the highlight immediately. `source` and `model` record which provider produced the text for the study trace.
 
 ## 13. Study and model contracts
 

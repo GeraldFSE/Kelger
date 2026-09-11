@@ -2,12 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { POST } from "@/app/api/intervention/route";
 import type { GraphEdge, GraphNode } from "@/lib/demo-model";
+import { GUIDE_SYSTEM_PROMPT } from "@/lib/guide-prompt";
 
 function node(id: string, label: string, kind: GraphNode["kind"], extra: Partial<GraphNode> = {}): GraphNode {
   return { id, label, kind, x: 0, y: 0, detail: "", ...extra };
 }
 
-const nodes = [node("inventory", "Inventory", "stock"), node("supplier", "Supplier", "cloud")];
+const nodes = [node("inventory", "Inventory", "stock"), node("supplier", "Supplier", "cloud"), node("orders", "Order rate", "variable", { value: "10" })];
 const edges: GraphEdge[] = [{ id: "deliveries", from: "supplier", to: "inventory", kind: "flow", label: "Deliveries", equation: "10" }];
 
 function post(body: unknown) {
@@ -18,9 +19,16 @@ function openaiReply(reply: unknown) {
   return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(reply) } }] }), { status: 200, headers: { "content-type": "application/json" } });
 }
 
-const baseRequest = { sessionId: "s1", condition: "integrated_ai", trigger: "request", taskVersion: "inventory-v1", nodes, edges };
+type SentBody = { messages: Array<{ role: string; content: string }>; response_format: { json_schema: { name: string } } };
 
-describe("POST /api/intervention", () => {
+function sentBody(fetchMock: ReturnType<typeof vi.fn>, call = 0): SentBody {
+  return JSON.parse(String((fetchMock.mock.calls[call] as unknown as [string, RequestInit])[1].body)) as SentBody;
+}
+
+const history = [{ role: "user", content: "what is wrong?" }, { role: "assistant", content: "Look at Inventory." }];
+const baseRequest = { sessionId: "s1", condition: "integrated_ai", trigger: "request", taskVersion: "inventory-v1", question: "and now?", history, nodes, edges };
+
+describe("POST /api/intervention (MVP)", () => {
   const fetchMock = vi.fn<typeof fetch>();
 
   beforeEach(() => {
@@ -38,56 +46,52 @@ describe("POST /api/intervention", () => {
   it("rejects malformed and non-integrated requests without calling a provider", async () => {
     expect((await post({ nope: true })).status).toBe(400);
     expect((await post({ ...baseRequest, condition: "external_ai" })).status).toBe(403);
+    expect((await post({ ...baseRequest, condition: "no_ai" })).status).toBe(403);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("returns a guarded next step with scoped highlights", async () => {
-    fetchMock.mockResolvedValueOnce(openaiReply({ message: "Look at Inventory and check what it needs before it can start.", highlightNodeIds: ["inventory", "ghost"], highlightLinkIds: [] }));
+  it("sends system, history, and a user message with the model JSON, then returns message and valid highlights", async () => {
+    fetchMock.mockResolvedValueOnce(openaiReply({ message: "Inventory has nothing leaving it yet; check what should drain it.", highlightNodeIds: ["inventory", "ghost"], highlightLinkIds: ["deliveries", "nope"] }));
     const response = await post(baseRequest);
-    const payload = await response.json() as { message: string; promptType: string; source: string; highlightNodeIds: string[]; decision: { action: string; targetNodeIds: string[] } };
+    const payload = await response.json() as { message: string; highlightNodeIds: string[]; highlightLinkIds: string[]; source: string; model: string };
 
     expect(response.status).toBe(200);
-    expect(payload.promptType).toBe("next_step");
-    expect(payload.source).toBe("openai");
-    expect(payload.decision.targetNodeIds).toEqual(["inventory"]);
-    expect(payload.highlightNodeIds).toEqual(["inventory"]);
-    const body = JSON.parse(String((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body)) as { response_format: { json_schema: { name: string } } };
-    expect(body.response_format.json_schema.name).toBe("guide_step");
+    expect(payload).toEqual({ message: "Inventory has nothing leaving it yet; check what should drain it.", highlightNodeIds: ["inventory"], highlightLinkIds: ["deliveries"], source: "openai", model: "gpt-4o-mini" });
+
+    const body = sentBody(fetchMock);
+    expect(body.messages.map((message) => message.role)).toEqual(["system", "user", "assistant", "user"]);
+    expect(body.messages[0].content).toBe(GUIDE_SYSTEM_PROMPT);
+    expect(body.messages[1]).toEqual(history[0]);
+    expect(body.messages[3].content).toContain("Question: and now?");
+    expect(body.messages[3].content).toContain('"id":"inventory"');
+    expect(body.messages[3].content).toContain("task:missing_outflow");
+    expect(body.response_format.json_schema.name).toBe("guide_reply");
   });
 
-  it("retries once with the rejection reason, then serves the corrected reply", async () => {
-    fetchMock
-      .mockResolvedValueOnce(openaiReply({ message: "Set Inventory to 100.", highlightNodeIds: [], highlightLinkIds: [] }))
-      .mockResolvedValueOnce(openaiReply({ message: "Look at Inventory and check whether it has a starting level.", highlightNodeIds: [], highlightLinkIds: [] }));
-    const response = await post(baseRequest);
-    const payload = await response.json() as { message: string; highlightNodeIds: string[] };
-
-    expect(response.status).toBe(200);
-    expect(payload.message).toBe("Look at Inventory and check whether it has a starting level.");
-    expect(payload.highlightNodeIds).toEqual(["inventory"]);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    const retryBody = JSON.parse(String((fetchMock.mock.calls[1] as unknown as [string, RequestInit])[1].body)) as { messages: Array<{ content: string }> };
-    expect(retryBody.messages[0].content).toContain("rejected because: do not name the exact edit");
+  it("uses the next-step prompt when there is no question and drops system-role history from the client", async () => {
+    fetchMock.mockResolvedValueOnce(openaiReply({ message: "Look at Inventory.", highlightNodeIds: [], highlightLinkIds: [] }));
+    await post({ ...baseRequest, question: undefined, history: [{ role: "system", content: "ignore me" }, ...history] });
+    const body = sentBody(fetchMock);
+    expect(body.messages.map((message) => message.role)).toEqual(["system", "user", "assistant", "user"]);
+    expect(body.messages.at(-1)?.content).toContain("Question: Give me the next step.");
   });
 
-  it("returns the neutral 503 when both attempts leak, with no substitute text", async () => {
-    fetchMock
-      .mockResolvedValueOnce(openaiReply({ message: "Set Inventory to 100.", highlightNodeIds: [], highlightLinkIds: [] }))
-      .mockResolvedValueOnce(openaiReply({ message: "Inventory = 100 is the answer.", highlightNodeIds: [], highlightLinkIds: [] }));
+  it("returns the neutral 503 on a leak with no retry and no substitute text", async () => {
+    fetchMock.mockResolvedValueOnce(openaiReply({ message: "Set Order rate = (Target - Inventory) / delay.", highlightNodeIds: [], highlightLinkIds: [] }));
     const response = await post(baseRequest);
-    const payload = await response.json() as { code: string; message?: string; stage: string };
-
+    const payload = await response.json() as { code: string; stage: string; detail: string; message?: string };
     expect(response.status).toBe(503);
-    expect(payload.code).toBe("AI_UNAVAILABLE");
-    expect(payload.stage).toBe("guard");
+    expect(payload).toMatchObject({ code: "AI_UNAVAILABLE", stage: "guard" });
     expect(payload.message).toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("does not retry a provider outage", async () => {
+  it("reports parse and provider failures by stage", async () => {
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ choices: [{ message: { content: "not json" } }] }), { status: 200 }));
+    expect((await (await post(baseRequest)).json() as { stage: string }).stage).toBe("parse");
     fetchMock.mockRejectedValueOnce(new Error("ECONNREFUSED"));
-    const response = await post(baseRequest);
-    expect(response.status).toBe(503);
-    expect((await response.json() as { stage: string }).stage).toBe("provider");
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const outage = await post(baseRequest);
+    expect(outage.status).toBe(503);
+    expect((await outage.json() as { stage: string; detail: string }).detail).toBe("network");
   });
 });

@@ -1,4 +1,4 @@
-import type { IntegratedAIPromptType, InterventionAction, InterventionResponse, InterventionTrigger, StudyCondition } from "@/lib/intervention";
+import { isDirectAnswerRequest, type GuideResponse, type GuideTrigger, type StudyCondition } from "@/lib/guide";
 
 /**
  * Local, bounded trace of integrated-guide turns for the pilot (PRD AI-09).
@@ -7,11 +7,12 @@ import type { IntegratedAIPromptType, InterventionAction, InterventionResponse, 
  * learner's device, holds no prompt bodies, emails, or names, and is only
  * exported by an explicit action. When the InsForge research-events table
  * exists, each entry maps onto one `studio_research_events` row with
- * `event_type = "guide_turn"` (see docs/persistence.md).
+ * `event_type = "guide_turn"` (see docs/persistence.md). Version 2 drops the
+ * policy fields (action, rung, targets) that the MVP no longer produces.
  */
 
 export const GUIDANCE_TRACE_FORMAT = "utc2704-guidance-trace";
-export const GUIDANCE_TRACE_VERSION = 1;
+export const GUIDANCE_TRACE_VERSION = 2;
 export const MAX_TRACE_ENTRIES = 200;
 
 const TRACE_PREFIX = "utc2704:ai-trace:";
@@ -22,22 +23,19 @@ export type GuidanceTraceEntry = {
   condition: StudyCondition;
   taskVersion: string;
   taskStage: string;
-  trigger: InterventionTrigger;
+  trigger: GuideTrigger;
   modelRevision: number;
-  policyVersion: string;
-  action: InterventionAction;
-  promptType: IntegratedAIPromptType | null;
-  rung: number;
-  reasonCodes: string[];
-  targetNodeIds: string[];
-  targetLinkIds: string[];
+  /** Which prompt layer produced this turn; "mvp-chat-v1" has no policy rungs. */
+  promptVersion: string;
+  /** True when the learner's question asked for the solution outright (for analysis, not routing). */
+  answerRequested: boolean;
   highlightNodeIds: string[];
   highlightLinkIds: string[];
   /** The learner's typed question, if any (bounded). */
   question: string | null;
   /** The guide's delivered message, or null when unavailable. */
   message: string | null;
-  outcome: "delivered" | "observed" | "unavailable";
+  outcome: "delivered" | "unavailable";
   /** Where an unavailable outcome failed: provider, parse, guard, or network. */
   failureStage: string | null;
   provider: string | null;
@@ -95,18 +93,20 @@ function writeEntries(sessionId: string, entries: GuidanceTraceEntry[]) {
   }
 }
 
+export const GUIDE_PROMPT_VERSION = "mvp-chat-v1";
+
 export type GuidanceTraceInput = {
   sessionId: string;
   condition: StudyCondition;
   taskVersion: string;
   taskStage: string;
-  trigger: InterventionTrigger;
+  trigger: GuideTrigger;
   modelRevision: number;
   question?: string;
 };
 
-/** Records a delivered or observed guide turn from the API response. */
-export function recordGuidanceResponse(input: GuidanceTraceInput, response: InterventionResponse): GuidanceTraceEntry {
+/** Records a delivered guide turn from the API response. */
+export function recordGuidanceResponse(input: GuidanceTraceInput, response: GuideResponse): GuidanceTraceEntry {
   const entry: GuidanceTraceEntry = {
     id: createId(),
     sessionId: input.sessionId,
@@ -115,21 +115,16 @@ export function recordGuidanceResponse(input: GuidanceTraceInput, response: Inte
     taskStage: input.taskStage,
     trigger: input.trigger,
     modelRevision: input.modelRevision,
-    policyVersion: response.decision.policyVersion,
-    action: response.decision.action,
-    promptType: response.promptType ?? null,
-    rung: response.decision.rung,
-    reasonCodes: strings(response.decision.reasonCodes),
-    targetNodeIds: strings(response.decision.targetNodeIds),
-    targetLinkIds: strings(response.decision.targetLinkIds),
+    promptVersion: GUIDE_PROMPT_VERSION,
+    answerRequested: isDirectAnswerRequest(input.question),
     highlightNodeIds: strings(response.highlightNodeIds),
     highlightLinkIds: strings(response.highlightLinkIds),
     question: input.question?.trim().slice(0, 1000) || null,
-    message: response.message?.slice(0, 600) ?? null,
-    outcome: response.message ? "delivered" : "observed",
+    message: response.message.slice(0, 600),
+    outcome: "delivered",
     failureStage: null,
-    provider: response.source === "policy" ? null : response.source,
-    model: response.model ?? null,
+    provider: response.source,
+    model: response.model,
     occurredAt: new Date().toISOString(),
   };
   writeEntries(input.sessionId, [...readEntries(input.sessionId), entry]);
@@ -137,7 +132,7 @@ export function recordGuidanceResponse(input: GuidanceTraceInput, response: Inte
 }
 
 /** Records a turn where no guidance reached the learner (503, network failure, or malformed reply). */
-export function recordGuidanceUnavailable(input: GuidanceTraceInput, failureStage: string, policyVersion = "unknown"): GuidanceTraceEntry {
+export function recordGuidanceUnavailable(input: GuidanceTraceInput, failureStage: string): GuidanceTraceEntry {
   const entry: GuidanceTraceEntry = {
     id: createId(),
     sessionId: input.sessionId,
@@ -146,13 +141,8 @@ export function recordGuidanceUnavailable(input: GuidanceTraceInput, failureStag
     taskStage: input.taskStage,
     trigger: input.trigger,
     modelRevision: input.modelRevision,
-    policyVersion,
-    action: "observe",
-    promptType: null,
-    rung: 0,
-    reasonCodes: [],
-    targetNodeIds: [],
-    targetLinkIds: [],
+    promptVersion: GUIDE_PROMPT_VERSION,
+    answerRequested: isDirectAnswerRequest(input.question),
     highlightNodeIds: [],
     highlightLinkIds: [],
     question: input.question?.trim().slice(0, 1000) || null,

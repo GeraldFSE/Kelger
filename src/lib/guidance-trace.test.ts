@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { clearGuidanceTrace, createGuidanceTraceExport, guidanceTraceKey, listGuidanceTrace, MAX_TRACE_ENTRIES, recordGuidanceResponse, recordGuidanceUnavailable, type GuidanceTraceInput } from "@/lib/guidance-trace";
-import type { InterventionResponse } from "@/lib/intervention";
+import type { GuideResponse } from "@/lib/guide";
 
 function memoryStorage() {
   const store = new Map<string, string>();
@@ -17,14 +17,12 @@ function memoryStorage() {
 
 const input: GuidanceTraceInput = { sessionId: "s1", condition: "integrated_ai", taskVersion: "inventory-v1", taskStage: "modelling", trigger: "request", modelRevision: 7, question: "  What should I check?  " };
 
-const response: InterventionResponse = {
-  decision: { action: "next_step", targetNodeIds: ["inventory"], targetLinkIds: [], allowedNodeIds: ["inventory", "supplier"], allowedLinkIds: ["deliveries"], rung: 0, focus: { code: "stock_no_flows", severity: "warning", message: "Inventory has no inflow or outflow." }, reasonCodes: ["explicit_request"], cooldownMs: 0, policyVersion: "local-rules-v2" },
+const response: GuideResponse = {
   message: "Look at Inventory and check what leaves it.",
   source: "openai",
   model: "gpt-test",
   highlightNodeIds: ["inventory"],
   highlightLinkIds: [],
-  promptType: "next_step",
 };
 
 describe("guidance trace", () => {
@@ -40,18 +38,15 @@ describe("guidance trace", () => {
     vi.unstubAllGlobals();
   });
 
-  it("records a delivered turn with policy, targets, highlights, and provider fields", () => {
+  it("records a delivered turn with highlights, provider fields, and the answer-request flag", () => {
     const entry = recordGuidanceResponse(input, response);
     expect(entry).toMatchObject({
       sessionId: "s1",
       condition: "integrated_ai",
       taskVersion: "inventory-v1",
       modelRevision: 7,
-      policyVersion: "local-rules-v2",
-      action: "next_step",
-      promptType: "next_step",
-      rung: 0,
-      targetNodeIds: ["inventory"],
+      promptVersion: "mvp-chat-v1",
+      answerRequested: false,
       highlightNodeIds: ["inventory"],
       question: "What should I check?",
       message: "Look at Inventory and check what leaves it.",
@@ -64,12 +59,10 @@ describe("guidance trace", () => {
     expect(events).toContain("utc2704:guidance-trace-changed");
   });
 
-  it("records observed and unavailable outcomes without a message", () => {
-    recordGuidanceResponse(input, { ...response, message: null, promptType: null, source: "policy", model: undefined });
-    recordGuidanceUnavailable(input, "guard");
-    const [observed, unavailable] = listGuidanceTrace("s1");
-    expect(observed).toMatchObject({ outcome: "observed", message: null, provider: null, model: null });
-    expect(unavailable).toMatchObject({ outcome: "unavailable", failureStage: "guard", action: "observe", promptType: null });
+  it("records unavailable outcomes without a message and flags answer requests", () => {
+    recordGuidanceUnavailable({ ...input, question: "just give me the answer" }, "guard");
+    const [unavailable] = listGuidanceTrace("s1");
+    expect(unavailable).toMatchObject({ outcome: "unavailable", failureStage: "guard", message: null, provider: null, model: null, answerRequested: true });
   });
 
   it("keeps entries per project and bounds them", () => {
@@ -84,7 +77,7 @@ describe("guidance trace", () => {
   it("exports a versioned file and clears on request", () => {
     recordGuidanceResponse(input, response);
     const file = createGuidanceTraceExport("s1");
-    expect(file).toMatchObject({ format: "utc2704-guidance-trace", version: 1, sessionId: "s1", entryCount: 1 });
+    expect(file).toMatchObject({ format: "utc2704-guidance-trace", version: 2, sessionId: "s1", entryCount: 1 });
     expect(JSON.stringify(file)).not.toContain("@");
     clearGuidanceTrace("s1");
     expect(listGuidanceTrace("s1")).toEqual([]);

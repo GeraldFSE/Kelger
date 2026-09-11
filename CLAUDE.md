@@ -35,17 +35,11 @@ Use the SDK's SSR helpers for auth flows, and keep privileged clients and provid
 
 ## AI boundaries
 
-The intervention policy (`local-rules-v2`) chooses exactly one rung of step-by-step guidance:
-
-```text
-next_step -> targeted_hint        (explanation for general concept questions; observe otherwise)
-```
-
-`next_step` names which part of the model to look at and what to check; `targeted_hint` is given only on a repeat request about the same target and says what is wrong there and the kind of fix, never the exact equation or link. Escalation is computed from the bounded `history` the client sends back, resets when the target changes, is blocked in simulation/sensitivity/delay stages until the learner writes a prediction, and never applies to direct answer requests. Each decision also carries `allowedNodeIds`/`allowedLinkIds` (targets plus one-hop neighbours), the only IDs a provider may highlight. The LLM only phrases the selected rung against structured context (`src/lib/guidance-prompts.ts`) and returns JSON `{ message, highlightNodeIds, highlightLinkIds }`; `src/lib/guidance-guard.ts` rejects leaks (exact edits, equations, task-key links, lists) with one stricter retry. It must not escalate the level, change target IDs, produce a complete model or list of steps, or mutate the graph silently. If the provider is unavailable, show a neutral error and provide no hidden substitute message.
+The integrated guide is an MVP chat flow (`src/lib/guide.ts`, `src/lib/guide-prompt.ts`, `src/lib/guide-leak.ts`): the browser sends the learner's question (or none for `Next step`), the newest twelve chat turns, and the live model; the server recomputes structured diagnostics, builds `[system, ...history, user]` with the model as JSON, and asks the provider for `{ message, highlightNodeIds, highlightLinkIds }`. One fixed system prompt asks for one useful step at a time and forbids the complete model or exact equation; there is no policy ladder, no rung, and no retry. `checkLeak` rejects a written-out equation, a numbered step list, or the task key's required links/equation shapes and returns the neutral `AI_UNAVAILABLE` error instead. Highlight IDs are filtered against the submitted model on the server and against the live model in the browser. The LLM must not mutate the graph; it can only phrase and point.
 
 The server-only `/api/intervention` route phrases through `src/lib/ai-provider.ts`: OpenAI when `OPENAI_API_KEY` is set (default `gpt-4o-mini`), otherwise Ollama (`llama3.2:latest`) as the local fallback; `AI_PROVIDER` can pin either. Keep the deterministic policy as the action selector, bound the graph context, keep provider keys out of client code, and return the neutral `AI_UNAVAILABLE` error when the provider is unreachable or its response fails validation.
 
-Diagnostics come from `src/lib/model-diagnostics.ts` (structured, with node/link IDs) and are recomputed server-side; task-specific checks in `src/lib/task-keys/` are server-only. Keep `no_ai`, `external_ai`, and `integrated_ai` study conditions explicit and testable. Do not collect or expose personal data beyond what the approved study workflow needs.
+Diagnostics come from `src/lib/model-diagnostics.ts` (structured, with node/link IDs) and are recomputed server-side and included in the prompt JSON; task-specific checks and leak patterns in `src/lib/task-keys/` are server-only. Keep `no_ai`, `external_ai`, and `integrated_ai` study conditions explicit and testable. Do not collect or expose personal data beyond what the approved study workflow needs.
 
 The study question is whether model-aware AI integration adds value beyond no AI and separate-window ChatGPT during collaborative Systems Dynamics modelling. The primary unit is a team-created model; individual post-tests remain individual-level evidence.
 

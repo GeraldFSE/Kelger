@@ -62,13 +62,12 @@ The existing `client/` and `server/` tree is migration reference material until 
 
 ## AI and research guardrails
 
-- The intervention policy, not the LLM, selects the support level.
-- The only allowed actions are `observe`, `next_step`, `targeted_hint`, and `explanation` (`src/lib/intervention.ts`, policy `local-rules-v2`). Guidance is step-by-step, one step per turn: `next_step` first, `targeted_hint` only on a repeat request about the same target, never a full solution or an enumerated list of steps.
-- Escalation is stateless: the client returns the bounded guide `history`; the policy resets on a target change, holds at `next_step` in simulation/sensitivity/delay stages until a learner prediction exists, and never escalates direct answer requests.
-- `observe` must remain a real no-interruption outcome.
+- The integrated guide is a single-prompt chat flow (`src/lib/guide.ts`, `guide-prompt.ts`, `guide-leak.ts`): question + newest twelve chat turns + live model JSON in, one message + highlight IDs out. There is no policy ladder in the MVP; the fixed system prompt asks for one useful step per reply and forbids the complete model or exact equation.
+- Keep the thin leak check (`checkLeak`) and the neutral `AI_UNAVAILABLE` error; do not add a retry that rephrases a rejected reply into learner-facing text.
+- Non-integrated conditions must still get no guide: the route returns 403 and the Guide tab is not mounted.
 - LLM output must be grounded in structured model/project context and must not generate a complete model or silently edit one.
-- Task answer keys live only in `src/lib/task-keys/` and are imported only by server code. Never import them from components, send them to the client, or paste them into a prompt. The guard (`src/lib/guidance-guard.ts`) receives the key only as resolved label pairs and regexes.
-- Prompt text lives in `src/lib/guidance-prompts.ts`; keep it pure (no I/O) so prompts and the guard stay unit-testable. Any new rule in the guard needs a rejecting and an accepting test.
+- Task answer keys live only in `src/lib/task-keys/` and are imported only by server code. Never import them from components, send them to the client, or paste them into a prompt.
+- Prompt text lives in `src/lib/guide-prompt.ts`; keep it pure (no I/O) so the message builder and `checkLeak` stay unit-testable. Any new leak rule needs a rejecting and an accepting test. The guard (`src/lib/guide-leak.ts`) receives the key only as resolved label pairs and regexes.
 - Model-changing suggestions must be scoped to diagnosed target IDs and require explicit user acceptance.
 - Keep `no_ai`, `external_ai`, and `integrated_ai` behavior behind explicit study-condition flags. There is no autonomous-timing condition in the revised study.
 - Treat the editor, collaboration, validation, sensitivity/delay analyses, and SFD simulation as the research instrument. The evaluation asks whether model-aware AI integration adds value beyond no AI and separate-window ChatGPT.

@@ -21,7 +21,7 @@ import { CANVAS_HEIGHT, CANVAS_PADDING, CANVAS_WIDTH, snapCanvasPoint } from "@/
 import { canCreateFlowConnection, isFlowConnectionEndpoint, isPhysicalFlowConnection, type GraphEdge, type GraphNode } from "@/lib/demo-model";
 import { getPresenceTextColor, useCollaborativeSession, type Collaborator, type SessionPrivacy } from "@/lib/collaborative-session";
 import { createGuidanceTraceExport, listGuidanceTrace, recordGuidanceResponse, recordGuidanceUnavailable } from "@/lib/guidance-trace";
-import { MAX_HISTORY, type GuidanceHistoryEntry, type IntegratedAIPromptType, type InterventionDiagnostics, type InterventionResponse, type InterventionTrigger } from "@/lib/intervention";
+import { MAX_GUIDE_HISTORY, type GuideChatTurn, type GuideResponse, type GuideTrigger } from "@/lib/guide";
 import { diagnoseModel, simulationErrorDiagnostics, type Diagnostic } from "@/lib/model-diagnostics";
 import { createSessionFile, parseSessionFile } from "@/lib/session-file";
 import { updateLocalSessionParticipants, type SessionPerson } from "@/lib/session-registry";
@@ -35,7 +35,7 @@ type CanvasHighlight = { nodeIds: string[]; edgeIds: string[]; source: Highlight
 type FocusRequest = { nodeIds: string[]; token: number };
 type GuideTurn =
   | { id: string; role: "learner"; kind: "question" | "step" | "more" | "simulation"; text: string; at: string }
-  | { id: string; role: "guide"; text: string; promptType: IntegratedAIPromptType; highlightNames: string[]; source: InterventionResponse["source"]; model?: string; at: string };
+  | { id: string; role: "guide"; text: string; promptType: GuidePromptType; highlightNames: string[]; source: GuideResponse["source"]; model?: string; at: string };
 
 const MAX_GUIDE_TURNS = 12;
 
@@ -43,7 +43,9 @@ function createTurnId() {
   return typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `turn-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-const RUNG_LABELS: Record<IntegratedAIPromptType, string> = { next_step: "Next step", targeted_hint: "Hint", explanation: "Concept" };
+// Provisional until the thread UI is simplified: the MVP has no rungs, every guide turn is a "Guide" turn.
+type GuidePromptType = "guide";
+const RUNG_LABELS: Record<GuidePromptType, string> = { guide: "Guide" };
 type NodeScreenRect = { x: number; y: number; width: number; height: number };
 type NodeMenu = { nodeId: string; x: number; y: number };
 type EdgeMenu = { edgeId: string; x: number; y: number };
@@ -271,7 +273,7 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
   const [privacy, setPrivacy] = useState<SessionPrivacy>(() => sharedAccess ? "shared" : readSessionPrivacy(sessionId));
   const [studyCondition, setStudyCondition] = useState(() => getStudyCondition(sessionId, user?.id));
   const [guideThread, setGuideThread] = useState<GuideTurn[]>([]);
-  const guidanceHistoryRef = useRef<GuidanceHistoryEntry[]>([]);
+  const guidanceHistoryRef = useRef<GuideChatTurn[]>([]);
   const [interventionLoading, setInterventionLoading] = useState(false);
   const [interventionError, setInterventionError] = useState("");
   const [highlight, setHighlight] = useState<CanvasHighlight | null>(null);
@@ -342,7 +344,7 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
     updateLocalSessionParticipants(sessionId, sessionMembers, sessionCreator);
   }, [sessionCreator, sessionId, sessionMembers]);
 
-  const requestIntervention = useCallback(async ({ trigger, question, diagnostics, simulationRuns: requestedSimulationRuns, more = false }: { trigger: InterventionTrigger; question?: string; diagnostics?: InterventionDiagnostics; simulationRuns?: Array<Record<string, unknown>>; more?: boolean }) => {
+  const requestIntervention = useCallback(async ({ trigger, question, diagnostics, simulationRuns: requestedSimulationRuns, more = false }: { trigger: GuideTrigger; question?: string; diagnostics?: Diagnostic[]; simulationRuns?: Array<Record<string, unknown>>; more?: boolean }) => {
     if (studyCondition !== "integrated_ai") return;
     interventionAbortRef.current?.abort();
     const controller = new AbortController();
@@ -400,24 +402,23 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
         if (!controller.signal.aborted) recordGuidanceUnavailable(traceInput, stage);
         throw new Error("The guide could not be reached");
       }
-      const payload = await response.json() as InterventionResponse;
+      const payload = await response.json() as GuideResponse;
       if (controller.signal.aborted) return;
       recordGuidanceResponse(traceInput, payload);
-      if (payload.promptType) {
-        guidanceHistoryRef.current = [...guidanceHistoryRef.current, { promptType: payload.promptType, targetNodeIds: payload.decision.targetNodeIds, targetLinkIds: payload.decision.targetLinkIds, ...(payload.decision.focus ? { focusCode: payload.decision.focus.code } : {}), revision }].slice(-MAX_HISTORY);
-      }
+      // The chat history the model sees: what the learner asked, then what the guide said.
+      const learnerContent = question?.trim() || (trigger === "simulation" ? "I just ran a simulation. What should I look at in the result?" : "Give me the next step.");
+      guidanceHistoryRef.current = [...guidanceHistoryRef.current, { role: "user" as const, content: learnerContent }, { role: "assistant" as const, content: payload.message }].slice(-MAX_GUIDE_HISTORY);
       // Validate against the live model: the learner may have edited while waiting.
       const live = modelRef.current;
       const nodeIds = payload.highlightNodeIds.filter((id) => live.nodes.some((node) => node.id === id));
       const edgeIds = payload.highlightLinkIds.filter((id) => live.edges.some((edge) => edge.id === id));
       setHighlight(nodeIds.length || edgeIds.length ? { nodeIds, edgeIds, source: "guide", revision } : null);
-      if (payload.notice) announce(payload.notice);
-      if (payload.message && payload.promptType) {
+      if (payload.message) {
         const highlightNames = [
           ...live.nodes.filter((node) => nodeIds.includes(node.id)).map((node) => node.label.replace(/\s+/g, " ").trim()),
           ...live.edges.filter((edge) => edgeIds.includes(edge.id)).map((edge) => edge.label?.trim() || "an arrow"),
         ];
-        const guideTurn: GuideTurn = { id: createTurnId(), role: "guide", text: payload.message, promptType: payload.promptType, highlightNames, source: payload.source, model: payload.model, at: new Date().toISOString() };
+        const guideTurn: GuideTurn = { id: createTurnId(), role: "guide", text: payload.message, promptType: "guide", highlightNames, source: payload.source, model: payload.model, at: new Date().toISOString() };
         setGuideThread((current) => [...current, guideTurn].slice(-MAX_GUIDE_TURNS));
         setContextPanel("assistant");
         setPanelOpen(true);
@@ -2108,11 +2109,11 @@ function IssuesPanel({ diagnostics, onFocus }: { diagnostics: Diagnostic[]; onFo
   );
 }
 
-function AssistantPanel({ thread, loading, error, onRequest, highlightedNodes, highlightedEdges, onFocusHighlight, onClearHighlight }: { thread: GuideTurn[]; loading: boolean; error: string; onRequest: (options: { trigger: InterventionTrigger; question?: string; more?: boolean }) => void; highlightedNodes: GraphNode[]; highlightedEdges: GraphEdge[]; onFocusHighlight: () => void; onClearHighlight: () => void }) {
+function AssistantPanel({ thread, loading, error, onRequest, highlightedNodes, highlightedEdges, onFocusHighlight, onClearHighlight }: { thread: GuideTurn[]; loading: boolean; error: string; onRequest: (options: { trigger: GuideTrigger; question?: string; more?: boolean }) => void; highlightedNodes: GraphNode[]; highlightedEdges: GraphEdge[]; onFocusHighlight: () => void; onClearHighlight: () => void }) {
   const [question, setQuestion] = useState("");
   const logRef = useRef<HTMLDivElement>(null);
   const lastGuideTurn = [...thread].reverse().find((turn): turn is Extract<GuideTurn, { role: "guide" }> => turn.role === "guide");
-  const canAskForMore = Boolean(lastGuideTurn && lastGuideTurn.promptType !== "explanation" && thread[thread.length - 1]?.role === "guide");
+  const canAskForMore = Boolean(lastGuideTurn && thread[thread.length - 1]?.role === "guide");
   const hasHighlight = highlightedNodes.length > 0 || highlightedEdges.length > 0;
 
   useEffect(() => {

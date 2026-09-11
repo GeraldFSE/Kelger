@@ -70,29 +70,23 @@ Stocks are state variables with an initial level. Flow equations are evaluated a
 flowchart TD
     Event[Explicit help request or simulation]
     Context[Structured project context<br/>graph + revision + task state]
-    Policy[Frozen intervention policy]
-    Ladder{Choose one rung}
-    Prompt[Next step<br/>where to look]
-    HintRung[Targeted hint<br/>repeat request only]
-    Hint[Explanation<br/>concept questions]
-    Phrase[Server-side phrasing<br/>OpenAI or Ollama]
-    Focus[Validated node/link focus]
-    Trace[Consented study trace]
+    History[Chat history<br/>newest 12 turns]
+    Prompt[One system prompt<br/>+ model JSON]
+    Phrase[Server-side chat<br/>OpenAI or Ollama]
+    Leak[Thin leak check]
+    Focus[Validated node/link highlights]
+    Trace[Local guide trace]
 
-    Event --> Context --> Policy --> Ladder
-    Ladder --> Prompt
-    Ladder --> HintRung
-    Ladder --> Hint
-    Policy --> Phrase
-    Phrase --> UI[Guide surface]
-    Policy --> Focus
-    Policy --> Trace
+    Event --> Context --> Prompt
+    History --> Prompt
+    Prompt --> Phrase --> Leak
+    Leak --> UI[Guide thread]
+    Leak --> Focus
+    Leak --> Trace
 ```
 
-The policy chooses the prompt type and grounding targets. The phrasing provider only phrases that approved action; it must not invent graph facts, silently alter the model, or produce a complete model. The trace stores the event, targets, learner question, delivered message, and outcome. Today it is a bounded local store per project (`src/lib/guidance-trace.ts`) with a manual JSON export; the consented InsForge path is described in `docs/persistence.md`.
+The MVP guide has no policy layer. `src/lib/guide-prompt.ts` builds `[system, ...history, user]`: one fixed system prompt (one useful step per reply, never the complete model or exact equation, JSON reply with highlight IDs) followed by the newest twelve chat turns and a user message carrying the question plus the model as JSON. Diagnostics are computed by `src/lib/model-diagnostics.ts` as structured, ID-bearing entries, recomputed on every request with the server-only task-key checks from `src/lib/task-keys/`, and included in that JSON so the model reads facts rather than inferring them.
 
-Diagnostics are computed by `src/lib/model-diagnostics.ts` as structured, ID-bearing entries and shared by the Issues panel, the policy's target selection, and the prompt context. The server recomputes them on every guide request and adds task-key checks from the server-only `src/lib/task-keys/` registry, selected by the study assignment's `taskVersion`.
-
-The current implementation keeps this boundary in `/api/intervention`: `local-rules-v2` selects a rung, then `src/lib/ai-provider.ts` sends a chat conversation (system rules, prior turns, current user message) server-side. Ollama is called through `/api/chat` and OpenAI through `/chat/completions`, both with the same message array and JSON-schema output. OpenAI (`gpt-4o-mini` by default) is used when `OPENAI_API_KEY` is configured; otherwise Ollama (`llama3.2:latest`) is the local fallback. The provider is asked for structured JSON (`message`, `highlightNodeIds`, `highlightLinkIds`) built by `src/lib/guidance-prompts.ts`; `src/lib/guidance-guard.ts` validates the message and the highlight IDs are clipped to the policy's allowed set. A rejected reply is retried once with the rule named. The response records which provider and model produced the text. Malformed or unavailable output returns a neutral error; there is no hidden rule-based learner message.
+`/api/intervention` validates and bounds the request (`src/lib/guide.ts`), calls the provider through `src/lib/ai-provider.ts` (Ollama `/api/chat` or OpenAI `/chat/completions` with the same message array and JSON-schema output), parses the reply, runs `src/lib/guide-leak.ts` (written-out equation, step list, task-key link or equation shape), and filters highlight IDs against the submitted model. A leak or a provider failure returns the neutral `AI_UNAVAILABLE` error with a failure stage for the trace; there is no retry and no hidden rule-based learner message. The response records which provider and model produced the text.
 
 The administration path is a routing seam for the experiment, not an intervention itself. The facilitator assigns a project/team to one of `no_ai`, `external_ai`, or `integrated_ai`, and the Studio exposes the effective condition for verification. The evaluation boundary and measures are defined in [Study conditions](./study-environments.md).
