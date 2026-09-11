@@ -46,16 +46,21 @@ const RUNG_INSTRUCTIONS: Record<Rung, string> = {
   ].join(" "),
 };
 
+/**
+ * Exemplars are templates: `{target}` is replaced with the approved target's
+ * real label so a small model that echoes an example still names the right
+ * element instead of one that exists only in the example.
+ */
 const RUNG_EXAMPLES: Record<Rung, Array<{ situation: string; reply: string }>> = {
   next_step: [
-    { situation: "Inventory stock has no outflow; approved target Inventory.", reply: "Look at Inventory and check whether anything is taking stock out of it over time, not just adding to it." },
-    { situation: "Order rate exists but nothing from Inventory feeds back to it; approved target Order rate.", reply: "Look at Order rate and check what information it currently reacts to when Inventory drifts away from where you want it." },
-    { situation: "Simulation shows Inventory climbing without limit; approved targets Inventory and Deliveries.", reply: "Compare Deliveries with what leaves Inventory each step and check whether anything ever slows Deliveries down." },
+    { situation: "{target} is a stock with nothing flowing out of it.", reply: "Look at {target} and check whether anything is taking stock out of it over time, not just adding to it." },
+    { situation: "{target} is a rate that nothing in the model feeds back to.", reply: "Look at {target} and check what information it currently reacts to when the stock drifts away from where you want it." },
+    { situation: "The simulation shows {target} climbing without limit.", reply: "Compare what enters {target} with what leaves it each step and check whether anything ever slows the inflow down." },
   ],
   targeted_hint: [
-    { situation: "Repeat request; Inventory still has no outflow; approved target Inventory.", reply: "Inventory only accumulates right now because nothing drains it, so the model needs a flow that represents stock leaving to meet demand." },
-    { situation: "Repeat request; Order rate does not depend on the inventory gap; approved target Order rate.", reply: "Order rate is currently fixed, so it cannot correct the stock; it should respond to how far Inventory is from the level you are aiming for." },
-    { situation: "Repeat request; Delivery delay is defined but unused; approved target Delivery delay.", reply: "Delivery delay is not influencing anything yet, so orders arrive instantly; the flow that brings stock in should be slowed by that delay." },
+    { situation: "Repeat request; {target} still has no outflow.", reply: "{target} only accumulates right now because nothing drains it, so the model needs a flow that represents stock leaving to meet demand." },
+    { situation: "Repeat request; {target} does not depend on the gap between the stock and its goal.", reply: "{target} is currently fixed, so it cannot correct the stock; it should respond to how far the stock is from the level you are aiming for." },
+    { situation: "Repeat request; {target} is a delay that no equation uses.", reply: "{target} is not influencing anything yet, so orders arrive instantly; the flow that brings stock in should be slowed by that delay." },
   ],
   explanation: [
     { situation: "Learner asks what a balancing loop is.", reply: "A balancing loop pushes a system back toward a goal: when something drifts too high the loop acts to lower it, and when it drifts too low the loop raises it." },
@@ -106,12 +111,14 @@ export function buildGuidancePrompt(request: InterventionRequest, decision: Inte
   const isExplanation = rung === "explanation";
   const approvedTargets = isExplanation ? { nodes: [], links: [] } : { nodes: labelled(request, decision.targetNodeIds, "node"), links: labelled(request, decision.targetLinkIds, "link") };
   const allowed = isExplanation ? { nodes: [], links: [] } : { nodes: labelled(request, decision.allowedNodeIds, "node"), links: labelled(request, decision.allowedLinkIds, "link") };
-  const examples = RUNG_EXAMPLES[rung].map((example, index) => `Example ${index + 1}. Situation: ${example.situation} Reply message: "${example.reply}"`).join("\n");
+  const targetLabel = approvedTargets.nodes[0]?.label ?? approvedTargets.links[0]?.label ?? "the target";
+  const fill = (text: string) => text.replaceAll("{target}", targetLabel);
+  const examples = RUNG_EXAMPLES[rung].map((example, index) => `Example ${index + 1}. Situation: ${fill(example.situation)} Reply message: "${fill(example.reply)}"`).join("\n");
 
   const system = [
     ...SHARED_RULES,
     RUNG_INSTRUCTIONS[rung],
-    `Approved targets (mention at least one by its exact label unless this is an explanation): ${JSON.stringify(approvedTargets)}`,
+    `Approved targets (mention at least one by its exact label, written exactly as given even if it is a placeholder such as "New stock", unless this is an explanation): ${JSON.stringify(approvedTargets)}`,
     `Allowed highlight IDs (the only IDs you may return): ${JSON.stringify({ nodes: allowed.nodes.map((node) => node.id), links: allowed.links.map((link) => link.id) })}`,
     `Examples of the expected tone and scope for this rung (do not copy their wording; write about this learner's model):\n${examples}`,
     ...(request.question && !isExplanation ? [`The learner asked: "${request.question}". Your one step must respond to this question directly, using the approved target.`] : []),

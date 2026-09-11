@@ -77,17 +77,23 @@ export function checkGuidance(message: string, request: InterventionRequest, dec
     }
   }
 
+  // Placeholder labels ("New stock", "New variable") are not names the learner
+  // chose, so a reply that says "the stock" is still anchored to the target.
   const targetLabels = request.nodes
     .filter((node) => decision.targetNodeIds.includes(node.id))
-    .map((node) => node.label.trim().toLowerCase())
-    .filter(Boolean);
+    .flatMap((node) => {
+      const label = node.label.trim().toLowerCase();
+      if (!label) return [];
+      const placeholder = label.match(/^new\s+(.+)$/);
+      return placeholder ? [label, placeholder[1].trim()] : [label];
+    });
   const targetLinkLabels = request.edges
     .filter((edge) => decision.targetLinkIds.includes(edge.id))
     .map((edge) => edge.label?.trim().toLowerCase() ?? "")
     .filter(Boolean);
   const labels = [...targetLabels, ...targetLinkLabels];
   if (labels.length && !labels.some((label) => text.toLowerCase().includes(label))) {
-    return { ok: false, reason: "target_not_mentioned", detail: `mention the approved target by its exact label (${labels[0]})` };
+    return { ok: false, reason: "target_not_mentioned", detail: `mention the approved target by its exact label ("${labels[0]}")` };
   }
   return { ok: true };
 }

@@ -71,5 +71,5 @@ export async function POST(request: Request) {
   }
 
   // Neutral error only: no rule-based substitute message reaches the learner.
-  return NextResponse.json({ error: "Integrated AI is unavailable. Check the guide configuration and try again.", code: "AI_UNAVAILABLE", stage: attempt.stage }, { status: 503 });
+  return NextResponse.json({ error: "Integrated AI is unavailable. Check the guide configuration and try again.", code: "AI_UNAVAILABLE", stage: attempt.stage, detail: attempt.detail }, { status: 503 });
 }

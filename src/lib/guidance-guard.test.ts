@@ -93,4 +93,13 @@ describe("checkGuidance rejects leaks and multi-step answers", () => {
   it("requires the approved target to be mentioned", () => {
     expect(reason("Look at the stock and check what leaves it.")).toBe("target_not_mentioned");
   });
+
+  it("accepts the kind word when the target still has a placeholder label", () => {
+    const placeholderNodes = [{ ...nodes[0], id: "stock-1", label: "New stock" }];
+    const input = request({ nodes: placeholderNodes });
+    const decision: InterventionDecision = { ...nextStep, targetNodeIds: ["stock-1"], allowedNodeIds: ["stock-1"] };
+    expect(reason("Look at the stock and check whether anything drains it over time.", decision, input, undefined)).toBe("ok");
+    expect(reason("Look at New stock and check whether anything drains it.", decision, input, undefined)).toBe("ok");
+    expect(reason("Look at the model and check what drains it.", decision, input, undefined)).toBe("target_not_mentioned");
+  });
 });
