@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleAlert, LoaderCircle, Sparkles } from "lucide-react";
+import { ArrowRight, Circle, CircleAlert, Cloud, LoaderCircle, Sparkles, Square } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -10,7 +10,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Kbd } from "@/components/ui/kbd";
 import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import type { GraphEdge, GraphNode } from "@/lib/demo-model";
@@ -26,6 +25,8 @@ type AssistantPanelProps = {
   loading: boolean;
   error: string;
   onRequest: (options: { trigger: GuideTrigger; question?: string }) => void;
+  /** All live nodes, used to name arrow endpoints. */
+  nodes: GraphNode[];
   highlightedNodes: GraphNode[];
   highlightedEdges: GraphEdge[];
   onFocusHighlight: () => void;
@@ -38,7 +39,7 @@ type AssistantPanelProps = {
  * the monochrome palette. Learner turns sit right with a thin border; guide
  * turns sit left with the black rule and a "Looking at" line.
  */
-export function AssistantPanel({ thread, loading, error, onRequest, highlightedNodes, highlightedEdges, onFocusHighlight, onClearHighlight }: AssistantPanelProps) {
+export function AssistantPanel({ thread, loading, error, onRequest, nodes, highlightedNodes, highlightedEdges, onFocusHighlight, onClearHighlight }: AssistantPanelProps) {
   const [question, setQuestion] = useState("");
   const viewportRef = useRef<HTMLDivElement>(null);
   const hasHighlight = highlightedNodes.length > 0 || highlightedEdges.length > 0;
@@ -57,16 +58,16 @@ export function AssistantPanel({ thread, loading, error, onRequest, highlightedN
   }
 
   return (
-    <div className="flex flex-col gap-4" data-testid="assistant-panel">
-      <div>
+    <div className="flex h-full min-h-0 flex-col gap-3.5" data-testid="assistant-panel">
+      <div className="shrink-0">
         <span className="eyebrow">Integrated guide</span>
         <h2 className="mt-1.5 font-display text-[1.2rem] font-semibold leading-tight tracking-[-0.02em]">One step at a time.</h2>
       </div>
 
       <ScrollArea
-        className="max-h-[min(46vh,420px)] rounded-[10px]"
+        className="min-h-[7rem] flex-1 rounded-[10px]"
         viewportRef={viewportRef}
-        viewportProps={{ role: "log", "aria-live": "polite", "aria-relevant": "additions", "aria-label": "Guide conversation", className: "max-h-[min(46vh,420px)] pr-2" }}
+        viewportProps={{ role: "log", "aria-live": "polite", "aria-relevant": "additions", "aria-label": "Guide conversation", className: "pr-2" }}
       >
         <div className="flex flex-col gap-2.5">
           {!thread.length ? (
@@ -117,27 +118,34 @@ export function AssistantPanel({ thread, loading, error, onRequest, highlightedN
       </ScrollArea>
 
       {hasHighlight ? (
-        <>
-          <Separator />
-          <div className="grid gap-2">
-            <span className="font-utility text-[0.6rem] uppercase tracking-[0.12em] text-ink-soft">Highlighted on canvas</span>
-            <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0" aria-label="Highlighted model elements">
-              {highlightedNodes.map((node) => <li key={node.id}><Badge tone="ink" className="font-interface normal-case tracking-normal text-[0.72rem] font-semibold">{node.label.replace(/\s+/g, " ").trim()}</Badge></li>)}
-              {highlightedEdges.map((edge) => <li key={edge.id}><Badge tone="signal" className="font-interface normal-case tracking-normal text-[0.72rem] font-semibold">{edge.label?.trim() || "an arrow"}</Badge></li>)}
-            </ul>
-            <div className="flex flex-wrap gap-1.5">
-              <Button type="button" size="sm" variant="secondary" onClick={onFocusHighlight}>Focus on canvas</Button>
-              <Button type="button" size="sm" variant="ghost" onClick={onClearHighlight}>Clear highlight</Button>
+        <div className="shrink-0 border-t border-mist pt-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-utility text-[0.6rem] uppercase tracking-[0.12em] text-ink-soft">Looking at</span>
+            <div className="flex gap-0.5">
+              <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-[0.72rem]" onClick={onFocusHighlight}>Focus</Button>
+              <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-[0.72rem]" onClick={onClearHighlight}>Clear</Button>
             </div>
           </div>
-        </>
+          <ul className="m-0 mt-1.5 flex list-none flex-wrap gap-1.5 p-0" aria-label="Highlighted model elements">
+            {highlightedNodes.map((node) => (
+              <li key={node.id}>
+                <HighlightChip icon={<NodeGlyph kind={node.kind} />} kind={node.kind}>{cleanLabel(node.label)}</HighlightChip>
+              </li>
+            ))}
+            {highlightedEdges.map((edge) => (
+              <li key={edge.id}>
+                <HighlightChip icon={<ArrowRight size={11} strokeWidth={1.8} aria-hidden="true" />} kind={edge.kind === "flow" ? "flow" : "link"}>{edgeName(edge, nodes)}</HighlightChip>
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : null}
 
-      <div className="flex flex-wrap gap-2">
+      <div className="flex shrink-0 flex-wrap gap-2">
         <Button size="sm" variant="secondary" onClick={() => onRequest({ trigger: "request" })} disabled={loading}>{thread.length ? "Next step" : "Ask for a step"}</Button>
       </div>
 
-      <div className="grid gap-1.5">
+      <div className="grid shrink-0 gap-1.5">
         <Label htmlFor="guide-question">Ask the guide</Label>
         <Textarea
           id="guide-question"
@@ -156,11 +164,42 @@ export function AssistantPanel({ thread, loading, error, onRequest, highlightedN
         </div>
       </div>
 
-      <p className="mt-4 flex items-start gap-1.5 font-utility text-[0.57rem] leading-relaxed text-[#a3a3a3]">
+      <p className="m-0 flex shrink-0 items-start gap-1.5 font-utility text-[0.57rem] leading-relaxed text-[#a3a3a3]">
         <span aria-hidden="true" className="text-ink">✦</span>
         The guide reads the current model and your recent messages, responds only when you ask or run a simulation, and never edits the model.
       </p>
     </div>
+  );
+}
+
+function cleanLabel(label: string) {
+  return label.replace(/\s+/g, " ").trim();
+}
+
+/** Arrows are named by their endpoints ("Inventory → Order rate", with the sign for causal links) so a chip reads without the canvas. */
+export function edgeName(edge: GraphEdge, nodes: GraphNode[]) {
+  const name = (id: string) => cleanLabel(nodes.find((node) => node.id === id)?.label ?? "");
+  const from = name(edge.from);
+  const to = name(edge.to);
+  const own = edge.label?.trim();
+  if (edge.kind === "flow") return own || (from && to ? `${from} → ${to}` : "a flow");
+  const sign = edge.polarity ? ` ${edge.polarity}` : "";
+  return from && to ? `${from} → ${to}${sign}` : own || "an arrow";
+}
+
+function NodeGlyph({ kind }: { kind: GraphNode["kind"] }) {
+  const common = { size: 11, strokeWidth: 1.8, "aria-hidden": true as const };
+  if (kind === "stock") return <Square {...common} />;
+  if (kind === "cloud") return <Cloud {...common} />;
+  return <Circle {...common} />;
+}
+
+function HighlightChip({ icon, kind, children }: { icon: ReactNode; kind: string; children: ReactNode }) {
+  return (
+    <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-mist bg-panel py-0.5 pl-2 pr-2.5 font-interface text-[0.72rem] font-medium text-ink" data-kind={kind}>
+      <span className="text-ink-soft">{icon}</span>
+      <span className="truncate">{children}</span>
+    </span>
   );
 }
 

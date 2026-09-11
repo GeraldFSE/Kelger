@@ -2341,6 +2341,14 @@ button {
   overflow-y: auto;
   padding: .9rem;
 }
+/* The Guide panel fills the body and scrolls only inside its thread; the composer stays pinned. */
+.context-body[data-panel="assistant"] {
+  display: flex;
+  flex-direction: column;
+  height: calc(min(500px, 100vh - 5.5rem) - 2.8rem);
+  overflow: hidden;
+}
+.studio-context--utility .context-body[data-panel="assistant"] { height: calc(100vh - 11.05rem); }
 .inspector-detail { margin: .75rem 0 1rem; font-size: .76rem; line-height: 1.45; }
 .field-row { padding: .6rem 0; font-size: .7rem; }
 .inspector-equation-section { margin-top: .8rem; }
@@ -2791,6 +2799,7 @@ button {
   .studio-context--utility .context-body {
     max-height: calc(100vh - 13.3rem);
   }
+  .studio-context--utility .context-body[data-panel="assistant"] { height: calc(100vh - 13.3rem); }
 
   .studio-context--anchored {
     width: auto;

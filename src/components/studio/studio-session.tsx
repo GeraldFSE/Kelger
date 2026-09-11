@@ -1312,7 +1312,7 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
           >
             {effectiveContextPanel === "inspector" && selectedNode ? <InspectorPanel key={selectedNode.id} node={selectedNode} canOfferGuide={studyCondition === "integrated_ai"} onOpenGuide={() => setContextPanel("assistant")} onUpdateNode={updateNode} /> : null}
             {effectiveContextPanel === "issues" ? <IssuesPanel diagnostics={diagnostics} onFocus={focusDiagnostic} /> : null}
-            {effectiveContextPanel === "assistant" && studyCondition === "integrated_ai" ? <AssistantPanel thread={guideThread} loading={interventionLoading} error={interventionError} onRequest={requestIntervention} highlightedNodes={liveHighlight?.source === "guide" ? highlightedNodes : emptyNodes} highlightedEdges={liveHighlight?.source === "guide" ? highlightedEdges : emptyEdges} onFocusHighlight={focusHighlight} onClearHighlight={clearHighlight} /> : null}
+            {effectiveContextPanel === "assistant" && studyCondition === "integrated_ai" ? <AssistantPanel thread={guideThread} loading={interventionLoading} error={interventionError} onRequest={requestIntervention} nodes={nodes} highlightedNodes={liveHighlight?.source === "guide" ? highlightedNodes : emptyNodes} highlightedEdges={liveHighlight?.source === "guide" ? highlightedEdges : emptyEdges} onFocusHighlight={focusHighlight} onClearHighlight={clearHighlight} /> : null}
           </ContextPanelShell>
         ) : null}
       </main>
@@ -1991,7 +1991,7 @@ function ContextPanelShell({ effectiveContextPanel, studyCondition, issueCount, 
         </div>
         <Button type="button" variant="ghost" size="sm" className="context-close-button" aria-label="Close context panel" onClick={onClose}>Close</Button>
       </div>
-      <div className="context-body">{children}</div>
+      <div className="context-body" data-panel={effectiveContextPanel}>{children}</div>
     </aside>
   );
 }
