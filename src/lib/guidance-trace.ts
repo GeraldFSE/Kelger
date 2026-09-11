@@ -8,7 +8,7 @@ import { isDirectAnswerRequest, type GuideResponse, type GuideTrigger, type Stud
  * exported by an explicit action. When the InsForge research-events table
  * exists, each entry maps onto one `studio_research_events` row with
  * `event_type = "guide_turn"` (see docs/persistence.md). Version 2 drops the
- * policy fields (action, rung, targets) that the MVP no longer produces.
+ * fields of the earlier policy-based prototype that the MVP no longer produces.
  */
 
 export const GUIDANCE_TRACE_FORMAT = "utc2704-guidance-trace";
