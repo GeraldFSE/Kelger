@@ -20,7 +20,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { CANVAS_HEIGHT, CANVAS_PADDING, CANVAS_WIDTH, snapCanvasPoint } from "@/lib/canvas";
 import { canCreateFlowConnection, isFlowConnectionEndpoint, isPhysicalFlowConnection, type GraphEdge, type GraphNode } from "@/lib/demo-model";
 import { getPresenceTextColor, useCollaborativeSession, type Collaborator, type SessionPrivacy } from "@/lib/collaborative-session";
-import { MAX_HISTORY, type GuidanceHistoryEntry, type InterventionDiagnostics, type InterventionResponse, type InterventionTrigger } from "@/lib/intervention";
+import { MAX_HISTORY, type GuidanceHistoryEntry, type IntegratedAIPromptType, type InterventionDiagnostics, type InterventionResponse, type InterventionTrigger } from "@/lib/intervention";
 import { diagnoseModel, simulationErrorDiagnostics, type Diagnostic } from "@/lib/model-diagnostics";
 import { createSessionFile, parseSessionFile } from "@/lib/session-file";
 import { updateLocalSessionParticipants, type SessionPerson } from "@/lib/session-registry";
@@ -32,6 +32,17 @@ type ContextPanel = "inspector" | "issues" | "assistant";
 type HighlightSource = "guide" | "issue";
 type CanvasHighlight = { nodeIds: string[]; edgeIds: string[]; source: HighlightSource; revision: number };
 type FocusRequest = { nodeIds: string[]; token: number };
+type GuideTurn =
+  | { id: string; role: "learner"; kind: "question" | "step" | "more" | "simulation"; text: string; at: string }
+  | { id: string; role: "guide"; text: string; promptType: IntegratedAIPromptType; highlightNames: string[]; source: InterventionResponse["source"]; model?: string; at: string };
+
+const MAX_GUIDE_TURNS = 12;
+
+function createTurnId() {
+  return typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `turn-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+const RUNG_LABELS: Record<IntegratedAIPromptType, string> = { next_step: "Next step", targeted_hint: "Hint", explanation: "Concept" };
 type NodeScreenRect = { x: number; y: number; width: number; height: number };
 type NodeMenu = { nodeId: string; x: number; y: number };
 type EdgeMenu = { edgeId: string; x: number; y: number };
@@ -224,7 +235,6 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
   const [contextPanel, setContextPanel] = useState<ContextPanel>("inspector");
   const [panelOpen, setPanelOpen] = useState(false);
   const [activeTool, setActiveTool] = useState("select");
-  const [questionOpen, setQuestionOpen] = useState(false);
   const [pendingLinkId, setPendingLinkId] = useState<string | null>(null);
   const [simulation, setSimulation] = useState<SimulationResult | null>(null);
   const [simulationRuns, setSimulationRuns] = useState<SimulationRun[]>([]);
@@ -247,7 +257,7 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
   const [helpOpen, setHelpOpen] = useState(false);
   const [privacy, setPrivacy] = useState<SessionPrivacy>(() => sharedAccess ? "shared" : readSessionPrivacy(sessionId));
   const [studyCondition, setStudyCondition] = useState(() => getStudyCondition(sessionId, user?.id));
-  const [intervention, setIntervention] = useState<InterventionResponse | null>(null);
+  const [guideThread, setGuideThread] = useState<GuideTurn[]>([]);
   const guidanceHistoryRef = useRef<GuidanceHistoryEntry[]>([]);
   const [interventionLoading, setInterventionLoading] = useState(false);
   const [interventionError, setInterventionError] = useState("");
@@ -319,13 +329,19 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
     updateLocalSessionParticipants(sessionId, sessionMembers, sessionCreator);
   }, [sessionCreator, sessionId, sessionMembers]);
 
-  const requestIntervention = useCallback(async ({ trigger, question, diagnostics, simulationRuns: requestedSimulationRuns }: { trigger: InterventionTrigger; question?: string; diagnostics?: InterventionDiagnostics; simulationRuns?: Array<Record<string, unknown>> }) => {
+  const requestIntervention = useCallback(async ({ trigger, question, diagnostics, simulationRuns: requestedSimulationRuns, more = false }: { trigger: InterventionTrigger; question?: string; diagnostics?: InterventionDiagnostics; simulationRuns?: Array<Record<string, unknown>>; more?: boolean }) => {
     if (studyCondition !== "integrated_ai") return;
     interventionAbortRef.current?.abort();
     const controller = new AbortController();
     interventionAbortRef.current = controller;
     setInterventionLoading(true);
     setInterventionError("");
+    const learnerTurn: GuideTurn = trigger === "simulation"
+      ? { id: createTurnId(), role: "learner", kind: "simulation", text: "Ran a simulation", at: new Date().toISOString() }
+      : question
+        ? { id: createTurnId(), role: "learner", kind: "question", text: question, at: new Date().toISOString() }
+        : { id: createTurnId(), role: "learner", kind: more ? "more" : "step", text: more ? "Asked for more help here" : "Asked for the next step", at: new Date().toISOString() };
+    setGuideThread((current) => [...current, learnerTurn].slice(-MAX_GUIDE_TURNS));
     try {
       const response = await fetch("/api/intervention", {
         method: "POST",
@@ -360,7 +376,6 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
       if (!response.ok) throw new Error("The guide could not be reached");
       const payload = await response.json() as InterventionResponse;
       if (controller.signal.aborted) return;
-      setIntervention(payload);
       if (payload.promptType) {
         guidanceHistoryRef.current = [...guidanceHistoryRef.current, { promptType: payload.promptType, targetNodeIds: payload.decision.targetNodeIds, targetLinkIds: payload.decision.targetLinkIds, revision }].slice(-MAX_HISTORY);
       }
@@ -370,7 +385,13 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
       const edgeIds = payload.highlightLinkIds.filter((id) => live.edges.some((edge) => edge.id === id));
       setHighlight(nodeIds.length || edgeIds.length ? { nodeIds, edgeIds, source: "guide", revision } : null);
       if (payload.notice) announce(payload.notice);
-      if (payload.message) {
+      if (payload.message && payload.promptType) {
+        const highlightNames = [
+          ...live.nodes.filter((node) => nodeIds.includes(node.id)).map((node) => node.label.replace(/\s+/g, " ").trim()),
+          ...live.edges.filter((edge) => edgeIds.includes(edge.id)).map((edge) => edge.label?.trim() || "an arrow"),
+        ];
+        const guideTurn: GuideTurn = { id: createTurnId(), role: "guide", text: payload.message, promptType: payload.promptType, highlightNames, source: payload.source, model: payload.model, at: new Date().toISOString() };
+        setGuideThread((current) => [...current, guideTurn].slice(-MAX_GUIDE_TURNS));
         setContextPanel("assistant");
         setPanelOpen(true);
         announce("Guide response ready");
@@ -398,7 +419,11 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
       const nextCondition = getStudyCondition(sessionId, user?.id);
       setStudyCondition((current) => {
         // A condition change is a new study context; do not carry escalation across it.
-        if (current !== nextCondition) guidanceHistoryRef.current = [];
+        if (current !== nextCondition) {
+          guidanceHistoryRef.current = [];
+          setGuideThread([]);
+          setInterventionError("");
+        }
         return nextCondition;
       });
     };
@@ -1242,7 +1267,7 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
           >
             {effectiveContextPanel === "inspector" && selectedNode ? <InspectorPanel key={selectedNode.id} node={selectedNode} canOfferGuide={studyCondition === "integrated_ai"} onOpenGuide={() => setContextPanel("assistant")} onUpdateNode={updateNode} /> : null}
             {effectiveContextPanel === "issues" ? <IssuesPanel diagnostics={diagnostics} onFocus={focusDiagnostic} /> : null}
-            {effectiveContextPanel === "assistant" && studyCondition === "integrated_ai" ? <AssistantPanel response={intervention} loading={interventionLoading} error={interventionError} questionOpen={questionOpen} setQuestionOpen={setQuestionOpen} onRequest={requestIntervention} highlightedNodes={liveHighlight?.source === "guide" ? highlightedNodes : emptyNodes} highlightedEdges={liveHighlight?.source === "guide" ? highlightedEdges : emptyEdges} onFocusHighlight={focusHighlight} onClearHighlight={clearHighlight} /> : null}
+            {effectiveContextPanel === "assistant" && studyCondition === "integrated_ai" ? <AssistantPanel thread={guideThread} loading={interventionLoading} error={interventionError} onRequest={requestIntervention} highlightedNodes={liveHighlight?.source === "guide" ? highlightedNodes : emptyNodes} highlightedEdges={liveHighlight?.source === "guide" ? highlightedEdges : emptyEdges} onFocusHighlight={focusHighlight} onClearHighlight={clearHighlight} /> : null}
           </ContextPanelShell>
         ) : null}
       </main>
@@ -2033,62 +2058,81 @@ function IssuesPanel({ diagnostics, onFocus }: { diagnostics: Diagnostic[]; onFo
   );
 }
 
-function AssistantPanel({ response, loading, error, questionOpen, setQuestionOpen, onRequest, highlightedNodes, highlightedEdges, onFocusHighlight, onClearHighlight }: { response: InterventionResponse | null; loading: boolean; error: string; questionOpen: boolean; setQuestionOpen: (open: boolean) => void; onRequest: (options: { trigger: InterventionTrigger; question?: string }) => void; highlightedNodes: GraphNode[]; highlightedEdges: GraphEdge[]; onFocusHighlight: () => void; onClearHighlight: () => void }) {
+function AssistantPanel({ thread, loading, error, onRequest, highlightedNodes, highlightedEdges, onFocusHighlight, onClearHighlight }: { thread: GuideTurn[]; loading: boolean; error: string; onRequest: (options: { trigger: InterventionTrigger; question?: string; more?: boolean }) => void; highlightedNodes: GraphNode[]; highlightedEdges: GraphEdge[]; onFocusHighlight: () => void; onClearHighlight: () => void }) {
   const [question, setQuestion] = useState("");
-  const highlightNames = [
-    ...highlightedNodes.map((node) => node.label.replace(/\s+/g, " ").trim()),
-    ...highlightedEdges.map((edge) => edge.label?.trim() || "an arrow"),
-  ];
+  const logRef = useRef<HTMLDivElement>(null);
+  const lastGuideTurn = [...thread].reverse().find((turn): turn is Extract<GuideTurn, { role: "guide" }> => turn.role === "guide");
+  const canAskForMore = Boolean(lastGuideTurn && lastGuideTurn.promptType !== "explanation" && thread[thread.length - 1]?.role === "guide");
+  const hasHighlight = highlightedNodes.length > 0 || highlightedEdges.length > 0;
+
+  useEffect(() => {
+    const log = logRef.current;
+    if (!log) return;
+    log.scrollTop = log.scrollHeight;
+  }, [thread.length, loading, error]);
 
   function submitQuestion() {
     const nextQuestion = question.trim();
-    if (!nextQuestion) return;
+    if (!nextQuestion || loading) return;
     onRequest({ trigger: "request", question: nextQuestion });
     setQuestion("");
-    setQuestionOpen(false);
   }
 
   return (
     <div className="assistant-panel">
-      <div className="assistant-line"><div><span className="eyebrow">Integrated guide</span><h2>Support that stays with your reasoning.</h2></div></div>
-      {response?.message ? (
-        <div className="assistant-card assistant-card--response">
-          <p>{response.message}</p>
-          <span className="assistant-card-note">Grounded in the current model · {response.decision.action.replaceAll("_", " ")}{response.source !== "policy" && response.model ? ` · ${response.model}` : ""}</span>
-          {highlightNames.length ? (
-            <div className="assistant-highlights">
-              <span className="assistant-highlights-label">Looking at</span>
-              <ul className="assistant-highlight-list" aria-label="Highlighted model elements">
-                {highlightNames.map((name, index) => <li key={`${name}-${index}`}>{name}</li>)}
-              </ul>
-              <div className="assistant-highlight-actions">
-                <Button type="button" size="sm" variant="secondary" onClick={onFocusHighlight}>Focus on canvas</Button>
-                <Button type="button" size="sm" variant="ghost" onClick={onClearHighlight}>Clear highlight</Button>
-              </div>
-            </div>
-          ) : null}
+      <div className="assistant-line"><div><span className="eyebrow">Integrated guide</span><h2>One step at a time.</h2></div></div>
+
+      <div className="guide-thread" ref={logRef} role="log" aria-live="polite" aria-relevant="additions" aria-label="Guide conversation">
+        {!thread.length ? (
+          <div className="assistant-card">
+            <p>Ask about a variable, arrow, feedback loop, or simulation result. The guide reads the current model and gives one step at a time.</p>
+            <span className="assistant-card-note">Nothing is sent until you ask.</span>
+          </div>
+        ) : null}
+        {thread.map((turn) => turn.role === "learner" ? (
+          <div key={turn.id} className={cn("guide-turn guide-turn--learner", turn.kind !== "question" && "guide-turn--event")}>
+            <span className="guide-turn-role">{turn.kind === "question" ? "You asked" : "You"}</span>
+            <p>{turn.text}</p>
+          </div>
+        ) : (
+          <div key={turn.id} className="guide-turn guide-turn--guide">
+            <span className="guide-turn-role"><span className="guide-turn-rung">{RUNG_LABELS[turn.promptType]}</span>Guide</span>
+            <p>{turn.text}</p>
+            {turn.highlightNames.length ? <span className="guide-turn-meta">Looking at {turn.highlightNames.join(", ")}</span> : null}
+          </div>
+        ))}
+        {loading ? <div className="assistant-loading" role="status"><LoaderCircle className="spin-icon" size={14} /> Reading the current model…</div> : null}
+        {error ? <div className="assistant-error" role="alert">{error}</div> : null}
+      </div>
+
+      {hasHighlight ? (
+        <div className="assistant-highlights">
+          <span className="assistant-highlights-label">Highlighted on canvas</span>
+          <ul className="assistant-highlight-list" aria-label="Highlighted model elements">
+            {highlightedNodes.map((node) => <li key={node.id}>{node.label.replace(/\s+/g, " ").trim()}</li>)}
+            {highlightedEdges.map((edge) => <li key={edge.id}>{edge.label?.trim() || "an arrow"}</li>)}
+          </ul>
+          <div className="assistant-highlight-actions">
+            <Button type="button" size="sm" variant="secondary" onClick={onFocusHighlight}>Focus on canvas</Button>
+            <Button type="button" size="sm" variant="ghost" onClick={onClearHighlight}>Clear highlight</Button>
+          </div>
         </div>
-      ) : (
-        <div className="assistant-card">
-          <p>Ask about a variable, arrow, feedback loop, or simulation result and the guide will inspect the current model.</p>
-          <span className="assistant-card-note">Nothing is sent until you ask.</span>
+      ) : null}
+
+      <div className="assistant-actions">
+        {canAskForMore ? <Button size="sm" variant="dark" onClick={() => onRequest({ trigger: "request", more: true })} disabled={loading}>Need more help here?</Button> : null}
+        <Button size="sm" variant="secondary" onClick={() => onRequest({ trigger: "request" })} disabled={loading}>{thread.length ? "Next step" : "Ask for a step"}</Button>
+      </div>
+
+      <div className="assistant-input-wrap">
+        <label htmlFor="guide-question">Ask the guide</label>
+        <Textarea id="guide-question" rows={2} value={question} onChange={(event) => setQuestion(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); submitQuestion(); } }} placeholder="What happens if the delay gets longer?" disabled={loading} aria-describedby="guide-question-hint" />
+        <div className="assistant-input-actions">
+          <Button size="sm" onClick={submitQuestion} disabled={loading || !question.trim()}>Send</Button>
+          <span className="assistant-input-hint" id="guide-question-hint"><Kbd className="tooltip-kbd">⌘ Enter</Kbd> to send</span>
         </div>
-      )}
-      {loading ? <div className="assistant-loading" role="status"><LoaderCircle className="spin-icon" size={14} /> Reading the current model…</div> : null}
-      {error ? <div className="assistant-error" role="alert">{error}</div> : null}
-      {!questionOpen ? (
-        <div className="assistant-actions">
-          <Button size="sm" variant="secondary" onClick={() => onRequest({ trigger: "request" })} disabled={loading}>Try a hint</Button>
-          <Button size="sm" variant="ghost" onClick={() => setQuestionOpen(true)} disabled={loading}>Ask a question</Button>
-        </div>
-      ) : (
-        <div className="assistant-input-wrap">
-          <label htmlFor="guide-question">Your question</label>
-          <Textarea id="guide-question" rows={3} value={question} onChange={(event) => setQuestion(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); submitQuestion(); } }} placeholder="What happens if support capacity falls?" autoFocus />
-          <div className="assistant-input-actions"><Button size="sm" onClick={submitQuestion} disabled={loading || !question.trim()}>Ask guide</Button><Button size="sm" variant="ghost" onClick={() => setQuestionOpen(false)}>Cancel</Button></div>
-        </div>
-      )}
-      <p className="assistant-privacy"><ShieldIcon /> The guide responds only after an explicit request and never edits the model.</p>
+      </div>
+      <p className="assistant-privacy"><ShieldIcon /> The guide responds only after an explicit request or a simulation run, gives one step per reply, and never edits the model.</p>
     </div>
   );
 }

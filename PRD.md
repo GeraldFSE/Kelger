@@ -261,6 +261,7 @@ It is not merely ChatGPT embedded inside a side panel.
 - **P0 `AI-08`:** Invalid or stale target IDs are rejected.
 - **P0 `AI-09`:** AI prompts, responses, targets and timestamps are logged with consent.
 - **P0 `AI-10`:** If the AI is unavailable, the tool displays a neutral error and does not provide hidden substitute assistance.
+- **P0 `AI-12`:** The integrated guide is presented as a bounded conversation thread (at most twelve turns) inside the Studio context panel. Each guide turn is labelled with its rung and the elements it highlights; a `Need more help here?` action requests the next rung for the same target. The thread is cleared when the study condition changes and is never shown in `no_ai` or `external_ai`.
 - **P0 `AI-11`:** Direct requests for the system diagram's answer key are redirected to a single `next_step` and never escalate; the assistant never provides the full answer, exact completed structure, or an enumerated multi-step solution in one response.
 
 ~~~ts

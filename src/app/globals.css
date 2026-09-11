@@ -1469,6 +1469,21 @@ button {
 .assistant-highlight-list { display: flex; flex-wrap: wrap; gap: .35rem; margin: 0; padding: 0; list-style: none; }
 .assistant-highlight-list li { padding: .2rem .55rem; border: 1px solid #111111; border-radius: 999px; background: #ffffff; color: var(--ink); font-size: .72rem; font-weight: 600; }
 .assistant-highlight-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .65rem; }
+.guide-thread { display: grid; gap: .6rem; max-height: min(46vh, 420px); margin-top: 1rem; padding-right: .15rem; overflow-y: auto; overscroll-behavior: contain; }
+.guide-turn { display: grid; gap: .3rem; padding: .7rem .85rem; border-radius: 10px; }
+.guide-turn p { margin: 0; font-size: .82rem; line-height: 1.5; color: var(--ink); }
+.guide-turn--learner { border: 1px solid var(--mist); background: var(--panel); margin-left: 1.25rem; }
+.guide-turn--event { border-style: dashed; }
+.guide-turn--event p { color: var(--ink-soft); font-size: .76rem; }
+.guide-turn--guide { border-left: 2px solid var(--signal); border-radius: 0 10px 10px 0; background: #f7f7f7; margin-right: 1.25rem; }
+.guide-turn--guide p { font-family: var(--font-display), sans-serif; font-weight: 570; letter-spacing: -.02em; }
+.guide-turn-role { display: flex; align-items: center; gap: .45rem; color: var(--ink-soft); font-family: var(--font-utility), monospace; font-size: .58rem; letter-spacing: .12em; text-transform: uppercase; }
+.guide-turn-rung { padding: .12rem .45rem; border: 1px solid var(--ink); border-radius: 999px; color: var(--ink); background: var(--panel); }
+.guide-turn-meta { color: var(--ink-soft); font-family: var(--font-utility), monospace; font-size: .6rem; line-height: 1.4; }
+.assistant-input-actions { display: flex; align-items: center; gap: .65rem; margin-top: .55rem; }
+.assistant-input-actions button { margin-top: 0; }
+.assistant-input-hint { color: var(--ink-soft); font-size: .68rem; }
+.assistant-input-wrap textarea:disabled { opacity: .6; }
 .studio-app .graph-node-label { max-width: 100%; color: var(--ink); font-family: var(--font-display), sans-serif; font-size: 14px; font-weight: 600; letter-spacing: -.04em; line-height: 1.15; overflow-wrap: anywhere; text-align: center; white-space: pre-line; }
 .studio-app .graph-node-value { color: #666666; font-family: var(--font-utility), monospace; font-size: 11px; line-height: 1; }
 .studio-app .graph-node-inline-input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 1.7rem !important; resize: none; border: 1px solid var(--signal-deep); border-radius: 7px; background: #fff; padding: .25rem .25rem; color: var(--ink); font-family: var(--font-display), sans-serif; font-size: 12px; font-weight: 600; letter-spacing: -.03em; line-height: 1.15; outline: none; overflow: hidden; text-align: center; white-space: pre-wrap; box-shadow: 0 0 0 3px rgba(148,148,148,.13); }
