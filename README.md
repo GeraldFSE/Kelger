@@ -48,7 +48,7 @@ Copy `.env.example` to `.env.local`. The guide phrases through one of two server
   curl -s http://127.0.0.1:11434/api/tags   # should list llama3.2:latest
   ```
 
-  `OLLAMA_MODEL` and `OLLAMA_BASE_URL` override the defaults. The first reply after startup can take 10–20 s while the model loads; raise `AI_TIMEOUT_MS` (example default 40000, max 60000) if the first call times out. `llama3.2` is small: a few replies trip the leak check and show the neutral "unavailable" card (no retry), and it repeats itself when there is nothing new to say; a larger model (`OLLAMA_MODEL=llama3.1:8b`) or OpenAI gives better replies. See `docs/guide-samples.md` for recorded output.
+  `OLLAMA_MODEL` and `OLLAMA_BASE_URL` override the defaults. Replies on a full inventory model take 10–20 s with `llama3.2` on a laptop, so set `AI_TIMEOUT_MS=40000` (max 60000) in `.env.local`; at 20000 the longer ones time out. `llama3.2` is small: a few replies trip the leak check and show the neutral "unavailable" card (no retry), and it repeats itself when there is nothing new to say; a larger model (`OLLAMA_MODEL=llama3.1:8b`) or OpenAI gives better replies. See `docs/guide-samples.md` for recorded output.
 
 Restart `pnpm dev` after changing `.env.local`. The browser calls only `/api/intervention`; the provider adapters in `src/lib/ai-provider.ts` and any key stay server-side. If the provider is unavailable or its response fails validation, the Studio shows a neutral unavailable error and supplies no hidden substitute AI message.
 
