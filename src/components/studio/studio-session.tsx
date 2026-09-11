@@ -34,8 +34,8 @@ type HighlightSource = "guide" | "issue";
 type CanvasHighlight = { nodeIds: string[]; edgeIds: string[]; source: HighlightSource; revision: number };
 type FocusRequest = { nodeIds: string[]; token: number };
 type GuideTurn =
-  | { id: string; role: "learner"; kind: "question" | "step" | "more" | "simulation"; text: string; at: string }
-  | { id: string; role: "guide"; text: string; promptType: GuidePromptType; highlightNames: string[]; source: GuideResponse["source"]; model?: string; at: string };
+  | { id: string; role: "learner"; kind: "question" | "step" | "simulation"; text: string; at: string }
+  | { id: string; role: "guide"; text: string; highlightNames: string[]; source: GuideResponse["source"]; model: string; at: string };
 
 const MAX_GUIDE_TURNS = 12;
 
@@ -43,9 +43,6 @@ function createTurnId() {
   return typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `turn-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-// Provisional until the thread UI is simplified: the MVP has no rungs, every guide turn is a "Guide" turn.
-type GuidePromptType = "guide";
-const RUNG_LABELS: Record<GuidePromptType, string> = { guide: "Guide" };
 type NodeScreenRect = { x: number; y: number; width: number; height: number };
 type NodeMenu = { nodeId: string; x: number; y: number };
 type EdgeMenu = { edgeId: string; x: number; y: number };
@@ -344,7 +341,7 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
     updateLocalSessionParticipants(sessionId, sessionMembers, sessionCreator);
   }, [sessionCreator, sessionId, sessionMembers]);
 
-  const requestIntervention = useCallback(async ({ trigger, question, diagnostics, simulationRuns: requestedSimulationRuns, more = false }: { trigger: GuideTrigger; question?: string; diagnostics?: Diagnostic[]; simulationRuns?: Array<Record<string, unknown>>; more?: boolean }) => {
+  const requestIntervention = useCallback(async ({ trigger, question, diagnostics, simulationRuns: requestedSimulationRuns }: { trigger: GuideTrigger; question?: string; diagnostics?: Diagnostic[]; simulationRuns?: Array<Record<string, unknown>> }) => {
     if (studyCondition !== "integrated_ai") return;
     interventionAbortRef.current?.abort();
     const controller = new AbortController();
@@ -355,7 +352,7 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
       ? { id: createTurnId(), role: "learner", kind: "simulation", text: "Ran a simulation", at: new Date().toISOString() }
       : question
         ? { id: createTurnId(), role: "learner", kind: "question", text: question, at: new Date().toISOString() }
-        : { id: createTurnId(), role: "learner", kind: more ? "more" : "step", text: more ? "Asked for more help here" : "Asked for the next step", at: new Date().toISOString() };
+        : { id: createTurnId(), role: "learner", kind: "step", text: "Asked for the next step", at: new Date().toISOString() };
     setGuideThread((current) => [...current, learnerTurn].slice(-MAX_GUIDE_TURNS));
     const taskVersion = getStudyAssignment(sessionId)?.taskVersion ?? DEFAULT_TASK_VERSION;
     const taskStage = trigger === "simulation" ? "simulation" : "modelling";
@@ -418,7 +415,7 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
           ...live.nodes.filter((node) => nodeIds.includes(node.id)).map((node) => node.label.replace(/\s+/g, " ").trim()),
           ...live.edges.filter((edge) => edgeIds.includes(edge.id)).map((edge) => edge.label?.trim() || "an arrow"),
         ];
-        const guideTurn: GuideTurn = { id: createTurnId(), role: "guide", text: payload.message, promptType: "guide", highlightNames, source: payload.source, model: payload.model, at: new Date().toISOString() };
+        const guideTurn: GuideTurn = { id: createTurnId(), role: "guide", text: payload.message, highlightNames, source: payload.source, model: payload.model, at: new Date().toISOString() };
         setGuideThread((current) => [...current, guideTurn].slice(-MAX_GUIDE_TURNS));
         setContextPanel("assistant");
         setPanelOpen(true);
@@ -2109,11 +2106,9 @@ function IssuesPanel({ diagnostics, onFocus }: { diagnostics: Diagnostic[]; onFo
   );
 }
 
-function AssistantPanel({ thread, loading, error, onRequest, highlightedNodes, highlightedEdges, onFocusHighlight, onClearHighlight }: { thread: GuideTurn[]; loading: boolean; error: string; onRequest: (options: { trigger: GuideTrigger; question?: string; more?: boolean }) => void; highlightedNodes: GraphNode[]; highlightedEdges: GraphEdge[]; onFocusHighlight: () => void; onClearHighlight: () => void }) {
+function AssistantPanel({ thread, loading, error, onRequest, highlightedNodes, highlightedEdges, onFocusHighlight, onClearHighlight }: { thread: GuideTurn[]; loading: boolean; error: string; onRequest: (options: { trigger: GuideTrigger; question?: string }) => void; highlightedNodes: GraphNode[]; highlightedEdges: GraphEdge[]; onFocusHighlight: () => void; onClearHighlight: () => void }) {
   const [question, setQuestion] = useState("");
   const logRef = useRef<HTMLDivElement>(null);
-  const lastGuideTurn = [...thread].reverse().find((turn): turn is Extract<GuideTurn, { role: "guide" }> => turn.role === "guide");
-  const canAskForMore = Boolean(lastGuideTurn && thread[thread.length - 1]?.role === "guide");
   const hasHighlight = highlightedNodes.length > 0 || highlightedEdges.length > 0;
 
   useEffect(() => {
@@ -2147,7 +2142,7 @@ function AssistantPanel({ thread, loading, error, onRequest, highlightedNodes, h
           </div>
         ) : (
           <div key={turn.id} className="guide-turn guide-turn--guide">
-            <span className="guide-turn-role"><span className="guide-turn-rung">{RUNG_LABELS[turn.promptType]}</span>Guide</span>
+            <span className="guide-turn-role">Guide</span>
             <p>{turn.text}</p>
             {turn.highlightNames.length ? <span className="guide-turn-meta">Looking at {turn.highlightNames.join(", ")}</span> : null}
           </div>
@@ -2171,7 +2166,6 @@ function AssistantPanel({ thread, loading, error, onRequest, highlightedNodes, h
       ) : null}
 
       <div className="assistant-actions">
-        {canAskForMore ? <Button size="sm" variant="dark" onClick={() => onRequest({ trigger: "request", more: true })} disabled={loading}>Need more help here?</Button> : null}
         <Button size="sm" variant="secondary" onClick={() => onRequest({ trigger: "request" })} disabled={loading}>{thread.length ? "Next step" : "Ask for a step"}</Button>
       </div>
 
@@ -2183,7 +2177,7 @@ function AssistantPanel({ thread, loading, error, onRequest, highlightedNodes, h
           <span className="assistant-input-hint" id="guide-question-hint"><Kbd className="tooltip-kbd">⌘ Enter</Kbd> to send</span>
         </div>
       </div>
-      <p className="assistant-privacy"><ShieldIcon /> The guide responds only after an explicit request or a simulation run, gives one step per reply, and never edits the model.</p>
+      <p className="assistant-privacy"><ShieldIcon /> The guide reads the current model and your recent messages, responds only when you ask or run a simulation, and never edits the model.</p>
     </div>
   );
 }

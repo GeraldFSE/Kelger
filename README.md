@@ -57,11 +57,11 @@ Restart `pnpm dev` after changing `.env.local`. The browser calls only `/api/int
 1. Sign in at `/studio`, create a project, and add a few elements (wait a few seconds after edits before navigating; the local save is debounced).
 2. In `/admin`, set the project's condition to **Integrated AI**; the editor header badge should change.
 3. Use the **Issues** control in the editor header: it lists live diagnostics, and selecting one tags the element on the canvas.
-4. Open the **Guide** tab and click **Ask for a step** — expect a turn tagged *Next step* naming a model element, a `GUIDE` tag on the canvas, and the highlighted names listed with *Focus on canvas* / *Clear highlight*.
-5. Click **Need more help here?** — expect a *Hint* about the same element, still without the exact equation or link.
-6. Ask a concept question (a *Concept* reply, no highlight) and then ask for the answer outright (a single next step, never the solution).
-7. Run **Simulate** without a prediction; guidance stays at *Next step* until something is written in *Before running*.
-8. Studio menu → **Export guide trace** downloads one JSON entry per turn (`promptType`, highlights, provider, model, outcome, `failureStage` when unavailable). Switching the project to **External AI** or **No AI** removes the Guide tab.
+4. Open the **Guide** tab and click **Ask for a step** — expect a guide turn pointing at something in your model, a `GUIDE` tag on the canvas, and the highlighted names listed with *Focus on canvas* / *Clear highlight*.
+5. Type a follow-up ("what should I do next", "why does inventory keep rising") — the guide receives your recent messages, so replies build on the last one.
+6. Ask a concept question ("what is a balancing loop?") and then ask for the answer outright — expect a next thing to check, never a written-out equation or a numbered list of steps (those are blocked and show the neutral "unavailable" card).
+7. Run **Simulate** — the guide gets a turn about the result automatically.
+8. Studio menu → **Export guide trace** downloads one JSON entry per turn (highlights, provider, model, outcome, `answerRequested`, `failureStage` when unavailable). Switching the project to **External AI** or **No AI** removes the Guide tab.
 
 ## Checks
 
