@@ -27,6 +27,7 @@ The primary study unit is the team assignment. A shared project must not be coun
 ## Run locally
 
 ```bash
+corepack enable
 pnpm install
 pnpm dev
 ```
@@ -43,6 +44,8 @@ pnpm typecheck
 pnpm test
 pnpm build
 ```
+
+`pnpm test` runs Vitest over `src/**/*.test.ts`; domain modules in `src/lib` (simulation, intervention policy, diagnostics) are tested directly without a browser.
 
 ## Documentation
 
