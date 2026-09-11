@@ -1,16 +1,9 @@
 import { NextResponse } from "next/server";
 
-import { DEFAULT_OLLAMA_MODEL, getGraphDiagnostics, graphContextForPrompt, isDirectAnswerRequest, normalizeInterventionRequest, promptTypeForAction, safeTargetIds, chooseIntervention, type InterventionDecision, type InterventionRequest } from "@/lib/intervention";
+import { phraseWithProvider } from "@/lib/ai-provider";
+import { getGraphDiagnostics, graphContextForPrompt, isDirectAnswerRequest, normalizeInterventionRequest, promptTypeForAction, safeTargetIds, chooseIntervention, type InterventionDecision, type InterventionRequest } from "@/lib/intervention";
 
 export const runtime = "nodejs";
-
-function ollamaUrl() {
-  return (process.env.OLLAMA_BASE_URL || "http://127.0.0.1:11434").replace(/\/$/, "");
-}
-
-function ollamaModel() {
-  return process.env.OLLAMA_MODEL?.trim() || DEFAULT_OLLAMA_MODEL;
-}
 
 function actionInstruction(action: InterventionDecision["action"]) {
   return {
@@ -22,50 +15,22 @@ function actionInstruction(action: InterventionDecision["action"]) {
   }[action];
 }
 
-function buildPrompt(request: InterventionRequest, decision: InterventionDecision, diagnostics: ReturnType<typeof getGraphDiagnostics>) {
+function buildPrompt(request: InterventionRequest, decision: InterventionDecision, diagnostics: ReturnType<typeof getGraphDiagnostics>): { system: string; user: string } {
   const approvedTargets = request.nodes
     .filter((node) => decision.targetNodeIds.includes(node.id))
     .map((node) => ({ id: node.id, label: node.label, kind: node.kind }));
   const approvedLinks = request.edges
     .filter((edge) => decision.targetLinkIds.includes(edge.id))
     .map((edge) => ({ id: edge.id, from: edge.from, to: edge.to, kind: edge.kind, polarity: edge.polarity, label: edge.label }));
-  return [
+  const system = [
     "You are a concise Systems Dynamics learning assistant inside a modelling editor.",
     `Approved prompt type: ${decision.action}. ${actionInstruction(decision.action)}`,
     `Approved targets: ${JSON.stringify({ nodes: decision.action === "explanation" ? [] : approvedTargets, links: decision.action === "explanation" ? [] : approvedLinks })}. If a target is supplied, mention its exact label. Only refer to these targets or the supplied issue.`,
-    "Use only the JSON context below. Do not invent variables, links, equations, or learner history.",
+    "Use only the JSON context supplied by the user message. Do not invent variables, links, equations, or learner history.",
     "Never provide a full solution, answer key, exact required node/link/equation, or step-by-step completion of the diagram. Give one useful idea at a time. If the learner asks for the answer key, ask one Socratic question instead. You may answer general conceptual questions that are not requests for the diagram's answer.",
     "Return plain text only, in at most 2 short sentences. No greeting, markdown, complete model, or generic motivational speech.",
-    graphContextForPrompt(request, diagnostics),
   ].join("\n\n");
-}
-
-async function phraseWithOllama(request: InterventionRequest, decision: InterventionDecision, diagnostics: ReturnType<typeof getGraphDiagnostics>) {
-  const timeoutMs = Number.parseInt(process.env.OLLAMA_TIMEOUT_MS || "20000", 10);
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), Number.isFinite(timeoutMs) ? Math.max(3000, Math.min(timeoutMs, 60000)) : 20000);
-  try {
-    const response = await fetch(`${ollamaUrl()}/api/generate`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        model: ollamaModel(),
-        prompt: buildPrompt(request, decision, diagnostics),
-        stream: false,
-        keep_alive: "5m",
-        options: { temperature: 0.2, top_p: 0.8, num_predict: 120 },
-      }),
-      signal: controller.signal,
-    });
-    if (!response.ok) return null;
-    const payload = await response.json() as { response?: unknown };
-    if (typeof payload.response !== "string" || !payload.response.trim()) return null;
-    return payload.response.trim().replace(/^['"]|['"]$/g, "");
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timeout);
-  }
+  return { system, user: graphContextForPrompt(request, diagnostics) };
 }
 
 function isSafePhrase(message: string, action: InterventionDecision["action"], request: InterventionRequest, decision: InterventionDecision) {
@@ -100,10 +65,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ decision: scopedDecision, message: null, source: "policy", targetNodeIds: scopedDecision.targetNodeIds, targetLinkIds: scopedDecision.targetLinkIds, promptType: null });
   }
 
-  const ollamaMessage = await phraseWithOllama(input, scopedDecision, diagnostics);
-  if (ollamaMessage && isSafePhrase(ollamaMessage, scopedDecision.action, input, scopedDecision)) {
-    return NextResponse.json({ decision: scopedDecision, message: ollamaMessage, source: "ollama", model: ollamaModel(), targetNodeIds: scopedDecision.targetNodeIds, targetLinkIds: scopedDecision.targetLinkIds, promptType: promptTypeForAction(scopedDecision.action) });
+  const prompt = buildPrompt(input, scopedDecision, diagnostics);
+  const phrased = await phraseWithProvider({ ...prompt, format: { type: "text" }, maxTokens: 120 });
+  if (phrased.ok && isSafePhrase(phrased.text, scopedDecision.action, input, scopedDecision)) {
+    return NextResponse.json({ decision: scopedDecision, message: phrased.text, source: phrased.provider, model: phrased.model, targetNodeIds: scopedDecision.targetNodeIds, targetLinkIds: scopedDecision.targetLinkIds, promptType: promptTypeForAction(scopedDecision.action) });
   }
 
-  return NextResponse.json({ error: "Integrated AI is unavailable. Start Ollama and try again.", code: "AI_UNAVAILABLE" }, { status: 503 });
+  // Neutral error only: no rule-based substitute message reaches the learner.
+  return NextResponse.json({ error: "Integrated AI is unavailable. Check the guide configuration and try again.", code: "AI_UNAVAILABLE" }, { status: 503 });
 }

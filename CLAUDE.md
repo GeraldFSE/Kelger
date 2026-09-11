@@ -43,7 +43,7 @@ metacognitive_prompt -> socratic_question -> targeted_hint
 
 The LLM only phrases the selected action against structured context. It must not escalate the level, change target IDs, produce a complete model, or mutate the graph silently. If the local AI is unavailable, show a neutral error and provide no hidden substitute message.
 
-For local development, the server-only `/api/intervention` route uses Ollama with `llama3.2:latest` by default. Keep the deterministic policy as the action selector, bound the graph context, and return a clearly labelled local fallback when Ollama is unavailable or its response fails validation.
+The server-only `/api/intervention` route phrases through `src/lib/ai-provider.ts`: OpenAI when `OPENAI_API_KEY` is set (default `gpt-4o-mini`), otherwise Ollama (`llama3.2:latest`) as the local fallback; `AI_PROVIDER` can pin either. Keep the deterministic policy as the action selector, bound the graph context, keep provider keys out of client code, and return the neutral `AI_UNAVAILABLE` error when the provider is unreachable or its response fails validation.
 
 Keep `no_ai`, `external_ai`, and `integrated_ai` study conditions explicit and testable. Do not collect or expose personal data beyond what the approved study workflow needs.
 

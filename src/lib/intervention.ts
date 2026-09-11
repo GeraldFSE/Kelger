@@ -37,13 +37,17 @@ export type InterventionDecision = {
   policyVersion: string;
 };
 
+export type InterventionSource = "openai" | "ollama" | "policy";
+
 export type InterventionResponse = {
   decision: InterventionDecision;
   message: string | null;
-  source: "ollama" | "policy";
+  /** Which layer produced the message: a phrasing provider, or the policy alone (observe). */
+  source: InterventionSource;
   targetNodeIds?: string[];
   targetLinkIds?: string[];
   promptType?: IntegratedAIPromptType | null;
+  /** Provider model identifier, for the study trace. Absent when source is "policy". */
   model?: string;
   notice?: string;
 };
@@ -56,7 +60,6 @@ export const INTERVENTION_LADDER: readonly InterventionAction[] = [
 ] as const;
 
 export const POLICY_VERSION = "local-rules-v1";
-export const DEFAULT_OLLAMA_MODEL = "llama3.2:latest";
 
 const DIRECT_ANSWER_PATTERNS = [
   /\banswer key\b/i,

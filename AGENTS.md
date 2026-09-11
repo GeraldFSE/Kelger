@@ -28,7 +28,7 @@ The user request is the highest-priority product input. The research proposal is
 - shadcn/ui for accessible primitives and Tailwind CSS 3.4 for the initial styling baseline.
 - `@insforge/sdk` for user-scoped database, auth, storage, and realtime access.
 - InsForge Functions or a server-only route for privileged AI calls. Never place an admin key or LLM provider key in client code.
-- Local AI development uses the server-only `/api/intervention` route and Ollama, defaulting to the small `llama3.2:latest` model. The deterministic policy selects the action; Ollama phrases only that action. Keep an explicit fallback for machines without Ollama or when model output fails validation.
+- Integrated AI phrasing goes through the server-only `/api/intervention` route and the provider adapters in `src/lib/ai-provider.ts`. OpenAI (`OPENAI_API_KEY`, default `gpt-4o-mini`) is the primary provider; Ollama (`llama3.2:latest`) is the no-key local fallback selected by `AI_PROVIDER=auto`. The deterministic policy selects the action; the provider phrases only that action. When no provider is reachable or the output fails validation, return the neutral `AI_UNAVAILABLE` error rather than a substitute message.
 - No new Docker or Go runtime work unless a task explicitly asks for migration support or parity investigation.
 
 The existing `client/` and `server/` tree is migration reference material until the Next.js app is in place. Preserve useful domain logic and tests; do not add unrelated features to the legacy Go server.

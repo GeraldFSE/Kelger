@@ -321,12 +321,12 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
       if (payload.message) {
         setContextPanel("assistant");
         setPanelOpen(true);
-        announce(payload.source === "ollama" ? "Ollama guide response ready" : "Local guide response ready");
+        announce("Guide response ready");
       }
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return;
       if (controller.signal.aborted) return;
-      setInterventionError("The guide is unavailable. Make sure Ollama is running, then try again.");
+      setInterventionError("The guide is unavailable right now. Try again in a moment.");
       announce("The guide is unavailable");
     } finally {
       if (interventionAbortRef.current === controller) {
@@ -1943,11 +1943,11 @@ function AssistantPanel({ response, loading, error, questionOpen, setQuestionOpe
 
   return (
     <div className="assistant-panel">
-      <div className="assistant-line"><div><span className="eyebrow">Integrated guide · Ollama</span><h2>Support that stays with your reasoning.</h2></div></div>
+      <div className="assistant-line"><div><span className="eyebrow">Integrated guide</span><h2>Support that stays with your reasoning.</h2></div></div>
       {response?.message ? (
         <div className="assistant-card assistant-card--response">
           <p>{response.message}</p>
-          <span className="assistant-card-note">Grounded in the current model · {response.decision.action.replaceAll("_", " ")}{response.source === "ollama" && response.model ? ` · ${response.model}` : ""}</span>
+          <span className="assistant-card-note">Grounded in the current model · {response.decision.action.replaceAll("_", " ")}{response.source !== "policy" && response.model ? ` · ${response.model}` : ""}</span>
         </div>
       ) : (
         <div className="assistant-card">

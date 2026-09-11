@@ -20,7 +20,7 @@ All conditions use the same inventory task, project editor, collaborators, diagn
 | --- | --- | --- |
 | `no_ai` | Collaborative Simfella without AI support. | The only control condition. |
 | `external_ai` | Simfella plus ordinary ChatGPT in a separate window. In the first pilot, learners do not provide model files or screenshots to ChatGPT. | Tests generic external AI access. |
-| `integrated_ai` | Simfella's server-side Ollama route receives bounded model context and can return concise guidance plus node/link targets for visual highlighting. | Tests model-aware integration against both baselines. |
+| `integrated_ai` | Simfella's server-side guide route receives bounded model context and can return concise guidance plus node/link targets for visual highlighting. Phrasing uses OpenAI, with Ollama as the local no-key fallback. | Tests model-aware integration against both baselines. |
 
 Study assignments are team-level: `sessionId`, `teamId`, `condition`, `taskVersion`, and `assignedAt`. An explicit project assignment is the default for that project; users without an explicit project assignment start in the `no_ai` control condition. A user override is available for facilitator testing, but must not silently split one team across conditions.
 
@@ -37,9 +37,9 @@ Study assignments are team-level: `sessionId`, `teamId`, `condition`, `taskVersi
 
 ## Integrated AI boundary
 
-The deterministic local policy selects one approved prompt type: `metacognitive`, `socratic`, `targeted_hint`, or `explanation`. Ollama only phrases that bounded action. The assistant gives one useful idea at a time, redirects direct answer-key requests to a Socratic question or narrow hint, and may answer general Systems Thinking questions when they do not ask for the task solution. It never returns a complete model or step-by-step answer in one response. The API returns `message`, `targetNodeIds`, `targetLinkIds`, and `promptType`; target IDs are checked against the submitted model before rendering. The Studio shows a neutral unavailable error when Ollama cannot respond and does not substitute a hidden rule-based learner message.
+The deterministic local policy selects one approved prompt type: `metacognitive`, `socratic`, `targeted_hint`, or `explanation`. The configured provider only phrases that bounded action. The assistant gives one useful idea at a time, redirects direct answer-key requests to a Socratic question or narrow hint, and may answer general Systems Thinking questions when they do not ask for the task solution. It never returns a complete model or step-by-step answer in one response. The API returns `message`, `targetNodeIds`, `targetLinkIds`, and `promptType`; target IDs are checked against the submitted model before rendering. The Studio shows a neutral unavailable error when the provider cannot respond and does not substitute a hidden rule-based learner message.
 
-The current development model is `llama3.2:latest`, configured server-side through `OLLAMA_MODEL`. Provider keys and privileged clients must never enter browser code.
+Provider selection is server-side (`src/lib/ai-provider.ts`): `AI_PROVIDER=auto` uses OpenAI (`OPENAI_MODEL`, default `gpt-4o-mini`) when `OPENAI_API_KEY` is set and otherwise Ollama (`OLLAMA_MODEL`, default `llama3.2:latest`). Record the resolved provider and model with every study trace so the pilot can report which model produced each message. Provider keys and privileged clients must never enter browser code.
 
 ## Facilitator workflow
 

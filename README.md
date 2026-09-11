@@ -34,7 +34,7 @@ pnpm dev
 
 Open [http://localhost:3000](http://localhost:3000), sign in, and create a project. Without InsForge, the prototype uses a browser-local email/password account and same-origin collaboration. This is a development access gate, not production authentication.
 
-For integrated AI, start Ollama locally. The default low-resource model is `llama3.2:latest`; configure `OLLAMA_MODEL` and optionally `OLLAMA_BASE_URL` in `.env.local`. The browser calls only `/api/intervention`; the Ollama provider remains server-side. If Ollama is unavailable or its response fails validation, the Studio shows an unavailable error and supplies no hidden substitute AI message.
+For integrated AI, set `OPENAI_API_KEY` in `.env.local` (default model `gpt-4o-mini`, configurable with `OPENAI_MODEL`). Without a key, `AI_PROVIDER=auto` falls back to a local Ollama instance (`llama3.2:latest`, configurable with `OLLAMA_MODEL` and `OLLAMA_BASE_URL`). The browser calls only `/api/intervention`; the provider adapters in `src/lib/ai-provider.ts` and the key stay server-side. If the provider is unavailable or its response fails validation, the Studio shows a neutral unavailable error and supplies no hidden substitute AI message. See `.env.example` for every variable.
 
 ## Checks
 

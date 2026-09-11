@@ -504,7 +504,7 @@ Success means the pilot is runnable. It does not mean that any hypothesis has be
 - Initial parameter values and assessed ranges.
 - Participant count and team size.
 - External ChatGPT model and version.
-- Integrated AI model and version.
+- Integrated AI model and version: decided as OpenAI `gpt-4o-mini` via the server-only provider layer (`OPENAI_MODEL` may pin a version), with local Ollama `llama3.2:latest` as the no-key development fallback. The resolved provider and model are recorded per response.
 - Whether external conversations can be collected consistently.
 - Hosting and persistence approach.
 - Whether the existing backend can be retained.

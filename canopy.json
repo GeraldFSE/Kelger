@@ -114,7 +114,7 @@
       "label": "AI phrasing layer",
       "tech": "Server-only LLM call",
       "brand": "generic-server",
-      "purpose": "Server-only Ollama phrasing constrained by policy and targets",
+      "purpose": "Server-only OpenAI/Ollama phrasing constrained by policy and targets",
       "x": 1040,
       "y": 120
     },
