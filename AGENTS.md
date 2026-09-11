@@ -25,7 +25,7 @@ The user request is the highest-priority product input. The research proposal is
 - Next.js App Router and TypeScript.
 - Client-only React Flow canvas (`@xyflow/react`), preserving the existing Simfella graph behavior where it is sound.
 - React state in the current prototype; keep domain state portable so Zustand can be introduced only if editor-state complexity warrants it.
-- shadcn/ui for accessible primitives and Tailwind CSS 3.4 for the initial styling baseline.
+- shadcn/ui for accessible primitives and Tailwind CSS 3.4 for the initial styling baseline. Components under `src/components/ui/` are generated with `pnpm dlx shadcn@latest add <name>` and then re-themed to the Ink / Mist / Panel tokens (the project defines no `--card`/`--muted` HSL variables), so keep new ones in that style; the Guide panel is the reference for a shadcn-composed surface. Toolbar tooltips use the existing transitions.dev `.t-tt` pattern rather than Radix Tooltip.
 - `@insforge/sdk` for user-scoped database, auth, storage, and realtime access.
 - InsForge Functions or a server-only route for privileged AI calls. Never place an admin key or LLM provider key in client code.
 - Integrated AI phrasing goes through the server-only `/api/intervention` route and the provider adapters in `src/lib/ai-provider.ts`. OpenAI (`OPENAI_API_KEY`, default `gpt-4o-mini`) is the primary provider; Ollama (`llama3.2:latest`) is the no-key local fallback selected by `AI_PROVIDER=auto`. The deterministic policy selects the action; the provider phrases only that action. When no provider is reachable or the output fails validation, return the neutral `AI_UNAVAILABLE` error rather than a substitute message.

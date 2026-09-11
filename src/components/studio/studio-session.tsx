@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { useAuth } from "@/app/providers";
 import { PresenceAvatarGlyph } from "@/components/presence-avatar";
 import { SiteNav } from "@/components/site-nav";
+import { AssistantPanel, type GuideTurn } from "@/components/studio/assistant-panel";
 import { GraphCanvas } from "@/components/studio/graph-canvas";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -33,10 +34,6 @@ type ContextPanel = "inspector" | "issues" | "assistant";
 type HighlightSource = "guide" | "issue";
 type CanvasHighlight = { nodeIds: string[]; edgeIds: string[]; source: HighlightSource; revision: number };
 type FocusRequest = { nodeIds: string[]; token: number };
-type GuideTurn =
-  | { id: string; role: "learner"; kind: "question" | "step" | "simulation"; text: string; at: string }
-  | { id: string; role: "guide"; text: string; highlightNames: string[]; source: GuideResponse["source"]; model: string; at: string };
-
 const MAX_GUIDE_TURNS = 12;
 
 function createTurnId() {
@@ -2106,82 +2103,3 @@ function IssuesPanel({ diagnostics, onFocus }: { diagnostics: Diagnostic[]; onFo
   );
 }
 
-function AssistantPanel({ thread, loading, error, onRequest, highlightedNodes, highlightedEdges, onFocusHighlight, onClearHighlight }: { thread: GuideTurn[]; loading: boolean; error: string; onRequest: (options: { trigger: GuideTrigger; question?: string }) => void; highlightedNodes: GraphNode[]; highlightedEdges: GraphEdge[]; onFocusHighlight: () => void; onClearHighlight: () => void }) {
-  const [question, setQuestion] = useState("");
-  const logRef = useRef<HTMLDivElement>(null);
-  const hasHighlight = highlightedNodes.length > 0 || highlightedEdges.length > 0;
-
-  useEffect(() => {
-    const log = logRef.current;
-    if (!log) return;
-    log.scrollTop = log.scrollHeight;
-  }, [thread.length, loading, error]);
-
-  function submitQuestion() {
-    const nextQuestion = question.trim();
-    if (!nextQuestion || loading) return;
-    onRequest({ trigger: "request", question: nextQuestion });
-    setQuestion("");
-  }
-
-  return (
-    <div className="assistant-panel">
-      <div className="assistant-line"><div><span className="eyebrow">Integrated guide</span><h2>One step at a time.</h2></div></div>
-
-      <div className="guide-thread" ref={logRef} role="log" aria-live="polite" aria-relevant="additions" aria-label="Guide conversation">
-        {!thread.length ? (
-          <div className="assistant-card">
-            <p>Ask about a variable, arrow, feedback loop, or simulation result. The guide reads the current model and gives one step at a time.</p>
-            <span className="assistant-card-note">Nothing is sent until you ask.</span>
-          </div>
-        ) : null}
-        {thread.map((turn) => turn.role === "learner" ? (
-          <div key={turn.id} className={cn("guide-turn guide-turn--learner", turn.kind !== "question" && "guide-turn--event")}>
-            <span className="guide-turn-role">{turn.kind === "question" ? "You asked" : "You"}</span>
-            <p>{turn.text}</p>
-          </div>
-        ) : (
-          <div key={turn.id} className="guide-turn guide-turn--guide">
-            <span className="guide-turn-role">Guide</span>
-            <p>{turn.text}</p>
-            {turn.highlightNames.length ? <span className="guide-turn-meta">Looking at {turn.highlightNames.join(", ")}</span> : null}
-          </div>
-        ))}
-        {loading ? <div className="assistant-loading" role="status"><LoaderCircle className="spin-icon" size={14} /> Reading the current model…</div> : null}
-        {error ? <div className="assistant-error" role="alert">{error}</div> : null}
-      </div>
-
-      {hasHighlight ? (
-        <div className="assistant-highlights">
-          <span className="assistant-highlights-label">Highlighted on canvas</span>
-          <ul className="assistant-highlight-list" aria-label="Highlighted model elements">
-            {highlightedNodes.map((node) => <li key={node.id}>{node.label.replace(/\s+/g, " ").trim()}</li>)}
-            {highlightedEdges.map((edge) => <li key={edge.id}>{edge.label?.trim() || "an arrow"}</li>)}
-          </ul>
-          <div className="assistant-highlight-actions">
-            <Button type="button" size="sm" variant="secondary" onClick={onFocusHighlight}>Focus on canvas</Button>
-            <Button type="button" size="sm" variant="ghost" onClick={onClearHighlight}>Clear highlight</Button>
-          </div>
-        </div>
-      ) : null}
-
-      <div className="assistant-actions">
-        <Button size="sm" variant="secondary" onClick={() => onRequest({ trigger: "request" })} disabled={loading}>{thread.length ? "Next step" : "Ask for a step"}</Button>
-      </div>
-
-      <div className="assistant-input-wrap">
-        <label htmlFor="guide-question">Ask the guide</label>
-        <Textarea id="guide-question" rows={2} value={question} onChange={(event) => setQuestion(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); submitQuestion(); } }} placeholder="What happens if the delay gets longer?" disabled={loading} aria-describedby="guide-question-hint" />
-        <div className="assistant-input-actions">
-          <Button size="sm" onClick={submitQuestion} disabled={loading || !question.trim()}>Send</Button>
-          <span className="assistant-input-hint" id="guide-question-hint"><Kbd className="tooltip-kbd">⌘ Enter</Kbd> to send</span>
-        </div>
-      </div>
-      <p className="assistant-privacy"><ShieldIcon /> The guide reads the current model and your recent messages, responds only when you ask or run a simulation, and never edits the model.</p>
-    </div>
-  );
-}
-
-function ShieldIcon() {
-  return <span className="shield-icon" aria-hidden="true">✦</span>;
-}
