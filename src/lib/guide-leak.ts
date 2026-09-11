@@ -21,7 +21,8 @@ export type TaskLeakPatterns = {
 const EQUATION_LITERAL = /[A-Za-z_][A-Za-z0-9_ ]*\s*=\s*[A-Za-z0-9_(]|[A-Za-z0-9_)]\s*[*/^]\s*[A-Za-z0-9_(]/;
 /** Numbered or bulleted lines. */
 const LIST_MARKERS = /(?:^|\n)\s*(?:\d+[.)]|[-*•])\s/;
-const LINK_VERB = /\b(?:connect|link|arrow|draw|add|point|feed|flow)\w*\b/i;
+/** Only explicit drawing instructions count as handing over a required link; describing that two things relate is allowed. */
+const LINK_VERB = /\b(?:connect|link|draw|add(?:ing)?\s+(?:an?\s+)?(?:arrow|link|connection)|arrow\s+from)\b/i;
 
 function sentences(message: string) {
   return message.split(/(?<=[.!?])\s+/).map((part) => part.trim()).filter(Boolean);

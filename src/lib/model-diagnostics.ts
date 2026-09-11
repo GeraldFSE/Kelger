@@ -8,7 +8,17 @@ import { checkExpression, normalizeIdentifier } from "@/lib/simulation";
  * the elements it is about so guidance can be grounded and highlighted.
  */
 
-export type DiagnosticSeverity = "error" | "warning";
+/** `info` is a tip (nothing is wrong); it sorts last and never blocks anything. */
+export type DiagnosticSeverity = "error" | "warning" | "info";
+
+export type DiagramMode = "cld" | "sfd";
+
+/** A model with no stocks and no flows is still a causal loop diagram. */
+export function inferDiagramMode(nodes: GraphNode[], edges: GraphEdge[]): DiagramMode {
+  const hasStock = nodes.some((node) => node.kind === "stock" || node.kind === "flow" || node.kind === "cloud");
+  const hasFlowEdge = edges.some((edge) => edge.kind === "flow");
+  return hasStock || hasFlowEdge ? "sfd" : "cld";
+}
 
 export type DiagnosticCode =
   | "stock_missing_initial"
@@ -53,7 +63,7 @@ export function normalizeDiagnostics(value: unknown): Diagnostic[] {
   const diagnostics: Diagnostic[] = [];
   for (const item of value.slice(0, MAX_DIAGNOSTICS)) {
     if (!isRecord(item) || typeof item.code !== "string" || !item.code.trim() || typeof item.message !== "string" || !item.message.trim()) continue;
-    if (item.severity !== "error" && item.severity !== "warning") continue;
+    if (item.severity !== "error" && item.severity !== "warning" && item.severity !== "info") continue;
     diagnostics.push({
       code: item.code.slice(0, 60) as DiagnosticCode,
       severity: item.severity,
@@ -101,7 +111,7 @@ function findCycle(ids: Iterable<string>, adjacency: Map<string, string[]>): str
 }
 
 export function severityRank(severity: DiagnosticSeverity) {
-  return severity === "error" ? 0 : 1;
+  return severity === "error" ? 0 : severity === "warning" ? 1 : 2;
 }
 
 export function sortDiagnostics(diagnostics: Diagnostic[]) {

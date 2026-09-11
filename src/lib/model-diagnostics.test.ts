@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { GraphEdge, GraphNode } from "@/lib/demo-model";
-import { diagnoseModel, normalizeDiagnostics, simulationErrorDiagnostics } from "@/lib/model-diagnostics";
+import { diagnoseModel, inferDiagramMode, normalizeDiagnostics, simulationErrorDiagnostics, sortDiagnostics } from "@/lib/model-diagnostics";
 import { checkExpression } from "@/lib/simulation";
 
 function node(id: string, kind: GraphNode["kind"], extra: Partial<GraphNode> = {}): GraphNode {
@@ -134,5 +134,23 @@ describe("normalizeDiagnostics", () => {
     expect(simulationErrorDiagnostics(["Demand: Division by zero at time 3."])).toEqual([
       { code: "simulation_error", severity: "error", message: "Demand: Division by zero at time 3.", nodeIds: [], linkIds: [] },
     ]);
+  });
+});
+
+describe("inferDiagramMode", () => {
+  it("treats a model without stocks, flows, or clouds as a CLD", () => {
+    expect(inferDiagramMode([node("a", "variable"), node("b", "variable")], [{ id: "ab", from: "a", to: "b", polarity: "+" }])).toBe("cld");
+    expect(inferDiagramMode([node("a", "variable"), node("s", "stock")], [])).toBe("sfd");
+    expect(inferDiagramMode([node("a", "variable"), node("c", "cloud")], [])).toBe("sfd");
+    expect(inferDiagramMode([], [])).toBe("cld");
+  });
+
+  it("sorts tips after warnings and keeps them through normalization", () => {
+    const sorted = sortDiagnostics([
+      { code: "task:cld_ready_for_sfd", severity: "info", message: "tip", nodeIds: [], linkIds: [] },
+      { code: "node_disconnected", severity: "warning", message: "w", nodeIds: [], linkIds: [] },
+    ]);
+    expect(sorted.map((diagnostic) => diagnostic.severity)).toEqual(["warning", "info"]);
+    expect(normalizeDiagnostics([{ code: "x", severity: "info", message: "tip", nodeIds: [], linkIds: [] }])).toHaveLength(1);
   });
 });

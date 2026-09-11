@@ -30,7 +30,7 @@ describe("checkLeak accepts ordinary guidance", () => {
   });
 
   it("passes everything except task patterns when no task key is supplied", () => {
-    expect(reason("Order rate should feed back into Inventory so the loop closes.", null)).toBe("ok");
+    expect(reason("Connect Inventory to Order rate so the loop closes.", null)).toBe("ok");
   });
 });
 
@@ -46,8 +46,11 @@ describe("checkLeak rejects answer hand-overs", () => {
   });
 
   it("rejects the task key's required links and equation shapes", () => {
-    expect(reason("Order rate should feed back into Inventory so the loop closes.")).toBe("task_key_link");
+    expect(reason("Connect Inventory to Order rate so the loop closes.")).toBe("task_key_link");
     expect(reason("Draw an arrow from Target inventory to Order rate.")).toBe("task_key_link");
+    expect(reason("Add a link between Inventory and Order rate.")).toBe("task_key_link");
+    // Describing the relationship without the drawing instruction is a hint, not a hand-over.
+    expect(reason("Order rate does not react to Inventory yet; think about what information it should respond to.")).toBe("ok");
     expect(reason("Use the gap between target inventory minus inventory divided by the delay.")).toBe("task_key_equation");
   });
 

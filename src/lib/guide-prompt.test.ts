@@ -56,6 +56,27 @@ describe("buildGuideMessages", () => {
     expect(context.simulationRuns).toHaveLength(6);
   });
 
+  it("tells the model which diagram mode the learner is in", () => {
+    const warning: Diagnostic = { code: "task:cld_missing_loop", severity: "warning", message: "No loop yet.", nodeIds: [], linkIds: [] };
+    const cld = buildGuideMessages(request({ nodes: [node("a", "Demand", "variable"), node("b", "Orders", "variable")], edges: [] }), [warning]).at(-1)!.content;
+    expect(cld).toContain("Diagram mode: CLD");
+    expect(cld).toContain("Do not tell them to add stocks or flows");
+    expect(cld).toContain("Most important finding right now: No loop yet.");
+    expect(cld).toContain('"diagramMode":"cld"');
+    const sfd = buildGuideMessages(request(), diagnostics).at(-1)!.content;
+    expect(sfd).toContain("Diagram mode: SFD");
+  });
+
+  it("states whether anything is wrong so a clean model is not told it is missing something", () => {
+    const clean = buildGuideMessages(request(), [{ code: "task:cld_ready_for_sfd", severity: "info", message: "The loop is complete.", nodeIds: [], linkIds: [] }]).at(-1)!.content;
+    expect(clean).toContain("found nothing missing or wrong");
+    expect(clean).toContain("Suggested next step from the editor, to relay in your own words: The loop is complete.");
+    expect(clean).not.toContain("Diagram mode:");
+    const flawed = buildGuideMessages(request(), diagnostics).at(-1)!.content;
+    expect(flawed).toContain("Diagram mode: SFD");
+    expect(flawed).toContain("Most important finding right now: Inventory has no outflow.");
+  });
+
   it("keeps the system prompt on the one-step, no-answer rules", () => {
     expect(GUIDE_SYSTEM_PROMPT).toContain("one useful step at a time");
     expect(GUIDE_SYSTEM_PROMPT).toContain("do not give the exact equation");

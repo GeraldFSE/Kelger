@@ -2096,9 +2096,9 @@ function IssuesPanel({ diagnostics, onFocus }: { diagnostics: Diagnostic[]; onFo
       </div>
       <div className="issue-list" role="list" aria-label="Model issues">
         {diagnostics.map((diagnostic, index) => (
-          <Button key={`${diagnostic.code}-${index}`} type="button" variant="ghost" size="sm" className={cn("issue-item", diagnostic.severity === "error" ? "issue-item--error" : "issue-item--warning")} onClick={() => onFocus(diagnostic)} role="listitem">
-            <span className="issue-severity" aria-hidden="true">{diagnostic.severity === "error" ? "!" : "·"}</span>
-            <span><strong>{diagnostic.severity === "error" ? "Error" : "Note"}</strong><small>{diagnostic.message}</small></span>
+          <Button key={`${diagnostic.code}-${index}`} type="button" variant="ghost" size="sm" className={cn("issue-item", diagnostic.severity === "error" ? "issue-item--error" : diagnostic.severity === "info" ? "issue-item--info" : "issue-item--warning")} onClick={() => onFocus(diagnostic)} role="listitem">
+            <span className="issue-severity" aria-hidden="true">{diagnostic.severity === "error" ? "!" : diagnostic.severity === "info" ? "i" : "·"}</span>
+            <span><strong>{diagnostic.severity === "error" ? "Error" : diagnostic.severity === "info" ? "Tip" : "Note"}</strong><small>{diagnostic.message}</small></span>
           </Button>
         ))}
       </div>

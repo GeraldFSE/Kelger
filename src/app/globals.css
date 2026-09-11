@@ -926,6 +926,7 @@ button {
 .issue-item--error .issue-severity { background: var(--ink); border-color: var(--ink); color: #fff; }
 .issue-item--error { border-left: 3px solid var(--ink); }
 .issue-item--warning { border-left: 3px dashed #afafaf; }
+.issue-item--info { border-left: 3px dotted #afafaf; }
 .studio-issues-button { height: 2.25rem; gap: .35rem; padding: 0 .6rem; color: var(--ink-soft); font-size: .78rem; }
 .studio-issues-button.has-errors { color: var(--ink); }
 .studio-issues-button .context-count { margin-left: 0; }

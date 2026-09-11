@@ -1,6 +1,6 @@
 import type { ChatMessage } from "@/lib/ai-provider";
 import type { GuideRequest } from "@/lib/guide";
-import type { Diagnostic } from "@/lib/model-diagnostics";
+import { inferDiagramMode, type Diagnostic } from "@/lib/model-diagnostics";
 
 /**
  * MVP prompt: one fixed system message, the recent chat history as real
@@ -40,11 +40,17 @@ export const GUIDE_SYSTEM_PROMPT = [
 
 export const NEXT_STEP_PROMPT = "Give me the next step.";
 
+const MODE_GUIDANCE = {
+  cld: "Diagram mode: CLD (causal loop diagram, no stocks yet). Stay at the causal-loop level: talk about variables, arrows and their signs, and loops. Do not tell them to add stocks or flows.",
+  sfd: "Diagram mode: SFD (stock and flow). Talk about the stock, its flows, the equations, and how the feedback and delay affect the simulation.",
+} as const;
+
 /** Bounded JSON view of the model the guide reasons over. */
 export function guideContext(request: GuideRequest, diagnostics: Diagnostic[]) {
   const nodes = request.nodes.slice(0, 80).map((node) => ({ id: node.id, label: node.label, kind: node.kind, equation: node.equation, initialValue: node.initialValue, units: node.units }));
   const links = request.edges.slice(0, 160).map((edge) => ({ id: edge.id, from: edge.from, to: edge.to, kind: edge.kind, polarity: edge.polarity, label: edge.label, equation: edge.equation, units: edge.units }));
   return {
+    diagramMode: inferDiagramMode(request.nodes, request.edges),
     modelRevision: request.modelRevision ?? null,
     taskStage: request.taskStage ?? null,
     selectedNodeId: request.selectedNodeId ?? null,
@@ -59,7 +65,18 @@ export function guideContext(request: GuideRequest, diagnostics: Diagnostic[]) {
 /** system → prior turns (newest 12, already bounded by the normalizer) → current user message. */
 export function buildGuideMessages(request: GuideRequest, diagnostics: Diagnostic[]): ChatMessage[] {
   const question = request.question?.trim() || (request.trigger === "simulation" ? "I just ran a simulation. What should I look at in the result?" : NEXT_STEP_PROMPT);
-  const user = [`Question: ${question}`, `Current model (JSON):`, JSON.stringify(guideContext(request, diagnostics))].join("\n\n");
+  const context = guideContext(request, diagnostics);
+  const tips = diagnostics.filter((diagnostic) => diagnostic.severity === "info");
+  const nothingWrong = tips.length === diagnostics.length;
+  // A clean model gets no mode checklist (a small model will otherwise "find" the
+  // checklist items missing); it gets the editor's own tip to relay instead.
+  const guidance = nothingWrong
+    ? [
+      "The editor checked this model and found nothing missing or wrong. Do not say anything is missing.",
+      ...(tips.length ? [`Suggested next step from the editor, to relay in your own words: ${tips.map((tip) => tip.message).join(" ")}`] : ["Answer the question, or suggest what the learner could test or simulate next."]),
+    ].join(" ")
+    : `${MODE_GUIDANCE[context.diagramMode]} Most important finding right now: ${diagnostics[0].message} If the learner asked a general Systems Thinking question (what something is, why something happens, an example), answer that question and ignore the finding. Otherwise base your step on the finding: say what to look at or what is missing in general terms, without naming the exact link to draw or the equation to write, and do not claim anything else is missing.`;
+  const user = [`Question: ${question}`, guidance, `Current model (JSON):`, JSON.stringify(context)].join("\n\n");
   return [
     { role: "system", content: GUIDE_SYSTEM_PROMPT },
     ...request.history.map((turn) => ({ role: turn.role, content: turn.content })),
