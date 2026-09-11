@@ -53,7 +53,7 @@ export type GuideErrorResponse = {
   detail: string;
 };
 
-export const MAX_GUIDE_HISTORY = 12;
+export const MAX_GUIDE_HISTORY = 6;
 export const MAX_GUIDE_NODES = 120;
 export const MAX_GUIDE_EDGES = 240;
 export const MAX_QUESTION_LENGTH = 1000;

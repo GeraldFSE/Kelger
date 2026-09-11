@@ -70,7 +70,7 @@ Stocks are state variables with an initial level. Flow equations are evaluated a
 flowchart TD
     Event[Explicit help request or simulation]
     Context[Structured project context<br/>graph + revision + task state]
-    History[Chat history<br/>newest 12 turns]
+    History[Chat history<br/>newest 6 turns]
     Prompt[One system prompt<br/>+ model JSON]
     Phrase[Server-side chat<br/>OpenAI or Ollama]
     Leak[Thin leak check]
@@ -85,7 +85,7 @@ flowchart TD
     Leak --> Trace
 ```
 
-The MVP guide has no policy layer. `src/lib/guide-prompt.ts` builds `[system, ...history, user]`: one fixed system prompt (one useful step per reply, never the complete model or exact equation, JSON reply with highlight IDs) followed by the newest twelve chat turns and a user message carrying the question plus the model as JSON. Diagnostics are computed by `src/lib/model-diagnostics.ts` as structured, ID-bearing entries, recomputed on every request with the server-only task-key checks from `src/lib/task-keys/`, and included in that JSON so the model reads facts rather than inferring them.
+The MVP guide has no policy layer. `src/lib/guide-prompt.ts` builds `[system, ...history, user]`: one fixed system prompt (one useful step per reply, never the complete model or exact equation, JSON reply with highlight IDs) followed by the newest six chat turns and a user message carrying the question plus the model as JSON. The JSON omits absent fields and empty lists and carries at most the top three diagnostics, because prompt-reading time dominates a local model's latency; Ollama requests use `keep_alive: "30m"` so the weights stay loaded between turns. Diagnostics are computed by `src/lib/model-diagnostics.ts` as structured, ID-bearing entries, recomputed on every request with the server-only task-key checks from `src/lib/task-keys/`, and included in that JSON so the model reads facts rather than inferring them.
 
 `/api/intervention` validates and bounds the request (`src/lib/guide.ts`), calls the provider through `src/lib/ai-provider.ts` (Ollama `/api/chat` or OpenAI `/chat/completions` with the same message array and JSON-schema output), parses the reply, runs `src/lib/guide-leak.ts` (written-out equation, step list, task-key link or equation shape), and filters highlight IDs against the submitted model. A leak or a provider failure returns the neutral `AI_UNAVAILABLE` error with a failure stage for the trace; there is no retry and no hidden rule-based learner message. The response records which provider and model produced the text.
 

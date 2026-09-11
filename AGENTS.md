@@ -62,7 +62,7 @@ The existing `client/` and `server/` tree is migration reference material until 
 
 ## AI and research guardrails
 
-- The integrated guide is a single-prompt chat flow (`src/lib/guide.ts`, `guide-prompt.ts`, `guide-leak.ts`): question + newest twelve chat turns + live model JSON in, one message + highlight IDs out. There is no policy ladder in the MVP; the fixed system prompt asks for one useful step per reply and forbids the complete model or exact equation.
+- The integrated guide is a single-prompt chat flow (`src/lib/guide.ts`, `guide-prompt.ts`, `guide-leak.ts`): question + newest six chat turns + live model JSON in, one message + highlight IDs out. There is no policy ladder in the MVP; the fixed system prompt asks for one useful step per reply and forbids the complete model or exact equation.
 - Keep the thin leak check (`checkLeak`) and the neutral `AI_UNAVAILABLE` error; do not add a retry that rephrases a rejected reply into learner-facing text.
 - Non-integrated conditions must still get no guide: the route returns 403 and the Guide tab is not mounted.
 - LLM output must be grounded in structured model/project context and must not generate a complete model or silently edit one.

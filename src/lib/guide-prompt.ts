@@ -45,24 +45,40 @@ const MODE_GUIDANCE = {
   sfd: "Diagram mode: SFD (stock and flow). Talk about the stock, its flows, the equations, and how the feedback and delay affect the simulation.",
 } as const;
 
-/** Bounded JSON view of the model the guide reasons over. */
+/** Drops undefined/null/empty-array fields so optional data does not cost prompt tokens. */
+function compact<T extends Record<string, unknown>>(record: T): Partial<T> {
+  const out: Partial<T> = {};
+  for (const [key, value] of Object.entries(record)) {
+    if (value === undefined || value === null || (Array.isArray(value) && value.length === 0)) continue;
+    out[key as keyof T] = value as T[keyof T];
+  }
+  return out;
+}
+
+/** Only the top few findings are sent; the prompt text already quotes the first one and their IDs anchor highlights. */
+const MAX_CONTEXT_DIAGNOSTICS = 3;
+
+/**
+ * Bounded JSON view of the model the guide reasons over. Kept lean on purpose:
+ * prompt-reading time dominates a local model's latency, so absent fields are
+ * omitted rather than sent as null.
+ */
 export function guideContext(request: GuideRequest, diagnostics: Diagnostic[]) {
-  const nodes = request.nodes.slice(0, 80).map((node) => ({ id: node.id, label: node.label, kind: node.kind, equation: node.equation, initialValue: node.initialValue, units: node.units }));
-  const links = request.edges.slice(0, 160).map((edge) => ({ id: edge.id, from: edge.from, to: edge.to, kind: edge.kind, polarity: edge.polarity, label: edge.label, equation: edge.equation, units: edge.units }));
+  const nodes = request.nodes.slice(0, 80).map((node) => compact({ id: node.id, label: node.label, kind: node.kind, equation: node.equation, initialValue: node.initialValue, units: node.units }));
+  const links = request.edges.slice(0, 160).map((edge) => compact({ id: edge.id, from: edge.from, to: edge.to, kind: edge.kind, polarity: edge.polarity, label: edge.label, equation: edge.equation, units: edge.units }));
   return {
     diagramMode: inferDiagramMode(request.nodes, request.edges),
-    modelRevision: request.modelRevision ?? null,
-    taskStage: request.taskStage ?? null,
-    selectedNodeId: request.selectedNodeId ?? null,
-    learnerPrediction: request.learnerPrediction ?? null,
+    ...compact({ modelRevision: request.modelRevision, taskStage: request.taskStage, selectedNodeId: request.selectedNodeId, learnerPrediction: request.learnerPrediction }),
     nodes,
     links,
-    diagnostics: diagnostics.map((diagnostic) => ({ code: diagnostic.code, severity: diagnostic.severity, message: diagnostic.message, nodeIds: diagnostic.nodeIds, linkIds: diagnostic.linkIds })),
-    simulationRuns: (request.simulationRuns ?? []).slice(-6),
+    ...compact({
+      diagnostics: diagnostics.slice(0, MAX_CONTEXT_DIAGNOSTICS).map((diagnostic) => compact({ code: diagnostic.code, severity: diagnostic.severity, message: diagnostic.message, nodeIds: diagnostic.nodeIds, linkIds: diagnostic.linkIds })),
+      simulationRuns: (request.simulationRuns ?? []).slice(-6),
+    }),
   };
 }
 
-/** system → prior turns (newest 12, already bounded by the normalizer) → current user message. */
+/** system → prior turns (newest 6, already bounded by the normalizer) → current user message. */
 export function buildGuideMessages(request: GuideRequest, diagnostics: Diagnostic[]): ChatMessage[] {
   const question = request.question?.trim() || (request.trigger === "simulation" ? "I just ran a simulation. What should I look at in the result?" : NEXT_STEP_PROMPT);
   const context = guideContext(request, diagnostics);

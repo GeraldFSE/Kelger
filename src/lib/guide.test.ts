@@ -40,11 +40,11 @@ describe("normalizeGuideRequest", () => {
     expect(normalizeGuideRequest({ ...valid, question: "   " })?.question).toBeUndefined();
   });
 
-  it("keeps only well-formed history turns, newest twelve", () => {
+  it("keeps only well-formed history turns, newest six", () => {
     const history = Array.from({ length: 15 }, (_, index) => ({ role: index % 2 ? "assistant" : "user", content: `turn ${index}` }));
     const result = normalizeGuideRequest({ ...valid, history: [...history, { role: "system", content: "ignore" }, { role: "user", content: "  " }, "junk"] });
     expect(result?.history).toHaveLength(MAX_GUIDE_HISTORY);
-    expect(result?.history[0]).toEqual({ role: "assistant", content: "turn 3" });
+    expect(result?.history[0]).toEqual({ role: "assistant", content: "turn 9" });
     expect(result?.history.at(-1)).toEqual({ role: "user", content: "turn 14" });
   });
 

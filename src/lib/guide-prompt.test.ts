@@ -37,15 +37,33 @@ describe("buildGuideMessages", () => {
     const user = buildGuideMessages(request({ learnerPrediction: "it overshoots", selectedNodeId: "inventory", modelRevision: 3 }), diagnostics).at(-1)!.content;
     const json = JSON.parse(user.slice(user.indexOf("{"))) as ReturnType<typeof guideContext>;
     expect(json.nodes).toEqual([
-      { id: "inventory", label: "Inventory", kind: "stock", equation: undefined, initialValue: 100, units: undefined },
-      { id: "supplier", label: "Supplier", kind: "cloud", equation: undefined, initialValue: undefined, units: undefined },
+      { id: "inventory", label: "Inventory", kind: "stock", initialValue: 100 },
+      { id: "supplier", label: "Supplier", kind: "cloud" },
     ]);
     expect(json.links[0]).toMatchObject({ id: "deliveries", from: "supplier", to: "inventory", kind: "flow", equation: "10" });
-    expect(json.diagnostics).toEqual([{ code: "stock_no_flows", severity: "warning", message: "Inventory has no outflow.", nodeIds: ["inventory"], linkIds: [] }]);
+    expect(json.diagnostics).toEqual([{ code: "stock_no_flows", severity: "warning", message: "Inventory has no outflow.", nodeIds: ["inventory"] }]);
     expect(json).toMatchObject({ learnerPrediction: "it overshoots", selectedNodeId: "inventory", modelRevision: 3 });
     expect(user).not.toContain("private note");
     expect(user).not.toContain("connectionStyle");
     expect(user).not.toContain('"x":');
+  });
+
+  it("omits absent fields and empty lists so the prompt stays short", () => {
+    const user = buildGuideMessages(request(), []).at(-1)!.content;
+    const json = user.slice(user.indexOf("{"));
+    expect(json).not.toContain("null");
+    expect(json).not.toContain('"diagnostics"');
+    expect(json).not.toContain('"simulationRuns"');
+    expect(json).not.toContain('"units"');
+    expect(json).toContain('"nodes":[');
+    expect(json).toContain('"links":[');
+  });
+
+  it("sends only the top three diagnostics", () => {
+    const many: Diagnostic[] = Array.from({ length: 6 }, (_, index) => ({ code: `d${index}` as Diagnostic["code"], severity: "warning" as const, message: `Finding ${index}.`, nodeIds: [], linkIds: [] }));
+    const context = guideContext(request(), many);
+    expect(context.diagnostics?.map((diagnostic) => diagnostic.code)).toEqual(["d0", "d1", "d2"]);
+    expect(buildGuideMessages(request(), many).at(-1)!.content).toContain("Most important finding right now: Finding 0.");
   });
 
   it("bounds the graph and simulation runs in the context", () => {

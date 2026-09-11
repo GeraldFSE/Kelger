@@ -156,7 +156,7 @@ async function phraseWithOllama(request: PhrasingRequest, config: AIProviderConf
     model,
     messages: request.messages,
     stream: false,
-    keep_alive: "5m",
+    keep_alive: "30m",
     options: { temperature: request.temperature ?? 0.2, top_p: 0.8, num_predict: request.maxTokens ?? 200 },
     ...(format.type === "json" ? { format: format.schema } : {}),
   };
