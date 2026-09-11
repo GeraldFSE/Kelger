@@ -99,10 +99,41 @@ export function isDirectAnswerRequest(question?: string) {
   return Boolean(question?.trim() && DIRECT_ANSWER_PATTERNS.some((pattern) => pattern.test(question)));
 }
 
+/** Questions about the learner's own work or next move: these get a guided step, not a concept explanation. */
+const GUIDANCE_REQUEST_PATTERNS = [
+  /\b(?:what|where)\s+(?:should|do|can|could|would)\s+(?:i|we)\b/i,
+  /\bwhat(?:'s| is)\s+(?:next|wrong|missing|the (?:next|first) step)\b/i,
+  /\b(?:next step|what next|now what|where (?:do|should) i start|how (?:do|should|can) (?:i|we)\b)/i,
+  /\b(?:am i|are we|is (?:this|that|it|my))\s+(?:right|correct|done|missing|wrong|on the right track)\b/i,
+  /\b(?:check|review|look at)\s+(?:my|our|the)\s+(?:model|diagram|loop|stock|flow|equation)/i,
+  /\b(?:my|our)\s+(?:model|diagram|stock|flow|loop|equation|inventory)\b/i,
+  /\b(?:after|before|once)\s+(?:i|we)\s+(?:add|added|connect|make|draw|build|finish)/i,
+  /\b(?:help|stuck|hint|guide me)\b/i,
+];
+
+/** Questions about a Systems Thinking idea in general, phrased without reference to the learner's own model. */
+const CONCEPT_QUESTION_PATTERNS = [
+  /^(?:what|which)\s+(?:is|are|does|do)\s+(?:a|an|the)?\s*(?!next\b|wrong\b|missing\b)/i,
+  /^(?:why|when)\s+(?:is|are|does|do|would|should|can)\b/i,
+  /^(?:explain|define|describe)\b/i,
+  /\bdifference between\b/i,
+  /\bwhat does\s+\w+\s+mean\b/i,
+  /\bwhat is (?:meant by|the meaning of)\b/i,
+];
+
+export function isGuidanceRequest(question?: string) {
+  return Boolean(question?.trim() && GUIDANCE_REQUEST_PATTERNS.some((pattern) => pattern.test(question)));
+}
+
+/**
+ * Concept questions are answered without model targets. Anything that refers
+ * to the learner's own model or asks what to do is routed to the guided ladder
+ * instead, so "what should I do next?" gets a next step rather than a definition.
+ */
 export function isConceptualQuestion(question?: string) {
   const trimmed = question?.trim();
-  if (!trimmed || isDirectAnswerRequest(trimmed)) return false;
-  return trimmed.includes("?") || /^(?:what|why|how|explain|define|can|could|is|are|does|do)\b/i.test(trimmed);
+  if (!trimmed || isDirectAnswerRequest(trimmed) || isGuidanceRequest(trimmed)) return false;
+  return CONCEPT_QUESTION_PATTERNS.some((pattern) => pattern.test(trimmed));
 }
 
 function uniqueIds(ids: string[]) {

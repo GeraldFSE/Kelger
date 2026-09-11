@@ -113,7 +113,8 @@ export function buildGuidancePrompt(request: InterventionRequest, decision: Inte
     RUNG_INSTRUCTIONS[rung],
     `Approved targets (mention at least one by its exact label unless this is an explanation): ${JSON.stringify(approvedTargets)}`,
     `Allowed highlight IDs (the only IDs you may return): ${JSON.stringify({ nodes: allowed.nodes.map((node) => node.id), links: allowed.links.map((link) => link.id) })}`,
-    `Examples of the expected tone and scope for this rung:\n${examples}`,
+    `Examples of the expected tone and scope for this rung (do not copy their wording; write about this learner's model):\n${examples}`,
+    ...(request.question && !isExplanation ? [`The learner asked: "${request.question}". Your one step must respond to this question directly, using the approved target.`] : []),
     ...(options.strictReason ? [`Your previous reply was rejected because: ${options.strictReason}. Reply again and follow every rule exactly; keep it to one short sentence if needed.`] : []),
   ].join("\n\n");
 

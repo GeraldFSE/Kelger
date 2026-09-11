@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { GraphEdge, GraphNode } from "@/lib/demo-model";
-import { chooseIntervention, normalizeInterventionRequest, repeatCountForTarget, safeTargetIds, type GuidanceHistoryEntry, type InterventionRequest } from "@/lib/intervention";
+import { chooseIntervention, isConceptualQuestion, isGuidanceRequest, normalizeInterventionRequest, repeatCountForTarget, safeTargetIds, type GuidanceHistoryEntry, type InterventionRequest } from "@/lib/intervention";
 
 function node(id: string, kind: GraphNode["kind"], extra: Partial<GraphNode> = {}): GraphNode {
   return { id, label: id, kind, x: 0, y: 0, detail: "", ...extra };
@@ -94,6 +94,28 @@ describe("chooseIntervention ladder", () => {
     expect(decision.action).toBe("explanation");
     expect(decision.targetNodeIds).toEqual([]);
     expect(decision.allowedNodeIds).toEqual([]);
+  });
+});
+
+describe("question classification", () => {
+  it("routes requests about the learner's own next move to the guided ladder", () => {
+    for (const question of ["what should i do next", "what do i do after i add the stock", "What's wrong with my model?", "how do I connect the delay?", "am I on the right track?", "I'm stuck", "where should we start"]) {
+      expect(isGuidanceRequest(question), question).toBe(true);
+      expect(isConceptualQuestion(question), question).toBe(false);
+      expect(chooseIntervention(request({ question })).action, question).toBe("next_step");
+    }
+  });
+
+  it("keeps general concept questions on the explanation rung", () => {
+    for (const question of ["What is a balancing loop?", "why does a delay cause oscillation", "Explain stocks and flows", "what is the difference between a stock and a flow", "what does polarity mean"]) {
+      expect(isConceptualQuestion(question), question).toBe(true);
+      expect(chooseIntervention(request({ question })).action, question).toBe("explanation");
+    }
+  });
+
+  it("treats statements and unclear questions as step requests, not explanations", () => {
+    expect(isConceptualQuestion("inventory keeps going up")).toBe(false);
+    expect(chooseIntervention(request({ question: "inventory keeps going up" })).action).toBe("next_step");
   });
 });
 
