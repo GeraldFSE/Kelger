@@ -1,10 +1,10 @@
 /**
- * Server-only phrasing providers for the integrated guide.
+ * Server-only chat providers for the integrated guide.
  *
- * The deterministic intervention policy chooses the action; a provider only
- * turns that approved action into learner-facing text. OpenAI is the primary
- * provider when a key is configured, and Ollama remains the no-key local
- * fallback. Provider keys never leave this module or the server route.
+ * Both adapters take the same ordered message array (system, prior turns,
+ * current user message) and optional JSON-schema output format. OpenAI is the
+ * primary provider when a key is configured, and Ollama remains the no-key
+ * local fallback. Provider keys never leave this module or the server route.
  */
 
 export type AIProviderName = "openai" | "ollama";
@@ -24,9 +24,12 @@ export type PhrasingFormat =
   | { type: "text" }
   | { type: "json"; name: string; schema: Record<string, unknown> };
 
+export type ChatRole = "system" | "user" | "assistant";
+export type ChatMessage = { role: ChatRole; content: string };
+
 export type PhrasingRequest = {
-  system: string;
-  user: string;
+  /** Ordered conversation: typically one system message, prior turns, then the current user message. */
+  messages: ChatMessage[];
   format?: PhrasingFormat;
   temperature?: number;
   maxTokens?: number;
@@ -122,10 +125,7 @@ async function phraseWithOpenAI(request: PhrasingRequest, config: AIProviderConf
   const format = request.format ?? { type: "text" };
   const body = {
     model,
-    messages: [
-      { role: "system", content: request.system },
-      { role: "user", content: request.user },
-    ],
+    messages: request.messages,
     temperature: request.temperature ?? 0.2,
     max_tokens: request.maxTokens ?? 200,
     ...(format.type === "json"
@@ -154,30 +154,30 @@ async function phraseWithOllama(request: PhrasingRequest, config: AIProviderConf
   const format = request.format ?? { type: "text" };
   const body = {
     model,
-    prompt: `${request.system}\n\n${request.user}`,
+    messages: request.messages,
     stream: false,
     keep_alive: "5m",
     options: { temperature: request.temperature ?? 0.2, top_p: 0.8, num_predict: request.maxTokens ?? 200 },
     ...(format.type === "json" ? { format: format.schema } : {}),
   };
-  const outcome = await postJson(`${baseUrl}/api/generate`, body, {}, config.timeoutMs, fetchImpl);
+  const outcome = await postJson(`${baseUrl}/api/chat`, body, {}, config.timeoutMs, fetchImpl);
   if (outcome.kind !== "response") return { ok: false, reason: outcome.kind, provider: "ollama", model };
   if (!outcome.response.ok) return { ok: false, reason: "http_error", provider: "ollama", model, status: outcome.response.status };
 
-  let payload: { response?: unknown };
+  let payload: { message?: { content?: unknown } };
   try {
     payload = await outcome.response.json() as typeof payload;
   } catch {
     return { ok: false, reason: "empty", provider: "ollama", model };
   }
-  const text = cleanText(payload.response);
+  const text = cleanText(payload.message?.content);
   if (!text) return { ok: false, reason: "empty", provider: "ollama", model };
   return { ok: true, text, provider: "ollama", model };
 }
 
 /**
- * Phrase one approved action with the configured provider. Never call this
- * from client code: it reads the provider key from the environment.
+ * Send a chat conversation to the configured provider. Never call this from
+ * client code: it reads the provider key from the environment.
  */
 export async function phraseWithProvider(request: PhrasingRequest, options: { config?: AIProviderConfig; fetchImpl?: FetchLike } = {}): Promise<PhrasingResult> {
   if (typeof window !== "undefined") throw new Error("phraseWithProvider is server-only");

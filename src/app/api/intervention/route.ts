@@ -26,7 +26,7 @@ type Attempt =
 
 async function attemptGuidance(input: InterventionRequest, decision: InterventionDecision, diagnostics: InterventionDiagnostics, strictReason?: string): Promise<Attempt> {
   const prompt = buildGuidancePrompt(input, decision, diagnostics, { strictReason });
-  const phrased = await phraseWithProvider({ ...prompt, format: { type: "json", name: GUIDANCE_SCHEMA_NAME, schema: GUIDANCE_RESPONSE_SCHEMA }, maxTokens: 220 });
+  const phrased = await phraseWithProvider({ messages: [{ role: "system", content: prompt.system }, { role: "user", content: prompt.user }], format: { type: "json", name: GUIDANCE_SCHEMA_NAME, schema: GUIDANCE_RESPONSE_SCHEMA }, maxTokens: 220 });
   if (!phrased.ok) return { ok: false, stage: "provider", detail: phrased.reason };
   const reply = parseGuidanceReply(phrased.text);
   if (!reply) return { ok: false, stage: "parse", detail: "the reply was not valid JSON with a message field" };

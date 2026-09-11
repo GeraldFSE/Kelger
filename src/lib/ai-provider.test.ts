@@ -16,7 +16,8 @@ function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 }
 
-const request = { system: "system prompt", user: "{\"nodes\":[]}" };
+const request = { messages: [{ role: "system" as const, content: "system prompt" }, { role: "user" as const, content: "{\"nodes\":[]}" }] };
+const conversation = { messages: [{ role: "system" as const, content: "rules" }, { role: "user" as const, content: "first" }, { role: "assistant" as const, content: "reply" }, { role: "user" as const, content: "second" }] };
 
 describe("readAIProviderConfig", () => {
   it("falls back to documented defaults and clamps the timeout", () => {
@@ -65,6 +66,13 @@ describe("phraseWithProvider", () => {
     expect(body.response_format.type).toBe("json_schema");
   });
 
+  it("forwards a multi-turn conversation unchanged to OpenAI", async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse({ choices: [{ message: { content: "ok" } }] }));
+    await phraseWithProvider(conversation, { config: config(), fetchImpl });
+    const body = JSON.parse(String((fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].body)) as { messages: unknown };
+    expect(body.messages).toEqual(conversation.messages);
+  });
+
   it("reports HTTP failures with the status instead of inventing text", async () => {
     const fetchImpl = vi.fn(async () => jsonResponse({ error: "rate limited" }, 429));
     const result = await phraseWithProvider(request, { config: config(), fetchImpl });
@@ -85,17 +93,25 @@ describe("phraseWithProvider", () => {
     expect(await phraseWithProvider(request, { config: config(), fetchImpl: offline })).toMatchObject({ ok: false, reason: "network" });
   });
 
-  it("uses Ollama's generate endpoint with a schema format when no key is set", async () => {
-    const fetchImpl = vi.fn(async () => jsonResponse({ response: "Check the delay." }));
+  it("uses Ollama's chat endpoint with the message array and a schema format when no key is set", async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse({ message: { role: "assistant", content: "Check the delay." } }));
     const noKey = config({ openai: { apiKey: null, baseUrl: "x", model: "gpt-test" } });
-    const result = await phraseWithProvider({ ...request, format: { type: "json", name: "guide", schema: { type: "object" } } }, { config: noKey, fetchImpl });
+    const result = await phraseWithProvider({ ...conversation, format: { type: "json", name: "guide", schema: { type: "object" } } }, { config: noKey, fetchImpl });
 
     expect(result).toEqual({ ok: true, text: "Check the delay.", provider: "ollama", model: "llama-test" });
     const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe("http://ollama.test/api/generate");
-    const body = JSON.parse(String(init.body)) as { format?: unknown; stream: boolean };
+    expect(url).toBe("http://ollama.test/api/chat");
+    const body = JSON.parse(String(init.body)) as { format?: unknown; stream: boolean; messages: unknown; prompt?: unknown };
     expect(body.stream).toBe(false);
     expect(body.format).toEqual({ type: "object" });
+    expect(body.messages).toEqual(conversation.messages);
+    expect(body.prompt).toBeUndefined();
+  });
+
+  it("treats an Ollama reply without message content as empty", async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse({ response: "legacy generate shape" }));
+    const noKey = config({ openai: { apiKey: null, baseUrl: "x", model: "gpt-test" } });
+    expect(await phraseWithProvider(request, { config: noKey, fetchImpl })).toMatchObject({ ok: false, reason: "empty", provider: "ollama" });
   });
 
   it("returns no_provider without touching the network when nothing is configured", async () => {
