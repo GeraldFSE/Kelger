@@ -102,10 +102,10 @@
     },
     {
       "id": "policy",
-      "label": "Intervention policy",
-      "tech": "Deterministic rules (local-rules-v2)",
+      "label": "Guide request",
+      "tech": "Validated contract + one system prompt",
       "brand": "generic-agent",
-      "purpose": "Chooses one guidance rung, its targets, and the allowed highlight set",
+      "purpose": "Bounds question, chat history, and model JSON for the provider",
       "x": 800,
       "y": 120
     },
@@ -114,7 +114,7 @@
       "label": "AI phrasing layer",
       "tech": "Server-only LLM call",
       "brand": "generic-server",
-      "purpose": "Server-only OpenAI/Ollama phrasing with structured output and a leak guard",
+      "purpose": "Server-only OpenAI/Ollama chat with JSON output and a thin leak check",
       "x": 1040,
       "y": 120
     },
@@ -151,11 +151,11 @@
     { "source": "state", "target": "simulation", "label": "runs local projection", "line": "straight", "arrow": "end", "animated": false },
     { "source": "state", "target": "diagnostics", "label": "checks graph", "line": "straight", "arrow": "end", "animated": false },
     { "source": "diagnostics", "target": "studio", "label": "Issues panel", "line": "straight", "arrow": "end", "animated": false },
-    { "source": "diagnostics", "target": "policy", "label": "grounds targets", "line": "straight", "arrow": "end", "animated": false },
-    { "source": "state", "target": "policy", "label": "supplies graph and project context", "line": "straight", "arrow": "end", "animated": false },
-    { "source": "policy", "target": "llm", "label": "selects phrasing action", "line": "straight", "arrow": "end", "animated": false },
+    { "source": "diagnostics", "target": "policy", "label": "included in prompt JSON", "line": "straight", "arrow": "end", "animated": false },
+    { "source": "state", "target": "policy", "label": "supplies graph, history, and question", "line": "straight", "arrow": "end", "animated": false },
+    { "source": "policy", "target": "llm", "label": "sends chat messages", "line": "straight", "arrow": "end", "animated": false },
     { "source": "llm", "target": "studio", "label": "returns grounded intervention", "line": "straight", "arrow": "end", "animated": false },
-    { "source": "policy", "target": "trace", "label": "records decision", "line": "straight", "arrow": "end", "animated": false },
+    { "source": "llm", "target": "trace", "label": "records each turn", "line": "straight", "arrow": "end", "animated": false },
     { "source": "backend", "target": "trace", "label": "stores consented events", "line": "straight", "arrow": "end", "animated": false }
   ]
 }

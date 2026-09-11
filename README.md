@@ -48,7 +48,7 @@ Copy `.env.example` to `.env.local`. The guide phrases through one of two server
   curl -s http://127.0.0.1:11434/api/tags   # should list llama3.2:latest
   ```
 
-  `OLLAMA_MODEL` and `OLLAMA_BASE_URL` override the defaults. The first reply after startup can take 10–20 s while the model loads; raise `AI_TIMEOUT_MS` (example default 40000, max 60000) if the first call times out. `llama3.2` is small, so the reply guard rejects some of its answers (each request gets one stricter retry before the neutral error) and it tends to reuse the prompt's example sentences nearly verbatim; a larger model (`OLLAMA_MODEL=llama3.1:8b`) or OpenAI gives more model-specific wording.
+  `OLLAMA_MODEL` and `OLLAMA_BASE_URL` override the defaults. The first reply after startup can take 10–20 s while the model loads; raise `AI_TIMEOUT_MS` (example default 40000, max 60000) if the first call times out. `llama3.2` is small: a few replies trip the leak check and show the neutral "unavailable" card (no retry), and it repeats itself when there is nothing new to say; a larger model (`OLLAMA_MODEL=llama3.1:8b`) or OpenAI gives better replies. See `docs/guide-samples.md` for recorded output.
 
 Restart `pnpm dev` after changing `.env.local`. The browser calls only `/api/intervention`; the provider adapters in `src/lib/ai-provider.ts` and any key stay server-side. If the provider is unavailable or its response fails validation, the Studio shows a neutral unavailable error and supplies no hidden substitute AI message.
 
@@ -72,7 +72,7 @@ pnpm test
 pnpm build
 ```
 
-`pnpm test` runs Vitest over `src/**/*.test.ts`; domain modules in `src/lib` (simulation, intervention policy, diagnostics) are tested directly without a browser.
+`pnpm test` runs Vitest over `src/**/*.test.ts`; domain modules in `src/lib` (simulation, diagnostics, guide contract, prompt builder, leak check, trace) are tested directly without a browser, and the guide route is covered end to end with a mocked provider.
 
 ## Documentation
 
