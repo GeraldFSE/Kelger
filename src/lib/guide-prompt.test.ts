@@ -1,0 +1,80 @@
+import { describe, expect, it } from "vitest";
+
+import type { GraphEdge, GraphNode } from "@/lib/demo-model";
+import type { GuideRequest } from "@/lib/guide";
+import { buildGuideMessages, GUIDE_RESPONSE_SCHEMA, GUIDE_SYSTEM_PROMPT, guideContext, NEXT_STEP_PROMPT, parseGuideReply } from "@/lib/guide-prompt";
+import type { Diagnostic } from "@/lib/model-diagnostics";
+
+function node(id: string, label: string, kind: GraphNode["kind"], extra: Partial<GraphNode> = {}): GraphNode {
+  return { id, label, kind, x: 10, y: 20, detail: "private note", ...extra };
+}
+
+const nodes = [node("inventory", "Inventory", "stock", { initialValue: 100 }), node("supplier", "Supplier", "cloud")];
+const edges: GraphEdge[] = [{ id: "deliveries", from: "supplier", to: "inventory", kind: "flow", label: "Deliveries", equation: "10", connectionStyle: "bezier" }];
+const diagnostics: Diagnostic[] = [{ code: "stock_no_flows", severity: "warning", message: "Inventory has no outflow.", nodeIds: ["inventory"], linkIds: [] }];
+
+function request(overrides: Partial<GuideRequest> = {}): GuideRequest {
+  return { sessionId: "s1", condition: "integrated_ai", trigger: "request", history: [], nodes, edges, ...overrides };
+}
+
+describe("buildGuideMessages", () => {
+  it("orders system, history, then the current user message", () => {
+    const history = [{ role: "user" as const, content: "what next?" }, { role: "assistant" as const, content: "Look at Inventory." }];
+    const messages = buildGuideMessages(request({ question: "and now?", history }), diagnostics);
+    expect(messages.map((message) => message.role)).toEqual(["system", "user", "assistant", "user"]);
+    expect(messages[0].content).toBe(GUIDE_SYSTEM_PROMPT);
+    expect(messages[1]).toEqual(history[0]);
+    expect(messages[2]).toEqual(history[1]);
+    expect(messages[3].content).toContain("Question: and now?");
+  });
+
+  it("uses the next-step prompt when no question is given and a simulation prompt after a run", () => {
+    expect(buildGuideMessages(request(), []).at(-1)?.content).toContain(`Question: ${NEXT_STEP_PROMPT}`);
+    expect(buildGuideMessages(request({ trigger: "simulation" }), []).at(-1)?.content).toContain("ran a simulation");
+  });
+
+  it("embeds the model as JSON with ids, equations, and diagnostics but no layout or notes", () => {
+    const user = buildGuideMessages(request({ learnerPrediction: "it overshoots", selectedNodeId: "inventory", modelRevision: 3 }), diagnostics).at(-1)!.content;
+    const json = JSON.parse(user.slice(user.indexOf("{"))) as ReturnType<typeof guideContext>;
+    expect(json.nodes).toEqual([
+      { id: "inventory", label: "Inventory", kind: "stock", equation: undefined, initialValue: 100, units: undefined },
+      { id: "supplier", label: "Supplier", kind: "cloud", equation: undefined, initialValue: undefined, units: undefined },
+    ]);
+    expect(json.links[0]).toMatchObject({ id: "deliveries", from: "supplier", to: "inventory", kind: "flow", equation: "10" });
+    expect(json.diagnostics).toEqual([{ code: "stock_no_flows", severity: "warning", message: "Inventory has no outflow.", nodeIds: ["inventory"], linkIds: [] }]);
+    expect(json).toMatchObject({ learnerPrediction: "it overshoots", selectedNodeId: "inventory", modelRevision: 3 });
+    expect(user).not.toContain("private note");
+    expect(user).not.toContain("connectionStyle");
+    expect(user).not.toContain('"x":');
+  });
+
+  it("bounds the graph and simulation runs in the context", () => {
+    const many = Array.from({ length: 100 }, (_, index) => node(`n${index}`, `N${index}`, "variable"));
+    const runs = Array.from({ length: 10 }, (_, index) => ({ runId: `r${index}` }));
+    const context = guideContext(request({ nodes: many, edges: [], simulationRuns: runs }), []);
+    expect(context.nodes).toHaveLength(80);
+    expect(context.simulationRuns).toHaveLength(6);
+  });
+
+  it("keeps the system prompt on the one-step, no-answer rules", () => {
+    expect(GUIDE_SYSTEM_PROMPT).toContain("one useful step at a time");
+    expect(GUIDE_SYSTEM_PROMPT).toContain("do not give the exact equation");
+    expect(GUIDE_SYSTEM_PROMPT).toContain("Reply with JSON only");
+    expect(GUIDE_RESPONSE_SCHEMA.required).toEqual(["message", "highlightNodeIds", "highlightLinkIds"]);
+  });
+});
+
+describe("parseGuideReply", () => {
+  it("parses plain, fenced, and prose-wrapped JSON", () => {
+    const reply = { message: "Look at Inventory.", highlightNodeIds: ["inventory"], highlightLinkIds: [] };
+    expect(parseGuideReply(JSON.stringify(reply))).toEqual(reply);
+    expect(parseGuideReply("```json\n" + JSON.stringify(reply) + "\n```")).toEqual(reply);
+    expect(parseGuideReply("Sure! " + JSON.stringify(reply) + " Hope that helps.")).toEqual(reply);
+  });
+
+  it("returns null without a message and drops non-string ids", () => {
+    expect(parseGuideReply("{\"highlightNodeIds\":[]}")).toBeNull();
+    expect(parseGuideReply("plain text answer")).toBeNull();
+    expect(parseGuideReply("{\"message\":\"x\",\"highlightNodeIds\":[1,\" a \",\"\"],\"highlightLinkIds\":null}")).toEqual({ message: "x", highlightNodeIds: ["a"], highlightLinkIds: [] });
+  });
+});

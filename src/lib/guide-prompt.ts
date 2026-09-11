@@ -1,0 +1,92 @@
+import type { ChatMessage } from "@/lib/ai-provider";
+import type { GuideRequest } from "@/lib/guide";
+import type { Diagnostic } from "@/lib/model-diagnostics";
+
+/**
+ * MVP prompt: one fixed system message, the recent chat history as real
+ * turns, then the current user message carrying the question and the live
+ * model as JSON. No rungs, no exemplars, no target selection; the model
+ * decides what to say within the rules below and a thin leak check.
+ */
+
+export type GuideReply = {
+  message: string;
+  highlightNodeIds: string[];
+  highlightLinkIds: string[];
+};
+
+export const GUIDE_SCHEMA_NAME = "guide_reply";
+
+export const GUIDE_RESPONSE_SCHEMA = {
+  type: "object",
+  properties: {
+    message: { type: "string", description: "Short learner-facing guidance in plain text." },
+    highlightNodeIds: { type: "array", items: { type: "string" }, description: "IDs of nodes from the model JSON that the message is about. May be empty." },
+    highlightLinkIds: { type: "array", items: { type: "string" }, description: "IDs of links from the model JSON that the message is about. May be empty." },
+  },
+  required: ["message", "highlightNodeIds", "highlightLinkIds"],
+  additionalProperties: false,
+} as const;
+
+export const GUIDE_SYSTEM_PROMPT = [
+  "You are the integrated guide inside a Systems Dynamics modelling editor used in a learning study about an inventory system.",
+  "The user message contains the learner's current model as JSON (nodes, links, equations, diagnostics, recent simulation runs) and their question. Use only that JSON as the source of truth; never invent elements that are not in it.",
+  "Help the learner make progress one useful step at a time: point out what to look at or what seems to be missing or wrong, and let them make the change. Do not describe the complete finished model, do not give the exact equation to type, and do not list a sequence of steps. If they ask for the whole answer, give them just the next thing to check instead.",
+  "You may answer general Systems Thinking questions briefly with a generic example.",
+  "Keep the message to two or three plain sentences, no markdown, no greeting.",
+  "Reply with JSON only: message, highlightNodeIds, highlightLinkIds. The highlight IDs must be copied exactly from the id fields in the model JSON and should be the elements your message is about (empty if none).",
+].join("\n\n");
+
+export const NEXT_STEP_PROMPT = "Give me the next step.";
+
+/** Bounded JSON view of the model the guide reasons over. */
+export function guideContext(request: GuideRequest, diagnostics: Diagnostic[]) {
+  const nodes = request.nodes.slice(0, 80).map((node) => ({ id: node.id, label: node.label, kind: node.kind, equation: node.equation, initialValue: node.initialValue, units: node.units }));
+  const links = request.edges.slice(0, 160).map((edge) => ({ id: edge.id, from: edge.from, to: edge.to, kind: edge.kind, polarity: edge.polarity, label: edge.label, equation: edge.equation, units: edge.units }));
+  return {
+    modelRevision: request.modelRevision ?? null,
+    taskStage: request.taskStage ?? null,
+    selectedNodeId: request.selectedNodeId ?? null,
+    learnerPrediction: request.learnerPrediction ?? null,
+    nodes,
+    links,
+    diagnostics: diagnostics.map((diagnostic) => ({ code: diagnostic.code, severity: diagnostic.severity, message: diagnostic.message, nodeIds: diagnostic.nodeIds, linkIds: diagnostic.linkIds })),
+    simulationRuns: (request.simulationRuns ?? []).slice(-6),
+  };
+}
+
+/** system → prior turns (newest 12, already bounded by the normalizer) → current user message. */
+export function buildGuideMessages(request: GuideRequest, diagnostics: Diagnostic[]): ChatMessage[] {
+  const question = request.question?.trim() || (request.trigger === "simulation" ? "I just ran a simulation. What should I look at in the result?" : NEXT_STEP_PROMPT);
+  const user = [`Question: ${question}`, `Current model (JSON):`, JSON.stringify(guideContext(request, diagnostics))].join("\n\n");
+  return [
+    { role: "system", content: GUIDE_SYSTEM_PROMPT },
+    ...request.history.map((turn) => ({ role: turn.role, content: turn.content })),
+    { role: "user", content: user },
+  ];
+}
+
+function stringList(value: unknown) {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && item.trim().length > 0).map((item) => item.trim()).slice(0, 8) : [];
+}
+
+/** Parses the provider's JSON reply; tolerates code fences and stray prose around the object. */
+export function parseGuideReply(text: string): GuideReply | null {
+  const trimmed = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+  const candidates = [trimmed];
+  const firstBrace = trimmed.indexOf("{");
+  const lastBrace = trimmed.lastIndexOf("}");
+  if (firstBrace >= 0 && lastBrace > firstBrace) candidates.push(trimmed.slice(firstBrace, lastBrace + 1));
+  for (const candidate of candidates) {
+    try {
+      const parsed = JSON.parse(candidate) as unknown;
+      if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) continue;
+      const record = parsed as Record<string, unknown>;
+      if (typeof record.message !== "string" || !record.message.trim()) continue;
+      return { message: record.message.trim(), highlightNodeIds: stringList(record.highlightNodeIds), highlightLinkIds: stringList(record.highlightLinkIds) };
+    } catch {
+      // Try the next candidate.
+    }
+  }
+  return null;
+}
