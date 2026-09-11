@@ -7,6 +7,7 @@ function config(overrides: Partial<AIProviderConfig> = {}): AIProviderConfig {
     selection: "auto",
     timeoutMs: 3000,
     openai: { apiKey: "test-key", baseUrl: "https://api.example.test/v1", model: "gpt-test" },
+    gemini: { apiKey: null, baseUrl: "https://gemini.test/v1beta", model: "gemini-test" },
     ollama: { baseUrl: "http://ollama.test", model: "llama-test" },
     ...overrides,
   };
@@ -27,6 +28,14 @@ describe("readAIProviderConfig", () => {
     expect(result.openai.apiKey).toBeNull();
     expect(result.openai.model).toBe("gpt-4o-mini");
     expect(result.ollama.model).toBe("llama3.2:latest");
+    expect(result.gemini.apiKey).toBeNull();
+    expect(result.gemini.model).toBe("gemini-2.5-flash");
+  });
+
+  it("reads the Gemini key from GEMINI_API_KEY or GOOGLE_API_KEY", () => {
+    expect(readAIProviderConfig({ GEMINI_API_KEY: " g " }).gemini.apiKey).toBe("g");
+    expect(readAIProviderConfig({ GOOGLE_API_KEY: "goog" }).gemini.apiKey).toBe("goog");
+    expect(readAIProviderConfig({ AI_PROVIDER: "gemini" }).selection).toBe("gemini");
   });
 
   it("strips trailing slashes and honours an explicit selection", () => {
@@ -48,6 +57,14 @@ describe("resolveAIProvider", () => {
 
   it("refuses to silently switch when OpenAI is required but unconfigured", () => {
     expect(resolveAIProvider(config({ selection: "openai", openai: { apiKey: null, baseUrl: "x", model: "gpt-test" } }))).toBeNull();
+    expect(resolveAIProvider(config({ selection: "gemini" }))).toBeNull();
+  });
+
+  it("uses Gemini in auto mode when only a Gemini key exists, and when pinned", () => {
+    const gemini = { apiKey: "g", baseUrl: "https://gemini.test/v1beta", model: "gemini-test" };
+    expect(resolveAIProvider(config({ openai: { apiKey: null, baseUrl: "x", model: "gpt-test" }, gemini }))).toEqual({ provider: "gemini", model: "gemini-test" });
+    expect(resolveAIProvider(config({ gemini }))).toEqual({ provider: "openai", model: "gpt-test" });
+    expect(resolveAIProvider(config({ selection: "gemini", gemini }))).toEqual({ provider: "gemini", model: "gemini-test" });
   });
 });
 
@@ -112,6 +129,37 @@ describe("phraseWithProvider", () => {
     const fetchImpl = vi.fn(async () => jsonResponse({ response: "legacy generate shape" }));
     const noKey = config({ openai: { apiKey: null, baseUrl: "x", model: "gpt-test" } });
     expect(await phraseWithProvider(request, { config: noKey, fetchImpl })).toMatchObject({ ok: false, reason: "empty", provider: "ollama" });
+  });
+
+  it("sends Gemini a system instruction, user/model contents, and a schema without additionalProperties", async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse({ candidates: [{ finishReason: "STOP", content: { role: "model", parts: [{ text: "{\"message\":\"Look at the loop.\"}" }] } }] }));
+    const gemini = config({ selection: "gemini", gemini: { apiKey: "g-key", baseUrl: "https://gemini.test/v1beta", model: "gemini-test" } });
+    const schema = { type: "object", properties: { message: { type: "string" } }, required: ["message"], additionalProperties: false };
+    const result = await phraseWithProvider({ ...conversation, format: { type: "json", name: "guide", schema }, maxTokens: 260 }, { config: gemini, fetchImpl });
+
+    expect(result).toEqual({ ok: true, text: "{\"message\":\"Look at the loop.\"}", provider: "gemini", model: "gemini-test" });
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://gemini.test/v1beta/models/gemini-test:generateContent");
+    expect((init.headers as Record<string, string>)["x-goog-api-key"]).toBe("g-key");
+    expect(String(init.body)).not.toContain("g-key");
+    const body = JSON.parse(String(init.body)) as { systemInstruction: unknown; contents: unknown; generationConfig: Record<string, unknown> };
+    expect(body.systemInstruction).toEqual({ parts: [{ text: "rules" }] });
+    expect(body.contents).toEqual([
+      { role: "user", parts: [{ text: "first" }] },
+      { role: "model", parts: [{ text: "reply" }] },
+      { role: "user", parts: [{ text: "second" }] },
+    ]);
+    expect(body.generationConfig).toEqual({ temperature: 0.2, maxOutputTokens: 260, responseMimeType: "application/json", responseSchema: { type: "object", properties: { message: { type: "string" } }, required: ["message"] } });
+  });
+
+  it("maps Gemini safety blocks to refused and missing parts to empty", async () => {
+    const gemini = config({ selection: "gemini", gemini: { apiKey: "g-key", baseUrl: "https://gemini.test/v1beta", model: "gemini-test" } });
+    const blocked = vi.fn(async () => jsonResponse({ candidates: [{ finishReason: "SAFETY", content: { parts: [] } }] }));
+    expect(await phraseWithProvider(request, { config: gemini, fetchImpl: blocked })).toMatchObject({ ok: false, reason: "refused", provider: "gemini" });
+    const empty = vi.fn(async () => jsonResponse({ candidates: [{ finishReason: "STOP", content: { parts: [] } }] }));
+    expect(await phraseWithProvider(request, { config: gemini, fetchImpl: empty })).toMatchObject({ ok: false, reason: "empty", provider: "gemini" });
+    const http = vi.fn(async () => jsonResponse({ error: { message: "bad key" } }, 400));
+    expect(await phraseWithProvider(request, { config: gemini, fetchImpl: http })).toEqual({ ok: false, reason: "http_error", provider: "gemini", model: "gemini-test", status: 400 });
   });
 
   it("returns no_provider without touching the network when nothing is configured", async () => {

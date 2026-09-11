@@ -36,10 +36,11 @@ Open [http://localhost:3000](http://localhost:3000), sign in, and create a proje
 
 ### Integrated AI provider
 
-Copy `.env.example` to `.env.local`. The guide phrases through one of two server-side providers, selected by `AI_PROVIDER=auto`:
+Copy `.env.example` to `.env.local`. The guide phrases through one of three server-side providers; `AI_PROVIDER=auto` picks OpenAI, then Gemini, whichever has a key, and otherwise Ollama (`AI_PROVIDER=openai|gemini|ollama` pins one):
 
 - **OpenAI** — set `OPENAI_API_KEY` (default model `gpt-4o-mini`, configurable with `OPENAI_MODEL`).
-- **Ollama (no key)** — leave `OPENAI_API_KEY` empty and run Ollama locally:
+- **Google Gemini** — set `GEMINI_API_KEY` (free tier at https://aistudio.google.com/apikey; default model `gemini-2.5-flash`, configurable with `GEMINI_MODEL`). Replies take 1–4 s. Restart `pnpm dev` after editing `.env.local`.
+- **Ollama (no key)** — leave both keys empty and run Ollama locally:
 
   ```bash
   brew install ollama          # or download the app from https://ollama.com/download
@@ -48,7 +49,7 @@ Copy `.env.example` to `.env.local`. The guide phrases through one of two server
   curl -s http://127.0.0.1:11434/api/tags   # should list llama3.2:latest
   ```
 
-  `OLLAMA_MODEL` and `OLLAMA_BASE_URL` override the defaults. Replies on a full inventory model take 10–20 s with `llama3.2` on a laptop, so set `AI_TIMEOUT_MS=40000` (max 60000) in `.env.local`; at 20000 the longer ones time out. Most of that time is Ollama reading the prompt (system prompt + recent turns + model JSON), not writing the reply, so latency grows with model size and chat length; the route sends only the newest six turns and a compact JSON view, and keeps the weights loaded for 30 min. If replies suddenly take 40 s+, check the machine is not memory-starved (`uptime`, Activity Monitor) — an 8 GB Mac with a browser, editor and Ollama open will swap. `llama3.2` is small: a few replies trip the leak check and show the neutral "unavailable" card (no retry), and it repeats itself when there is nothing new to say; a larger model (`OLLAMA_MODEL=llama3.1:8b`) or OpenAI gives better replies. See `docs/guide-samples.md` for recorded output.
+  `OLLAMA_MODEL` and `OLLAMA_BASE_URL` override the defaults. Replies on a full inventory model take 10–20 s with `llama3.2` on a laptop, so set `AI_TIMEOUT_MS=40000` (max 60000) in `.env.local`; at 20000 the longer ones time out. Most of that time is Ollama reading the prompt (system prompt + recent turns + model JSON), not writing the reply, so latency grows with model size and chat length; the route sends only the newest six turns and a compact JSON view, and keeps the weights loaded for 30 min. If replies suddenly take 40 s+, check the machine is not memory-starved (`uptime`, Activity Monitor) — an 8 GB Mac with a browser, editor and Ollama open will swap. `llama3.2` is small: a few replies trip the leak check and show the neutral "unavailable" card (no retry), and it repeats itself when there is nothing new to say; a larger model (`OLLAMA_MODEL=llama3.1:8b`), Gemini, or OpenAI gives better replies. See `docs/guide-samples.md` for recorded output.
 
 Restart `pnpm dev` after changing `.env.local`. The browser calls only `/api/intervention`; the provider adapters in `src/lib/ai-provider.ts` and any key stay server-side. If the provider is unavailable or its response fails validation, the Studio shows a neutral unavailable error and supplies no hidden substitute AI message.
 

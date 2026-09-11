@@ -1,19 +1,20 @@
 /**
  * Server-only chat providers for the integrated guide.
  *
- * Both adapters take the same ordered message array (system, prior turns,
- * current user message) and optional JSON-schema output format. OpenAI is the
- * primary provider when a key is configured, and Ollama remains the no-key
- * local fallback. Provider keys never leave this module or the server route.
+ * All adapters take the same ordered message array (system, prior turns,
+ * current user message) and optional JSON-schema output format. `auto` picks
+ * OpenAI, then Gemini, whichever has a key, and otherwise the no-key local
+ * Ollama fallback. Provider keys never leave this module or the server route.
  */
 
-export type AIProviderName = "openai" | "ollama";
+export type AIProviderName = "openai" | "gemini" | "ollama";
 export type AIProviderSelection = AIProviderName | "auto";
 
 export type AIProviderConfig = {
   selection: AIProviderSelection;
   timeoutMs: number;
   openai: { apiKey: string | null; baseUrl: string; model: string };
+  gemini: { apiKey: string | null; baseUrl: string; model: string };
   ollama: { baseUrl: string; model: string };
 };
 
@@ -43,6 +44,8 @@ export type PhrasingResult =
 
 export const DEFAULT_OPENAI_MODEL = "gpt-4o-mini";
 export const DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1";
+export const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
+export const DEFAULT_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
 export const DEFAULT_OLLAMA_MODEL = "llama3.2:latest";
 export const DEFAULT_OLLAMA_BASE_URL = "http://127.0.0.1:11434";
 const DEFAULT_TIMEOUT_MS = 20000;
@@ -63,7 +66,7 @@ function trimSlash(url: string) {
 
 export function readAIProviderConfig(env: Env = process.env): AIProviderConfig {
   const rawSelection = env.AI_PROVIDER?.trim().toLowerCase();
-  const selection: AIProviderSelection = rawSelection === "openai" || rawSelection === "ollama" ? rawSelection : "auto";
+  const selection: AIProviderSelection = rawSelection === "openai" || rawSelection === "gemini" || rawSelection === "ollama" ? rawSelection : "auto";
   return {
     selection,
     timeoutMs: clampTimeout(env.AI_TIMEOUT_MS ?? env.OLLAMA_TIMEOUT_MS),
@@ -71,6 +74,11 @@ export function readAIProviderConfig(env: Env = process.env): AIProviderConfig {
       apiKey: env.OPENAI_API_KEY?.trim() || null,
       baseUrl: trimSlash(env.OPENAI_BASE_URL?.trim() || DEFAULT_OPENAI_BASE_URL),
       model: env.OPENAI_MODEL?.trim() || DEFAULT_OPENAI_MODEL,
+    },
+    gemini: {
+      apiKey: env.GEMINI_API_KEY?.trim() || env.GOOGLE_API_KEY?.trim() || null,
+      baseUrl: trimSlash(env.GEMINI_BASE_URL?.trim() || DEFAULT_GEMINI_BASE_URL),
+      model: env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL,
     },
     ollama: {
       baseUrl: trimSlash(env.OLLAMA_BASE_URL?.trim() || DEFAULT_OLLAMA_BASE_URL),
@@ -80,16 +88,21 @@ export function readAIProviderConfig(env: Env = process.env): AIProviderConfig {
 }
 
 /**
- * `auto` prefers OpenAI when a key exists and otherwise falls back to Ollama.
- * An explicit `openai` selection without a key resolves to nothing so the
- * route reports a neutral unavailable error instead of quietly switching.
+ * `auto` prefers OpenAI, then Gemini, whichever has a key, and otherwise falls
+ * back to Ollama. An explicit keyed selection without a key resolves to
+ * nothing so the route reports a neutral unavailable error instead of
+ * quietly switching.
  */
 export function resolveAIProvider(config: AIProviderConfig): ResolvedProvider | null {
   if (config.selection === "openai") {
     return config.openai.apiKey ? { provider: "openai", model: config.openai.model } : null;
   }
+  if (config.selection === "gemini") {
+    return config.gemini.apiKey ? { provider: "gemini", model: config.gemini.model } : null;
+  }
   if (config.selection === "ollama") return { provider: "ollama", model: config.ollama.model };
   if (config.openai.apiKey) return { provider: "openai", model: config.openai.model };
+  if (config.gemini.apiKey) return { provider: "gemini", model: config.gemini.model };
   return { provider: "ollama", model: config.ollama.model };
 }
 
@@ -149,6 +162,60 @@ async function phraseWithOpenAI(request: PhrasingRequest, config: AIProviderConf
   return { ok: true, text, provider: "openai", model };
 }
 
+/** Gemini's responseSchema is an OpenAPI subset: it rejects `additionalProperties`, so strip it recursively. */
+function toGeminiSchema(schema: unknown): unknown {
+  if (Array.isArray(schema)) return schema.map(toGeminiSchema);
+  if (typeof schema !== "object" || schema === null) return schema;
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(schema)) {
+    if (key === "additionalProperties") continue;
+    out[key] = toGeminiSchema(value);
+  }
+  return out;
+}
+
+/** Gemini takes the system prompt separately and calls the assistant role `model`. */
+function toGeminiContents(messages: ChatMessage[]) {
+  const system = messages.filter((message) => message.role === "system").map((message) => message.content).join("\n\n");
+  const contents = messages
+    .filter((message) => message.role !== "system")
+    .map((message) => ({ role: message.role === "assistant" ? "model" : "user", parts: [{ text: message.content }] }));
+  return { system, contents };
+}
+
+async function phraseWithGemini(request: PhrasingRequest, config: AIProviderConfig, fetchImpl: FetchLike): Promise<PhrasingResult> {
+  const { apiKey, baseUrl, model } = config.gemini;
+  if (!apiKey) return { ok: false, reason: "no_provider", provider: "gemini", model };
+  const format = request.format ?? { type: "text" };
+  const { system, contents } = toGeminiContents(request.messages);
+  const body = {
+    ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
+    contents,
+    generationConfig: {
+      temperature: request.temperature ?? 0.2,
+      maxOutputTokens: request.maxTokens ?? 200,
+      ...(format.type === "json" ? { responseMimeType: "application/json", responseSchema: toGeminiSchema(format.schema) } : {}),
+    },
+  };
+  const outcome = await postJson(`${baseUrl}/models/${encodeURIComponent(model)}:generateContent`, body, { "x-goog-api-key": apiKey }, config.timeoutMs, fetchImpl);
+  if (outcome.kind !== "response") return { ok: false, reason: outcome.kind, provider: "gemini", model };
+  if (!outcome.response.ok) return { ok: false, reason: "http_error", provider: "gemini", model, status: outcome.response.status };
+
+  let payload: { candidates?: Array<{ finishReason?: unknown; content?: { parts?: Array<{ text?: unknown }> } }>; promptFeedback?: { blockReason?: unknown } };
+  try {
+    payload = await outcome.response.json() as typeof payload;
+  } catch {
+    return { ok: false, reason: "empty", provider: "gemini", model };
+  }
+  const candidate = payload.candidates?.[0];
+  if (payload.promptFeedback?.blockReason || candidate?.finishReason === "SAFETY" || candidate?.finishReason === "PROHIBITED_CONTENT") {
+    return { ok: false, reason: "refused", provider: "gemini", model };
+  }
+  const text = cleanText((candidate?.content?.parts ?? []).map((part) => (typeof part.text === "string" ? part.text : "")).join(""));
+  if (!text) return { ok: false, reason: "empty", provider: "gemini", model };
+  return { ok: true, text, provider: "gemini", model };
+}
+
 async function phraseWithOllama(request: PhrasingRequest, config: AIProviderConfig, fetchImpl: FetchLike): Promise<PhrasingResult> {
   const { baseUrl, model } = config.ollama;
   const format = request.format ?? { type: "text" };
@@ -185,7 +252,7 @@ export async function phraseWithProvider(request: PhrasingRequest, options: { co
   const fetchImpl = options.fetchImpl ?? fetch;
   const resolved = resolveAIProvider(config);
   if (!resolved) return { ok: false, reason: "no_provider", provider: null, model: null };
-  return resolved.provider === "openai"
-    ? phraseWithOpenAI(request, config, fetchImpl)
-    : phraseWithOllama(request, config, fetchImpl);
+  if (resolved.provider === "openai") return phraseWithOpenAI(request, config, fetchImpl);
+  if (resolved.provider === "gemini") return phraseWithGemini(request, config, fetchImpl);
+  return phraseWithOllama(request, config, fetchImpl);
 }

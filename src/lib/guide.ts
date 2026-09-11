@@ -12,7 +12,7 @@ import { normalizeDiagnostics, type Diagnostic } from "@/lib/model-diagnostics";
 
 export type StudyCondition = "no_ai" | "external_ai" | "integrated_ai";
 export type GuideTrigger = "request" | "simulation";
-export type GuideSource = "openai" | "ollama";
+export type GuideSource = "openai" | "gemini" | "ollama";
 
 /** One prior conversation turn, learner or guide. */
 export type GuideChatTurn = { role: Extract<ChatRole, "user" | "assistant">; content: string };
