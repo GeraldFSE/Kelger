@@ -136,7 +136,8 @@ Header:
 - Save state: `Saving` with a spinner during the debounced local write, then `Saved` with a checkmark.
 - Connected people in the top-right as small circular avatars. The current user is distinguished by a subtle outline only; do not add a `You` badge unless needed for accessibility.
 - The signed-in user's circular avatar is the final top-right control and opens the shared account menu with Projects, Account, Analytics, Admin, and Sign out.
-- Help, a restrained overflow menu, Share, and the primary `Simulate` action sit immediately before the account avatar.
+- An `Issues` control with a live count sits before Help; it opens the context panel on the Issues tab. Errors, notes, and tips are distinguished by text and shape (filled `!` disc, dashed rule, dotted rule with `i`), never by hue alone.
+- Help, a restrained overflow menu, Share, and the primary `Simulate` action sit immediately before the account avatar. In the integrated-AI condition the studio menu also offers `Export guide trace` with the current turn count; it is disabled when nothing has been recorded.
 - Do not add a row of unrelated controls above the header.
 
 Canvas:
@@ -176,7 +177,7 @@ Arrow creation starts from a node handle or the arrow tool. Causal arrows ask fo
 
 ## Context and simulation
 
-The inspector, Issues, and Guide panels are contextual and closed by default. The inspector stays beside its selected node and moves above or below it when the nearby viewport space is tighter; opening one must not cover the whole model or move the selected target out of view.
+The inspector, Issues, and Guide panels are contextual and closed by default. The Issues panel lists live structural and equation diagnostics; selecting one selects and highlights the elements it names on the canvas, and an empty state confirms the model is clear. The inspector stays beside its selected node and moves above or below it when the nearby viewport space is tighter; opening one must not cover the whole model or move the selected target out of view.
 
 The local SFD simulation is a small, honest result sheet:
 
@@ -187,6 +188,10 @@ The local SFD simulation is a small, honest result sheet:
 - Plot stock series in grayscale and provide readable labels plus a simple tabular fallback.
 
 Support is contextual rather than a floating chatbot. A message names the model element or issue it is about, cites the evidence, and offers one next action. Integrated AI receives structured model context and can highlight validated node or link targets; it never edits the model. The no-AI and external-AI conditions do not expose the integrated guide.
+
+The Guide panel (`src/components/studio/assistant-panel.tsx`) is a short thread, not a floating chatbot, and is composed from shadcn primitives themed to this palette: each turn is a `Card`, the thread is a `ScrollArea` whose viewport is the `role="log"` live region, loading is a `Skeleton` card, the unavailable state is an `Alert` with icon and title, highlight chips are `Badge`s, and the composer is `Label` + `Textarea` + `Button` + `Kbd`. Learner turns (a typed question, `Asked for the next step`, or `Ran a simulation`) sit on the right with a thin border; guide turns sit on the left with the black rule and a `Looking at …` line naming the highlighted elements. The panel fills the context body as a flex column: only the thread scrolls (the body itself does not), so `Next step` and the composer stay pinned below it. The thread keeps at most twelve turns and is cleared when the study condition changes. Below it: `Next step` and a two-line composer with `Send` and a `⌘ Enter` hint. Loading and the neutral unavailable error render inside the log.
+
+Highlighting is never colour-only. A highlighted node gains a black outline plus a small uppercase text tag (`Guide` or `Issue`, depending on what pointed at it); a highlighted arrow is drawn darker and thicker. The Guide panel repeats the highlighted elements as outlined chips under the thread, headed `Looking at` with two small text actions on the same line: `Focus`, which fits the viewport to those elements (instant under reduced motion), and `Clear`. Each chip carries a kind glyph — square for a stock, circle for a variable, cloud for a cloud, arrow for a link — and arrows are named by their endpoints with the sign (`Inventory → Order rate -`; a labelled flow shows its label), so the list reads without the canvas. Highlights are derived from the live model: an element deleted after the reply drops out immediately, and the highlight disappears when nothing remains. There is no pulse, glow animation, or other motion on the canvas.
 
 ## Administration at `/admin`
 

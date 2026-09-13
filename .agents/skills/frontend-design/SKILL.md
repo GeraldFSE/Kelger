@@ -50,6 +50,8 @@ Prefer whitespace, thin rules, and one quiet shadow over nested cards or decorat
 - Keep connected collaborators as circular avatars in the top-right; distinguish the current user with a subtle outline.
 - Show measurement and alignment guides only while moving nodes.
 - Keep tooltips inside the viewport and place top-edge tooltips below their trigger.
+- Pair every highlight with text: highlighted nodes carry a `Guide` or `Issue` tag and the Guide panel lists highlighted names; never rely on the outline alone.
+- Keep the Guide panel (`src/components/studio/assistant-panel.tsx`) a short `You` / `Guide` thread with a `Looking at …` line per guide turn, not a floating chatbot; build it and similar surfaces from the themed shadcn primitives in `src/components/ui/` (Card, ScrollArea, Alert, Badge, Skeleton, Label, Textarea, Button, Kbd) rather than bespoke CSS classes; the Issues panel lists live diagnostics with `Error`/`Note` text and shape.
 - Use shadcn/ui `Button`, `Input`, `Textarea`, `Dialog`, `DropdownMenu`, `Table`, and related primitives for application controls.
 
 ## Self-critique before handoff

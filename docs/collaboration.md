@@ -1,6 +1,6 @@
 # Collaboration transport
 
-Studio collaboration is operation-based. Each client can add, move, update, or delete a node or arrow; the operation carries a unique ID, project ID, base revision, schema version, normalized operation type, revision, sender ID, and timestamp. Receivers ignore operation IDs they have already applied, so reconnects and duplicate realtime deliveries do not duplicate graph elements. The same operation shape is ready to be written to the normalized persistence contract in `docs/persistence.md`.
+Studio collaboration is operation-based. Each client can add, move, update, or delete a node or arrow; the operation carries a unique ID, project ID, base revision, schema version, normalized operation type, revision, sender ID, and timestamp. Receivers ignore operation IDs they have already applied, so reconnects and duplicate realtime deliveries do not duplicate graph elements. The hook also keeps a bounded `recentChanges` list (last ten accepted operations as payload-free summaries: operation type, revision, element IDs, own or collaborator) that the integrated guide receives as context. The same operation shape is ready to be written to the normalized persistence contract in `docs/persistence.md`.
 
 ## Current behavior
 

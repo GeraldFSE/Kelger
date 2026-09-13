@@ -53,8 +53,54 @@ const OPERATOR_PRECEDENCE: Record<string, number> = {
   "^": 4,
 };
 
-function normalizeIdentifier(value: string) {
+export function normalizeIdentifier(value: string) {
   return value.trim().replace(/[^a-zA-Z0-9_]+/g, "_").replace(/^_+|_+$/g, "").toLowerCase();
+}
+
+const BUILTIN_IDENTIFIERS = new Set(["time", "dt", "time_step"]);
+
+export type ExpressionCheck =
+  | { ok: true; references: string[] }
+  | { ok: false; error: string; references: string[]; unknownReferences: string[] };
+
+/**
+ * Statically checks an equation without running the model: reports syntax
+ * problems and any referenced name that is not in `knownNames`. Values are
+ * not evaluated, so a valid equation with a runtime issue (division by zero)
+ * still passes here and is reported by the simulation run instead.
+ */
+export function checkExpression(expression: string, knownNames: Iterable<string>): ExpressionCheck {
+  const known = new Set([...knownNames].map(normalizeIdentifier));
+  let tokens: Token[];
+  try {
+    tokens = tokenize(expression.replace(/[×·]/g, "*").replace(/[÷]/g, "/").replace(/[−–—]/g, "-"));
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "Equation could not be read", references: [], unknownReferences: [] };
+  }
+  const references: string[] = [];
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index];
+    if (token.kind !== "identifier" || tokens[index + 1]?.kind === "leftParen") continue;
+    const name = normalizeIdentifier(token.value);
+    if (!BUILTIN_IDENTIFIERS.has(name) && !references.includes(name)) references.push(name);
+  }
+  const unknownReferences = references.filter((name) => !known.has(name));
+  if (!tokens.length) return { ok: false, error: "Expression is empty", references, unknownReferences };
+
+  // Evaluate against neutral values so parse errors surface without needing real data.
+  const values = new Map<string, number>([["time", 0], ["dt", 1], ["time_step", 1]]);
+  for (const name of references) values.set(name, 1);
+  try {
+    evaluateExpression(expression, values);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Equation could not be read";
+    // Runtime-only failures are not syntax problems for a static check.
+    if (!/division by zero|non-finite|LOOKUP/i.test(message)) return { ok: false, error: message, references, unknownReferences };
+  }
+  if (unknownReferences.length) {
+    return { ok: false, error: `Unknown variable “${unknownReferences[0]}”`, references, unknownReferences };
+  }
+  return { ok: true, references };
 }
 
 function tokenize(expression: string) {

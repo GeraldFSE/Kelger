@@ -56,7 +56,8 @@ The study prototype provides:
 - delay analysis through delay variation;
 - overlaid simulation graphs;
 - condition-specific AI access;
-- integrated AI grounded in live model state;
+- structured diagnostics and likely-mistake detection surfaced in a live Issues panel;
+- integrated AI grounded in live model state and chat history, asked for one useful step per turn;
 - visual node/link highlighting;
 - consented event logging and de-identified export.
 
@@ -107,7 +108,8 @@ Participants should record or export their external AI interactions where feasib
 - Parameter and delay controls.
 - Multiple deterministic simulation runs.
 - Overlay graph comparison.
-- Integrated AI with structured live context.
+- Structured diagnostics with element IDs and task-key mistake detection.
+- Integrated AI with structured live context, chat history, and a thin leak check.
 - Validated node/link highlighting.
 - Pre-test, post-test and scoring rubric.
 - Research event logging and export.
@@ -116,7 +118,7 @@ Participants should record or export their external AI interactions where feasib
 
 - Facilitator condition-assignment page.
 - Automated rubric assistance.
-- AI interaction review timeline.
+- AI interaction review timeline (the local guide trace and its JSON export exist; the review UI does not).
 - In-app participant survey.
 
 ### 7.3 Non-goals
@@ -172,7 +174,7 @@ Students must:
 - **P0 `SENS-06`:** All three conditions expose identical sensitivity controls.
 - **P0 `SENS-AI-01`:** Integrated AI receives the tested values and simulation summaries.
 - **P0 `SENS-AI-02`:** Integrated AI may highlight relevant parameters, nodes or feedback links.
-- **P0 `SENS-AI-03`:** Integrated AI asks Socratic questions instead of immediately revealing the assessed conclusion.
+- **P0 `SENS-AI-03`:** Integrated AI gives one guided step at a time (where to look, then what is wrong there) instead of revealing the assessed conclusion.
 - **P0 `SENS-AI-04`:** The learner must make an initial attempt before receiving stronger guidance.
 
 ### 9.3 Sensitivity scoring rubric
@@ -233,6 +235,7 @@ Suggested values are 1, 3 and 5 time units, subject to pilot testing.
 - **P0 `MOD-02a`:** The Flow tool creates a rate connection between stocks and clouds; the rate name, equation and units are edited on the connection rather than as a standalone flow node.
 - **P0 `MOD-03`:** Equations, parameters and initial values are editable.
 - **P0 `MOD-04`:** The tool validates missing equations, invalid links and incomplete stock-flow structures.
+- **P0 `MOD-04a`:** Validation produces structured diagnostics (`code`, `severity`, `message`, `nodeIds`, `linkIds`) so each issue can be selected and highlighted on the canvas from the Issues panel; the same diagnostics ground integrated AI targets.
 - **P0 `MOD-05`:** Users can run simulations over a configured time range.
 - **P0 `MOD-06`:** Simulation errors identify the relevant model element.
 - **P0 `COL-01`:** Connected collaborators receive accepted graph edits in near real time.
@@ -247,29 +250,50 @@ The integrated assistant is distinguished by automatic access to the model state
 It is not merely ChatGPT embedded inside a side panel.
 
 - **P0 `AI-01`:** The assistant receives nodes, links, stocks, flows, equations, parameters and delays.
-- **P0 `AI-02`:** The assistant receives the current revision, validation issues, recent changes and simulation summaries.
+- **P0 `AI-02`:** The assistant receives the current revision, validation issues, recent changes and simulation summaries. Validation issues are the structured diagnostics from `MOD-04a`, recomputed server-side; the client may only add simulation-run errors. Recent changes are payload-free summaries (operation type, revision, element IDs, own/collaborator) of the last ten accepted operations.
+- **P0 `AI-02a`:** Likely task-specific mistakes are detected against a server-only task key selected by `taskVersion`, in two stages inferred from the graph: causal-loop checks (key variables, signed arrows, a closed loop, a balancing loop, the delay) while the model has no stocks, then stock-and-flow checks (inventory stock, inflow, outflow, adjustment loop, delay). A completed causal loop yields a tip that the learner can represent inventory as a stock. The key is never sent to the browser or included verbatim in a prompt.
 - **P0 `AI-03`:** The assistant receives the current task stage and learner prediction.
-- **P0 `AI-04`:** The assistant returns one concise Socratic step at a time instead of a completed model. It may answer general Systems Thinking questions briefly when they are not requests for the task's answer key.
-- **P0 `AI-05`:** The assistant can return target node or link IDs.
-- **P0 `AI-06`:** Referenced model elements are highlighted or focused in the interface.
+- **P0 `AI-04`:** The assistant returns one useful step at a time instead of a completed model, with the recent chat history (newest six turns) supplied so follow-ups build on earlier replies. It may answer general Systems Thinking questions briefly when they are not requests for the task's answer key. (MVP: a single fixed system prompt; no deterministic escalation ladder, so `SENS-AI-04`/`DELAY-AI-04` rely on the prompt and the facilitator script rather than a code gate.)
+- **P0 `AI-05`:** The assistant returns the node or link IDs its message is about, chosen by the model from the submitted graph and validated server-side.
+- **P0 `AI-06`:** Referenced model elements are highlighted in the interface with a non-colour cue (outline plus a text tag), listed by name in the guide panel, and can be focused on the canvas on request.
 - **P0 `AI-07`:** The assistant cannot silently alter the model.
+- **P0 `AI-07a`:** Every provider reply passes a thin leak check before it reaches a learner: no written-out equation, no numbered list of steps, and no required task link or task equation shape. A rejected reply is not retried; it returns the neutral unavailable error (`AI-10`) whose body carries the failure `stage` and `detail` for the trace, never for the learner.
+- **P0 `AI-07b`:** The provider returns structured JSON (`message`, `highlightNodeIds`, `highlightLinkIds`); highlight IDs that do not exist in the submitted model are discarded.
 - **P0 `AI-08`:** Invalid or stale target IDs are rejected.
-- **P0 `AI-09`:** AI prompts, responses, targets and timestamps are logged with consent.
+- **P0 `AI-09`:** AI prompts, responses, targets and timestamps are logged with consent. The current prototype records each guide turn locally (`src/lib/guidance-trace.ts`): condition, task version and stage, trigger, model revision, prompt version, whether the question asked for the answer outright, highlights, learner question, delivered message, outcome (`delivered` or `unavailable` with failure stage), provider and model, and timestamp. It stores no prompt bodies, names or emails, is bounded to 200 entries per project, and is exported only by the facilitator action `Export guide trace` in the studio menu. Moving it to consented, de-identified InsForge research events is a backend task.
 - **P0 `AI-10`:** If the AI is unavailable, the tool displays a neutral error and does not provide hidden substitute assistance.
-- **P0 `AI-11`:** Direct requests for the system diagram's answer key are redirected to one Socratic question or narrow hint; the assistant never provides the full answer, exact completed structure, or step-by-step solution in one response.
+- **P0 `AI-12`:** The integrated guide is presented as a bounded conversation thread (at most twelve turns) inside the Studio context panel, each guide turn showing the elements it highlights. The thread is cleared when the study condition changes and is never shown in `no_ai` or `external_ai`.
+- **P0 `AI-11`:** Direct requests for the system diagram's answer key are answered with the next thing to check, per the system prompt; the leak check stops a full equation, a step list, or the assessed structure from being returned, and such requests are flagged in the trace for analysis.
 
 ~~~ts
 type IntegratedAIResponse = {
   message: string;
-  targetNodeIds: string[];
-  targetLinkIds: string[];
-  promptType: "metacognitive" | "socratic" | "targeted_hint" | "explanation";
+  highlightNodeIds: string[];
+  highlightLinkIds: string[];
+  source: "openai" | "gemini" | "ollama";
+  model: string;
 };
 ~~~
+
+`highlightNodeIds` and `highlightLinkIds` are validated server-side against the submitted model and again client-side against the live model; an element deleted after the reply drops out of the highlight immediately. `source` and `model` record which provider produced the text for the study trace.
 
 ## 13. Study and model contracts
 
 ~~~ts
+// MVP guide request (src/lib/guide.ts): question + chat history + live model in; message + highlight IDs out.
+type GuideRequest = {
+  sessionId: string;
+  condition: StudyCondition;
+  trigger: "request" | "simulation";
+  taskVersion?: string;
+  question?: string;
+  history: Array<{ role: "user" | "assistant"; content: string }>; // newest 6 turns
+  nodes: Record<string, unknown>[];
+  links: Record<string, unknown>[];
+  learnerPrediction?: string;
+  simulationRuns?: SimulationRunSummary[];
+};
+
 type StudyCondition =
   | "no_ai"
   | "external_ai"
@@ -435,7 +459,7 @@ Success means the pilot is runnable. It does not mean that any hypothesis has be
 ### Days 3–6: Parallel implementation
 
 - Build parameter variation, delay controls and overlay graphs.
-- Build AI context, Socratic prompting, response validation and highlighting.
+- Build AI context, step-by-step guidance prompting, response validation and highlighting.
 - Prepare the research instruments, protocol and event schema.
 
 ### Day 7: Integration checkpoint
@@ -472,7 +496,7 @@ Success means the pilot is runnable. It does not mean that any hypothesis has be
 | Owner | Main responsibility | Required outputs |
 | --- | --- | --- |
 | Person 1 | Modelling and simulation | Inventory model, sensitivity controls, delay logic and overlay graphs |
-| Person 2 | Integrated AI | Structured context, Socratic prompting, response validation and highlighting |
+| Person 2 | Integrated AI | Structured context, step-by-step guidance prompting, mistake detection, response validation and highlighting |
 | Person 3 | Research and evaluation | Instruments, protocol, recruitment, logging specification, scoring and analysis |
 
 ### Shared responsibilities
@@ -504,7 +528,7 @@ Success means the pilot is runnable. It does not mean that any hypothesis has be
 - Initial parameter values and assessed ranges.
 - Participant count and team size.
 - External ChatGPT model and version.
-- Integrated AI model and version.
+- Integrated AI model and version: decided as OpenAI `gpt-4o-mini` via the server-only provider layer (`OPENAI_MODEL` may pin a version), with Google Gemini `gemini-3.6-flash` (`GEMINI_API_KEY`, minimal thinking) as a keyed alternative and local Ollama `llama3.2:latest` as the no-key development fallback. The resolved provider and model are recorded per response.
 - Whether external conversations can be collected consistently.
 - Hosting and persistence approach.
 - Whether the existing backend can be retained.

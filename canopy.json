@@ -102,10 +102,10 @@
     },
     {
       "id": "policy",
-      "label": "Intervention policy",
-      "tech": "Frozen classifier adapter",
+      "label": "Guide request",
+      "tech": "Validated contract + one system prompt",
       "brand": "generic-agent",
-      "purpose": "Chooses one approved integrated-AI prompt type",
+      "purpose": "Bounds question, chat history, and model JSON for the provider",
       "x": 800,
       "y": 120
     },
@@ -114,17 +114,26 @@
       "label": "AI phrasing layer",
       "tech": "Server-only LLM call",
       "brand": "generic-server",
-      "purpose": "Server-only Ollama phrasing constrained by policy and targets",
+      "purpose": "Server-only OpenAI/Ollama chat with JSON output and a thin leak check",
       "x": 1040,
       "y": 120
     },
     {
       "id": "trace",
       "label": "Study trace",
-      "tech": "InsForge Database",
+      "tech": "localStorage prototype; InsForge planned",
       "brand": "generic-database",
-      "purpose": "Stores consented de-identified model and intervention events",
+      "purpose": "Guide-turn trace exported by the facilitator; consented InsForge events planned",
       "x": 1280,
+      "y": 560
+    },
+    {
+      "id": "diagnostics",
+      "label": "Model diagnostics",
+      "tech": "TypeScript client + server module",
+      "brand": "generic-job",
+      "purpose": "Structured, ID-bearing checks; task-key checks stay server-side",
+      "x": 800,
       "y": 560
     }
   ],
@@ -140,10 +149,13 @@
     { "source": "backend", "target": "realtime", "label": "broadcasts revisions and presence", "line": "straight", "arrow": "end", "animated": false },
     { "source": "realtime", "target": "state", "label": "reconciles peers", "line": "straight", "arrow": "end", "animated": false },
     { "source": "state", "target": "simulation", "label": "runs local projection", "line": "straight", "arrow": "end", "animated": false },
-    { "source": "state", "target": "policy", "label": "supplies graph and project context", "line": "straight", "arrow": "end", "animated": false },
-    { "source": "policy", "target": "llm", "label": "selects phrasing action", "line": "straight", "arrow": "end", "animated": false },
+    { "source": "state", "target": "diagnostics", "label": "checks graph", "line": "straight", "arrow": "end", "animated": false },
+    { "source": "diagnostics", "target": "studio", "label": "Issues panel", "line": "straight", "arrow": "end", "animated": false },
+    { "source": "diagnostics", "target": "policy", "label": "included in prompt JSON", "line": "straight", "arrow": "end", "animated": false },
+    { "source": "state", "target": "policy", "label": "supplies graph, history, and question", "line": "straight", "arrow": "end", "animated": false },
+    { "source": "policy", "target": "llm", "label": "sends chat messages", "line": "straight", "arrow": "end", "animated": false },
     { "source": "llm", "target": "studio", "label": "returns grounded intervention", "line": "straight", "arrow": "end", "animated": false },
-    { "source": "policy", "target": "trace", "label": "records decision", "line": "straight", "arrow": "end", "animated": false },
+    { "source": "llm", "target": "trace", "label": "records each turn", "line": "straight", "arrow": "end", "animated": false },
     { "source": "backend", "target": "trace", "label": "stores consented events", "line": "straight", "arrow": "end", "animated": false }
   ]
 }

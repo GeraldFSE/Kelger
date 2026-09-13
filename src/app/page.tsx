@@ -197,7 +197,7 @@ export default function LandingPage() {
               number="03"
               icon={<GitBranch size={22} />}
               title="Integrated AI"
-              description="A model-aware assistant receives live structured context, asks Socratic questions, and highlights relevant graph elements."
+              description="A model-aware assistant receives live structured context, offers one guided step at a time, and highlights relevant graph elements."
               href="/studio"
             />
           </div>

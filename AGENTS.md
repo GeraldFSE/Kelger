@@ -25,10 +25,10 @@ The user request is the highest-priority product input. The research proposal is
 - Next.js App Router and TypeScript.
 - Client-only React Flow canvas (`@xyflow/react`), preserving the existing Simfella graph behavior where it is sound.
 - React state in the current prototype; keep domain state portable so Zustand can be introduced only if editor-state complexity warrants it.
-- shadcn/ui for accessible primitives and Tailwind CSS 3.4 for the initial styling baseline.
+- shadcn/ui for accessible primitives and Tailwind CSS 3.4 for the initial styling baseline. Components under `src/components/ui/` are generated with `pnpm dlx shadcn@latest add <name>` and then re-themed to the Ink / Mist / Panel tokens (the project defines no `--card`/`--muted` HSL variables), so keep new ones in that style; the Guide panel is the reference for a shadcn-composed surface. Toolbar tooltips use the existing transitions.dev `.t-tt` pattern rather than Radix Tooltip.
 - `@insforge/sdk` for user-scoped database, auth, storage, and realtime access.
 - InsForge Functions or a server-only route for privileged AI calls. Never place an admin key or LLM provider key in client code.
-- Local AI development uses the server-only `/api/intervention` route and Ollama, defaulting to the small `llama3.2:latest` model. The deterministic policy selects the action; Ollama phrases only that action. Keep an explicit fallback for machines without Ollama or when model output fails validation.
+- Integrated AI phrasing goes through the server-only `/api/intervention` route and the provider adapters in `src/lib/ai-provider.ts`. OpenAI (`OPENAI_API_KEY`, default `gpt-4o-mini`) is the primary provider, Google Gemini (`GEMINI_API_KEY`, default `gemini-3.6-flash`, minimal thinking) the second, and Ollama (`llama3.2:latest`) the no-key local fallback; `AI_PROVIDER=auto` picks the first with a key. The deterministic policy selects the action; the provider phrases only that action. When no provider is reachable or the output fails validation, return the neutral `AI_UNAVAILABLE` error rather than a substitute message.
 - No new Docker or Go runtime work unless a task explicitly asks for migration support or parity investigation.
 
 The existing `client/` and `server/` tree is migration reference material until the Next.js app is in place. Preserve useful domain logic and tests; do not add unrelated features to the legacy Go server.
@@ -62,15 +62,17 @@ The existing `client/` and `server/` tree is migration reference material until 
 
 ## AI and research guardrails
 
-- The intervention policy, not the LLM, selects the support level.
-- The only allowed levels are `observe`, `metacognitive_prompt`, `socratic_question`, `targeted_hint`, `explanation`, and `direct_correction`.
-- `observe` must remain a real no-interruption outcome.
+- The integrated guide is a single-prompt chat flow (`src/lib/guide.ts`, `guide-prompt.ts`, `guide-leak.ts`): question + newest six chat turns + live model JSON in, one message + highlight IDs out. There is no policy ladder in the MVP; the fixed system prompt asks for one useful step per reply and forbids the complete model or exact equation.
+- Keep the thin leak check (`checkLeak`) and the neutral `AI_UNAVAILABLE` error; do not add a retry that rephrases a rejected reply into learner-facing text.
+- Non-integrated conditions must still get no guide: the route returns 403 and the Guide tab is not mounted.
 - LLM output must be grounded in structured model/project context and must not generate a complete model or silently edit one.
+- Task answer keys live only in `src/lib/task-keys/` and are imported only by server code. Never import them from components, send them to the client, or paste them into a prompt.
+- Prompt text lives in `src/lib/guide-prompt.ts`; keep it pure (no I/O) so the message builder and `checkLeak` stay unit-testable. Any new leak rule needs a rejecting and an accepting test. The guard (`src/lib/guide-leak.ts`) receives the key only as resolved label pairs and regexes.
 - Model-changing suggestions must be scoped to diagnosed target IDs and require explicit user acceptance.
 - Keep `no_ai`, `external_ai`, and `integrated_ai` behavior behind explicit study-condition flags. There is no autonomous-timing condition in the revised study.
 - Treat the editor, collaboration, validation, sensitivity/delay analyses, and SFD simulation as the research instrument. The evaluation asks whether model-aware AI integration adds value beyond no AI and separate-window ChatGPT.
 - The proposal's primary three-condition evaluation is individual-use. Do not introduce collaboration as an uncontrolled second independent variable; hold it constant or specify a separate study design.
-- Log policy version, task version, model revision, selected action, target IDs, and learner response when consent and study protocol allow it.
+- Log policy version, task version, model revision, selected action, target IDs, and learner response when consent and study protocol allow it. The local guide trace (`src/lib/guidance-trace.ts`) is the current shape of that record; keep it free of prompt bodies, names, and emails, and keep new fields additive so exported files stay comparable.
 - Do not include unnecessary personally identifying information in prompts, traces, fixtures, screenshots, or tests.
 - Never present telemetry as evidence of learning improvement without approved analysis.
 
@@ -90,6 +92,8 @@ The existing `client/` and `server/` tree is migration reference material until 
 - Make the smallest coherent change and keep domain behavior separate from visual refactors.
 - Use `apply_patch` for local edits.
 - Prefer focused tests for graph operations, collaboration reconciliation, validation, and simulation. Add a regression test for every corrected bug.
+- Tests use Vitest (`vitest.config.ts`, Node environment, `@/` alias). Place them beside the module as `src/**/*.test.ts` and keep them framework-free: test `src/lib` domain logic directly rather than rendering components.
+- The toolchain is pnpm via Corepack (`corepack enable && pnpm install`). `pnpm-workspace.yaml` allowlists the only postinstall scripts permitted to run (`esbuild` for Vitest); add to it deliberately rather than approving builds ad hoc.
 - Run the relevant checks before handoff. The target scripts are:
 
 ```text

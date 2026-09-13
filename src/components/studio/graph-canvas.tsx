@@ -56,6 +56,10 @@ type GraphCanvasProps = {
   onCursorMove?: (point: { x: number; y: number } | null) => void;
   highlightedNodeIds?: string[];
   highlightedEdgeIds?: string[];
+  /** Text shown on highlighted nodes so the state is not carried by colour alone. */
+  highlightLabel?: string;
+  /** Changing `token` pans/zooms the viewport to fit the listed nodes. */
+  focusRequest?: { nodeIds: string[]; token: number } | null;
   onSelectedNodePositionChange?: (position: { x: number; y: number; width: number; height: number } | null) => void;
 };
 
@@ -68,6 +72,7 @@ type SystemNodeData = {
   onDraftLabelChange?: (id: string, label: string) => void;
   onContextMenu?: (id: string, position: { x: number; y: number }) => void;
   isHighlighted: boolean;
+  highlightLabel: string;
 };
 
 type FlowNode = Node<SystemNodeData, "system">;
@@ -230,6 +235,7 @@ function SystemNode({ data, selected }: NodeProps<FlowNode>) {
         />
       ) : <span className="graph-node-label">{graphNode.label}</span>}
       {graphNode.value ? <span className="graph-node-value">{graphNode.value}</span> : null}
+      {data.isHighlighted ? <span className="graph-node-highlight-tag">{data.highlightLabel}</span> : null}
     </div>
   );
 }
@@ -244,7 +250,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
   );
 }
 
-function GraphCanvasInner({ nodes, edges, selectedId, onNodeDoubleClick, editingNodeId = "", onSelect, onNodeEditCancel, onNodeLabelSave, onNodeLabelDraftChange, onCanvasClick, onNodesMove, onNodeContextMenu, onConnect, selectedEdgeId, onEdgeSelect, onEdgeContextMenu, onNodesDelete, onEdgesDelete, cursors = {}, onCursorMove, highlightedNodeIds = [], highlightedEdgeIds = [], onSelectedNodePositionChange }: GraphCanvasProps) {
+function GraphCanvasInner({ nodes, edges, selectedId, onNodeDoubleClick, editingNodeId = "", onSelect, onNodeEditCancel, onNodeLabelSave, onNodeLabelDraftChange, onCanvasClick, onNodesMove, onNodeContextMenu, onConnect, selectedEdgeId, onEdgeSelect, onEdgeContextMenu, onNodesDelete, onEdgesDelete, cursors = {}, onCursorMove, highlightedNodeIds = [], highlightedEdgeIds = [], highlightLabel = "Guide", focusRequest = null, onSelectedNodePositionChange }: GraphCanvasProps) {
   const { fitView, getZoom, screenToFlowPosition, zoomIn, zoomOut } = useReactFlow();
   const canvasRef = useRef<HTMLDivElement>(null);
   const limitNoticeTimerRef = useRef<number | null>(null);
@@ -266,6 +272,12 @@ function GraphCanvasInner({ nodes, edges, selectedId, onNodeDoubleClick, editing
     if (zoomNoticeCheckTimerRef.current !== null) window.clearTimeout(zoomNoticeCheckTimerRef.current);
     if (selectedNodePositionTimerRef.current !== null) window.clearTimeout(selectedNodePositionTimerRef.current);
   }, []);
+
+  useEffect(() => {
+    if (!focusRequest?.nodeIds.length) return;
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    void fitView({ nodes: focusRequest.nodeIds.map((id) => ({ id })), padding: 0.45, maxZoom: 1.25, duration: reduceMotion ? 0 : 300 });
+  }, [fitView, focusRequest]);
 
   useEffect(() => {
     const handleFullscreenChange = () => setIsFullscreen(document.fullscreenElement === canvasRef.current);
@@ -411,12 +423,12 @@ function GraphCanvasInner({ nodes, edges, selectedId, onNodeDoubleClick, editing
       width,
       height,
       measured: { width, height },
-      data: { graphNode: node, onSelect, isEditing: editingNodeId === node.id, onEditCancel: handleEditCancel, onLabelSave: handleLabelSave, onDraftLabelChange: handleDraftLabelChange, onContextMenu: onNodeContextMenu, isHighlighted: highlightedNodeIds.includes(node.id) },
+      data: { graphNode: node, onSelect, isEditing: editingNodeId === node.id, onEditCancel: handleEditCancel, onLabelSave: handleLabelSave, onDraftLabelChange: handleDraftLabelChange, onContextMenu: onNodeContextMenu, isHighlighted: highlightedNodeIds.includes(node.id), highlightLabel },
       selected: selectedIds.has(node.id),
       draggable: true,
       selectable: true,
     };
-  }), [dragPositions, draftLabels, editingNodeId, handleDraftLabelChange, handleEditCancel, handleLabelSave, highlightedNodeIds, nodes, onNodeContextMenu, onSelect, selectedIds]);
+  }), [dragPositions, draftLabels, editingNodeId, handleDraftLabelChange, handleEditCancel, handleLabelSave, highlightLabel, highlightedNodeIds, nodes, onNodeContextMenu, onSelect, selectedIds]);
 
   const reportSelectedNodePosition = useCallback(() => {
     if (!onSelectedNodePositionChange) return;

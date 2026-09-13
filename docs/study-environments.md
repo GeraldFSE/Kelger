@@ -20,7 +20,7 @@ All conditions use the same inventory task, project editor, collaborators, diagn
 | --- | --- | --- |
 | `no_ai` | Collaborative Simfella without AI support. | The only control condition. |
 | `external_ai` | Simfella plus ordinary ChatGPT in a separate window. In the first pilot, learners do not provide model files or screenshots to ChatGPT. | Tests generic external AI access. |
-| `integrated_ai` | Simfella's server-side Ollama route receives bounded model context and can return concise guidance plus node/link targets for visual highlighting. | Tests model-aware integration against both baselines. |
+| `integrated_ai` | Simfella's server-side guide route receives bounded model context and can return concise guidance plus node/link targets for visual highlighting. Phrasing uses OpenAI, with Ollama as the local no-key fallback. | Tests model-aware integration against both baselines. |
 
 Study assignments are team-level: `sessionId`, `teamId`, `condition`, `taskVersion`, and `assignedAt`. An explicit project assignment is the default for that project; users without an explicit project assignment start in the `no_ai` control condition. A user override is available for facilitator testing, but must not silently split one team across conditions.
 
@@ -32,14 +32,17 @@ Study assignments are team-level: `sessionId`, `teamId`, `condition`, `taskVersi
 - At least three parameter values and at least three delay values with labelled overlays.
 - Initial prediction and final explanation fields for both analyses.
 - Integrated AI context containing the current revision, graph, equations, parameters, delays, validation issues, recent changes, task stage, learner prediction, and simulation summaries.
-- Validated target IDs for AI focus. The AI cannot edit the model or generate a complete model.
-- Research-event export after consent and de-identification have been implemented in the backend.
+- Validated highlight IDs for AI focus: the model picks them from the submitted graph and the server discards any that do not exist. The AI cannot edit the model or generate a complete model.
+- Server-only task keys (`src/lib/task-keys/`) that detect likely task-specific mistakes for the assigned `taskVersion`; the key never reaches the browser. The diagram mode is inferred from the graph: with no stocks, flows, or clouds the model is a CLD and the checks ask for the key variables, signed arrows, a closed loop, a balancing loop, and the delay, ending in an `info` tip that the learner can now turn inventory into a stock; otherwise the stock-and-flow checks apply.
+- Research-event export after consent and de-identification have been implemented in the backend. Until then, guide turns are traced locally per project and exported by hand from the studio menu (`Export guide trace`), with no prompt bodies or identity fields.
 
 ## Integrated AI boundary
 
-The deterministic local policy selects one approved prompt type: `metacognitive`, `socratic`, `targeted_hint`, or `explanation`. Ollama only phrases that bounded action. The assistant gives one useful idea at a time, redirects direct answer-key requests to a Socratic question or narrow hint, and may answer general Systems Thinking questions when they do not ask for the task solution. It never returns a complete model or step-by-step answer in one response. The API returns `message`, `targetNodeIds`, `targetLinkIds`, and `promptType`; target IDs are checked against the submitted model before rendering. The Studio shows a neutral unavailable error when Ollama cannot respond and does not substitute a hidden rule-based learner message.
+The MVP guide is a single-prompt chat flow. The browser sends the learner's question (or none for `Next step` / a simulation run), the newest six chat turns, and the live model; the server recomputes structured diagnostics (generic plus the server-only task key for the assigned `taskVersion`) and builds `[system, ...history, user]`, where the user message carries the question, the inferred diagram mode (CLD or SFD) with a one-line brief for that level, the most important current finding (or a statement that nothing is wrong plus any tip to relay), and a bounded JSON view of nodes, links, equations, diagnostics, prediction, and recent simulation runs (`src/lib/guide-prompt.ts`). The fixed system prompt asks for one useful step at a time, forbids the complete model, the exact equation, or a list of steps, allows brief concept answers, and requires a JSON reply of `message`, `highlightNodeIds`, `highlightLinkIds`.
 
-The current development model is `llama3.2:latest`, configured server-side through `OLLAMA_MODEL`. Provider keys and privileged clients must never enter browser code.
+There is no deterministic policy ladder, rung, or escalation in the MVP: the model decides what to say within those rules. `src/lib/guide-leak.ts` then rejects a written-out equation, a numbered step list, or the task key's required links and equation shapes, returning the neutral `AI_UNAVAILABLE` error with no retry and no substitute text. Highlight IDs are filtered against the submitted model on the server and against the live model in the browser, so a reply can never point at an element that no longer exists (`AI-08`). The Guide panel shows the highlighted names as text and offers `Focus on canvas` and `Clear highlight`; the thread is bounded to twelve turns and cleared on a condition change. Direct answer-key requests are flagged in the trace for analysis rather than routed differently.
+
+Provider selection is server-side (`src/lib/ai-provider.ts`): `AI_PROVIDER=auto` uses OpenAI (`OPENAI_MODEL`, default `gpt-4o-mini`) when `OPENAI_API_KEY` is set, else Gemini (`GEMINI_MODEL`, default `gemini-3.6-flash`, with `GEMINI_THINKING_LEVEL=minimal`) when `GEMINI_API_KEY` is set, and otherwise Ollama (`OLLAMA_MODEL`, default `llama3.2:latest`). Record the resolved provider and model with every study trace so the pilot can report which model produced each message. Provider keys and privileged clients must never enter browser code.
 
 ## Facilitator workflow
 
