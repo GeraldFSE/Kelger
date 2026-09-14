@@ -9,6 +9,8 @@ import { diagnoseTask, taskLeakPatterns } from "@/lib/task-keys";
 
 export const runtime = "nodejs";
 
+export const GUIDE_TEMPERATURE = 0.3;
+
 /**
  * MVP guide route: question + chat history + live model in, one message and
  * the IDs it is about out. The server recomputes diagnostics (generic and
@@ -42,6 +44,8 @@ export async function POST(request: Request) {
     messages: buildGuideMessages(input, diagnostics),
     format: { type: "json", name: GUIDE_SCHEMA_NAME, schema: GUIDE_RESPONSE_SCHEMA },
     maxTokens: 260,
+    // A little sampling keeps follow-up replies from restating the previous one; 0 is used only by `pnpm eval`.
+    temperature: GUIDE_TEMPERATURE,
   });
   if (!phrased.ok) return unavailable("provider", phrased.reason, phrased);
 
