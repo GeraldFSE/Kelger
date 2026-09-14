@@ -3,7 +3,7 @@
 import { cookies } from "next/headers";
 import { createAuthActions, createServerClient } from "@insforge/sdk/ssr";
 
-import { getPasswordValidationError, isValidEmail } from "@/lib/auth-validation";
+import { getNameValidationError, getPasswordValidationError, isValidEmail } from "@/lib/auth-validation";
 
 type AuthActionUser = {
   id: string;
@@ -44,13 +44,15 @@ export async function signInAction(email: string, password: string) {
   };
 }
 
-export async function signUpAction(email: string, password: string) {
+export async function signUpAction(email: string, password: string, name: string) {
+  const nameError = typeof name === "string" ? getNameValidationError(name) : "Enter your name.";
+  if (nameError) return { user: null, requireEmailVerification: false, error: nameError };
   if (!isValidEmail(email)) return { user: null, requireEmailVerification: false, error: "Enter a valid email address." };
   const passwordError = getPasswordValidationError(password);
   if (passwordError) return { user: null, requireEmailVerification: false, error: passwordError };
   const auth = createAuthActions({ cookies: await cookies() });
   const redirectTo = `${process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000"}/sign-in`;
-  const { data, error } = await auth.signUp({ email, password, redirectTo });
+  const { data, error } = await auth.signUp({ email, password, name: name.trim(), redirectTo });
   return {
     user: publicUser(data?.user),
     requireEmailVerification: Boolean(data?.requireEmailVerification),

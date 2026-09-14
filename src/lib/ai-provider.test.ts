@@ -116,12 +116,13 @@ describe("phraseWithProvider", () => {
   it("uses Ollama's chat endpoint with the message array and a schema format when no key is set", async () => {
     const fetchImpl = vi.fn(async () => jsonResponse({ message: { role: "assistant", content: "Check the delay." } }));
     const noKey = config({ openai: { apiKey: null, baseUrl: "x", model: "gpt-test" } });
-    const result = await phraseWithProvider({ ...conversation, format: { type: "json", name: "guide", schema: { type: "object" } } }, { config: noKey, fetchImpl });
+    const result = await phraseWithProvider({ ...conversation, contextTokens: 16000, format: { type: "json", name: "guide", schema: { type: "object" } } }, { config: noKey, fetchImpl });
 
     expect(result).toEqual({ ok: true, text: "Check the delay.", provider: "ollama", model: "llama-test" });
     const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("http://ollama.test/api/chat");
-    const body = JSON.parse(String(init.body)) as { format?: unknown; stream: boolean; messages: unknown; prompt?: unknown };
+    const body = JSON.parse(String(init.body)) as { format?: unknown; stream: boolean; messages: unknown; prompt?: unknown; options: { num_ctx: number } };
+    expect(body.options.num_ctx).toBe(16000);
     expect(body.stream).toBe(false);
     expect(body.format).toEqual({ type: "object" });
     expect(body.messages).toEqual(conversation.messages);

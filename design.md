@@ -9,7 +9,7 @@ The product has one public landing surface and one signed-in product:
 - `/` introduces UTC2704, the three study conditions, and what the project is testing.
 - `/studio` is the modelling product. A learner creates or opens a project, builds a causal loop diagram or stock-and-flow diagram, and runs a local simulation.
 - `/account/analytics` is a signed-in, local-only summary of the learner's available project activity.
-- `/admin` is a small operations console for assigning an explicit study condition to a project, with optional user overrides for routing tests.
+- `/admin` is a small operations console for provisioning an explicit study condition to a project; every user starts in the No AI baseline.
 - `/admin/analytics` is a compact local summary of study routing and model readiness.
 
 The product term is **project**. Use it in headings, buttons, helper text, empty states, toasts, admin copy, and documentation. Technical identifiers such as `sessionId` may remain in routes and compatibility storage keys where changing them would break existing projects.
@@ -242,6 +242,15 @@ Do not add cursor trails, 3D card tilt, ambient loops, animated graph edges, or 
 - Respect `prefers-reduced-motion: reduce`.
 
 ## Quality bar
+
+Chat update: the twelve-message limit applies only to the live view. A compact
+History action above the thread switches to searchable local history, with dates
+and incremental older-message loading. A monochrome ring beside Send shows
+estimated working-context percentage; hover/focus explains the 16,000-token app
+budget and 80% auto-compaction threshold. Full transcripts stay intact, while
+older chat context is condensed into labelled excerpts. These controls do not
+close the assistant or shift the canvas. Enter sends, Shift+Enter adds a newline;
+do not show a keyboard-hint label in the composer.
 
 Before shipping a screen, verify:
 

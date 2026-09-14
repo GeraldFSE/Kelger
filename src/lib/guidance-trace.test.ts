@@ -45,7 +45,7 @@ describe("guidance trace", () => {
       condition: "integrated_ai",
       taskVersion: "inventory-v1",
       modelRevision: 7,
-      promptVersion: "mvp-chat-v1",
+      promptVersion: "mvp-chat-v2-context",
       answerRequested: false,
       highlightNodeIds: ["inventory"],
       question: "What should I check?",

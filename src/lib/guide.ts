@@ -1,6 +1,7 @@
 import type { ChatRole } from "@/lib/ai-provider";
 import type { GraphEdge, GraphNode } from "@/lib/demo-model";
 import { normalizeDiagnostics, type Diagnostic } from "@/lib/model-diagnostics";
+import type { PreparedContext } from "@/lib/assistant-context";
 
 /**
  * MVP guide contract. The browser sends the learner's question (or none for
@@ -27,9 +28,13 @@ export type GuideRequest = {
   question?: string;
   modelRevision?: number;
   selectedNodeId?: string;
+  contextNodeIds?: string[];
   learnerPrediction?: string;
   simulationRuns?: Array<Record<string, unknown>>;
   history: GuideChatTurn[];
+  /** Lossy excerpts of older conversation; never authoritative model data. */
+  summary?: string;
+  compactions?: number;
   nodes: GraphNode[];
   edges: GraphEdge[];
   /** Client-supplied diagnostics; the server keeps only simulation-run errors from these. */
@@ -42,6 +47,7 @@ export type GuideResponse = {
   highlightLinkIds: string[];
   source: GuideSource;
   model: string;
+  context?: PreparedContext;
 };
 
 export type GuideFailureStage = "provider" | "parse" | "guard";
@@ -53,7 +59,7 @@ export type GuideErrorResponse = {
   detail: string;
 };
 
-export const MAX_GUIDE_HISTORY = 6;
+export const MAX_GUIDE_HISTORY = 128;
 export const MAX_GUIDE_NODES = 120;
 export const MAX_GUIDE_EDGES = 240;
 export const MAX_QUESTION_LENGTH = 1000;
@@ -118,9 +124,12 @@ export function normalizeGuideRequest(value: unknown): GuideRequest | null {
     question: question || undefined,
     modelRevision: typeof value.modelRevision === "number" && Number.isFinite(value.modelRevision) ? Math.max(0, Math.round(value.modelRevision)) : undefined,
     selectedNodeId: typeof value.selectedNodeId === "string" && value.selectedNodeId.trim() ? value.selectedNodeId.slice(0, 120) : undefined,
+    contextNodeIds: Array.isArray(value.contextNodeIds) ? [...new Set(value.contextNodeIds.filter((id): id is string => typeof id === "string" && nodes.some((node) => node.id === id)))].slice(0, 8) : undefined,
     learnerPrediction: typeof value.learnerPrediction === "string" && value.learnerPrediction.trim() ? value.learnerPrediction.trim().slice(0, MAX_QUESTION_LENGTH) : undefined,
     simulationRuns: Array.isArray(value.simulationRuns) ? value.simulationRuns.filter(isRecord).slice(-6) : undefined,
     history: normalizeHistory(value.history),
+    summary: typeof value.summary === "string" ? value.summary.slice(0, 3600) : undefined,
+    compactions: typeof value.compactions === "number" && Number.isFinite(value.compactions) ? Math.max(0, Math.min(100000, Math.floor(value.compactions))) : undefined,
     nodes,
     edges,
     diagnostics: value.diagnostics !== undefined ? normalizeDiagnostics(value.diagnostics) : undefined,

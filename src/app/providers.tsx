@@ -7,6 +7,7 @@ import { signInAction, signOutAction, signUpAction, updateProfileAction } from "
 import { clearLocalAuthUser, createLocalAuthUser, hashLocalPassword, hasInsForgeConfig, normalizeAuthUser, readLocalAccountUser, readLocalAuthUser, readLocalCredential, syncPresenceProfile, writeLocalAccountUser, writeLocalAuthUser, writeLocalCredential, type AuthUser } from "@/lib/auth";
 import { getInsForgeBrowserClient } from "@/lib/insforge-browser";
 import { rememberStudyUser } from "@/lib/study-environments";
+import { getNameValidationError } from "@/lib/auth-validation";
 
 type ProfileUpdate = Pick<AuthUser, "name" | "avatar" | "color">;
 type AuthResult = { error: string | null; user?: AuthUser | null; message?: string };
@@ -16,7 +17,7 @@ type AuthContextValue = {
   loading: boolean;
   backendEnabled: boolean;
   signIn: (email: string, password: string) => Promise<AuthResult>;
-  signUp: (email: string, password: string) => Promise<AuthResult>;
+  signUp: (email: string, password: string, name: string) => Promise<AuthResult>;
   signOut: () => Promise<{ error: string | null }>;
   updateProfile: (profile: ProfileUpdate) => Promise<{ error: string | null; user?: AuthUser }>;
 };
@@ -114,14 +115,16 @@ function AuthProvider({ children }: { children: React.ReactNode }) {
       publishPresenceProfile(nextUser);
       return { error: null, user: nextUser };
     },
-    async signUp(email, password) {
+    async signUp(email, password, name) {
+      const nameError = getNameValidationError(name);
+      if (nameError) return { error: nameError };
       if (!backendEnabled) {
         const normalizedEmail = email.trim().toLowerCase();
         const existingUser = readLocalAccountUser();
         if (existingUser && existingUser.email.toLowerCase() !== normalizedEmail) {
           return { error: "This browser already has a different local account." };
         }
-        const nextUser = existingUser ?? createLocalAuthUser(normalizedEmail);
+        const nextUser = { ...(existingUser ?? createLocalAuthUser(normalizedEmail)), name: name.trim() };
         const passwordHash = await hashLocalPassword(password);
         if (!passwordHash) return { error: "This browser cannot securely store a local password." };
         const existingCredential = readLocalCredential();
@@ -133,7 +136,7 @@ function AuthProvider({ children }: { children: React.ReactNode }) {
         publishPresenceProfile(nextUser);
         return { error: null, user: nextUser };
       }
-      const result = await signUpAction(email.trim().toLowerCase(), password);
+      const result = await signUpAction(email.trim().toLowerCase(), password, name.trim());
       if (result.error) return { error: result.error };
       if (result.requireEmailVerification || !result.user) {
         return { error: null, message: "Check your email to verify the account, then sign in." };

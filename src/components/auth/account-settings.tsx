@@ -51,6 +51,10 @@ export function AccountSettings() {
 
   if (!accountUser) return null;
 
+  const hasPresenceChanges = name.trim() !== accountUser.name.trim()
+    || avatar !== (accountUser.avatar ?? "person")
+    || color.toLowerCase() !== (accountUser.color ?? presenceColors[0]).toLowerCase();
+
   async function handleLocalPasswordChange(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setMessage(null);
@@ -107,6 +111,7 @@ export function AccountSettings() {
 
   async function handlePresenceSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (presenceSaving || !hasPresenceChanges) return;
     const trimmedName = name.trim();
     if (!trimmedName) {
       setPresenceError("Add a display name before saving.");
@@ -224,7 +229,7 @@ export function AccountSettings() {
                 {presenceError ? <p className="account-message account-message--error" role="alert">{presenceError}</p> : null}
                 {presenceMessage ? <p className="account-message" role="status">{presenceMessage}</p> : null}
                 <div className="account-presence-actions">
-                  <Button type="submit" variant="dark" disabled={presenceSaving}>{presenceSaving ? "Saving…" : "Save presence"}</Button>
+                  <Button type="submit" variant="dark" disabled={presenceSaving || !hasPresenceChanges}>{presenceSaving ? "Saving…" : "Save presence"}</Button>
                 </div>
               </form>
 

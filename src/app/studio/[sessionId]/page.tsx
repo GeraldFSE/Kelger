@@ -1,5 +1,5 @@
 import { AuthGate } from "@/components/auth/auth-gate";
-import { StudioSession } from "@/components/studio/studio-session";
+import { CloudStudio } from "@/components/studio/cloud-studio";
 
 type SessionPageProps = {
   params: Promise<{ sessionId: string }>;
@@ -10,5 +10,5 @@ export default async function SessionPage({ params, searchParams }: SessionPageP
   const { sessionId } = await params;
   const { access } = await searchParams;
 
-  return <AuthGate><StudioSession key={`${sessionId}-${access === "shared" ? "shared" : "private"}`} sessionId={sessionId} sharedAccess={access === "shared"} /></AuthGate>;
+  return <AuthGate><CloudStudio key={sessionId} sessionId={sessionId} sharedAccess={access === "shared"} /></AuthGate>;
 }

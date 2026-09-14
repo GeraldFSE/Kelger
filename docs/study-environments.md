@@ -22,7 +22,7 @@ All conditions use the same inventory task, project editor, collaborators, diagn
 | `external_ai` | Simfella plus ordinary ChatGPT in a separate window. In the first pilot, learners do not provide model files or screenshots to ChatGPT. | Tests generic external AI access. |
 | `integrated_ai` | Simfella's server-side guide route receives bounded model context and can return concise guidance plus node/link targets for visual highlighting. Phrasing uses OpenAI, with Ollama as the local no-key fallback. | Tests model-aware integration against both baselines. |
 
-Study assignments are team-level: `sessionId`, `teamId`, `condition`, `taskVersion`, and `assignedAt`. An explicit project assignment is the default for that project; users without an explicit project assignment start in the `no_ai` control condition. A user override is available for facilitator testing, but must not silently split one team across conditions.
+Study assignments are project-level: `sessionId`, `teamId`, `condition`, `taskVersion`, and `assignedAt`. Users always start in the `no_ai` control condition. An externally provisioned project assignment overrides that baseline for every user in the project; there is no user-level override path, so one project cannot silently split its participants across conditions.
 
 ## What the product must expose
 
@@ -48,12 +48,11 @@ Provider selection is server-side (`src/lib/ai-provider.ts`): `AI_PROVIDER=auto`
 
 The local `/admin` console is a development seam. It lets a facilitator:
 
-1. choose the default condition;
-2. assign a condition to a project;
-3. optionally apply a user override for routing tests;
-4. inspect users, projects, and local readiness summaries.
+1. inspect the No AI participant baseline;
+2. provision a condition for a project;
+3. inspect projects and local readiness summaries.
 
-The current prototype stores this in browser `localStorage` and therefore only knows about accounts on the same browser. Before participant use, move the user directory, assignments, consent, and research events to authenticated InsForge tables with facilitator-only writes, RLS, revisions, and an audit trail.
+The current prototype stores this in browser `localStorage` and therefore only knows about projects on the same browser. Before participant use, move project provisioning, consent, and research events to authenticated InsForge tables with facilitator-only writes, RLS, revisions, and an audit trail.
 
 ```mermaid
 flowchart LR

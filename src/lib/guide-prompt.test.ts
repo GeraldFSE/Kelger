@@ -18,6 +18,13 @@ function request(overrides: Partial<GuideRequest> = {}): GuideRequest {
 }
 
 describe("buildGuideMessages", () => {
+  it("keeps attached nodes in the bounded model context", () => {
+    const many = Array.from({ length: 100 }, (_, index) => node(`n${index}`, `Node ${index}`, "variable"));
+    const context = guideContext(request({ nodes: many, contextNodeIds: ["n99", "deleted"] }), []);
+    expect(context.contextNodeIds).toEqual(["n99"]);
+    expect(context.nodes[0].id).toBe("n99");
+    expect(context.nodes).toHaveLength(80);
+  });
   it("orders system, history, then the current user message", () => {
     const history = [{ role: "user" as const, content: "what next?" }, { role: "assistant" as const, content: "Look at Inventory." }];
     const messages = buildGuideMessages(request({ question: "and now?", history }), diagnostics);

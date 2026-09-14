@@ -1,0 +1,443 @@
+{
+  "format": "utc2704-session",
+  "version": 1,
+  "sessionId": "haiphong-hiv-mini-project-2",
+  "title": "Mini Project 2 - Haiphong HIV AIDS",
+  "exportedAt": "2026-09-14T12:13:24.058Z",
+  "nodes": [
+    {
+      "id": "general",
+      "label": "General population",
+      "kind": "stock",
+      "x": 300,
+      "y": 400,
+      "initialValue": 1900000,
+      "units": "people",
+      "detail": "Dossier baseline, treated as a separate compartment. Birth and ordinary death fractions apply to this stock. Other listed living stocks are additional; starting living total is 2,665,035, not 1,900,000."
+    },
+    {
+      "id": "vulnerable",
+      "label": "Vulnerable population",
+      "kind": "stock",
+      "x": 1000,
+      "y": 400,
+      "initialValue": 754000,
+      "units": "people",
+      "detail": "One vulnerable stock, as specified. Sex and IDU infection fractions are added as separate outflow hazards."
+    },
+    {
+      "id": "undiscovered",
+      "label": "HIV infection undiscovered",
+      "kind": "stock",
+      "x": 1700,
+      "y": 400,
+      "initialValue": 4140,
+      "units": "people",
+      "detail": ""
+    },
+    {
+      "id": "discovered",
+      "label": "HIV discovered without treatment",
+      "kind": "stock",
+      "x": 2400,
+      "y": 400,
+      "initialValue": 1160,
+      "units": "people",
+      "detail": ""
+    },
+    {
+      "id": "pre_art",
+      "label": "Pre ART population",
+      "kind": "stock",
+      "x": 3100,
+      "y": 400,
+      "initialValue": 540,
+      "units": "people",
+      "detail": ""
+    },
+    {
+      "id": "art",
+      "label": "ART population",
+      "kind": "stock",
+      "x": 3800,
+      "y": 850,
+      "initialValue": 3915,
+      "units": "people",
+      "detail": ""
+    },
+    {
+      "id": "aids",
+      "label": "Untreated AIDS population",
+      "kind": "stock",
+      "x": 2050,
+      "y": 1250,
+      "initialValue": 1280,
+      "units": "people",
+      "detail": "ART entry and AIDS mortality are competing outflows from the whole untreated stock. Mortality is first-order at 0.1/year, not a fixed ten-year delay."
+    },
+    {
+      "id": "aids_dead",
+      "label": "Cumulative AIDS deaths",
+      "kind": "stock",
+      "x": 2750,
+      "y": 1550,
+      "initialValue": 400,
+      "units": "people",
+      "detail": "Cumulative AIDS-related deaths only; other-cause deaths leave through clouds."
+    },
+    {
+      "id": "birth_source",
+      "label": "Birth source",
+      "kind": "cloud",
+      "x": 300,
+      "y": 100,
+      "detail": "Model boundary"
+    },
+    {
+      "id": "general_death_sink",
+      "label": "General deaths",
+      "kind": "cloud",
+      "x": 300,
+      "y": 850,
+      "detail": "Model boundary"
+    },
+    {
+      "id": "pre_death_sink",
+      "label": "Pre ART other deaths",
+      "kind": "cloud",
+      "x": 3100,
+      "y": 100,
+      "detail": "Model boundary"
+    },
+    {
+      "id": "art_death_sink",
+      "label": "ART other deaths",
+      "kind": "cloud",
+      "x": 4400,
+      "y": 850,
+      "detail": "Model boundary"
+    },
+    {
+      "id": "birth_fraction",
+      "label": "Birth fraction",
+      "kind": "variable",
+      "x": 300,
+      "y": 2200,
+      "units": "1/year",
+      "value": "0.0181",
+      "detail": "Constant annual fraction from dossier B.6; used directly in the flow equations."
+    },
+    {
+      "id": "mortality_fraction",
+      "label": "Other mortality fraction",
+      "kind": "variable",
+      "x": 860,
+      "y": 2200,
+      "units": "1/year",
+      "value": "0.0076",
+      "detail": "Constant annual fraction from dossier B.6; used directly in the flow equations."
+    },
+    {
+      "id": "sex_vulnerability",
+      "label": "Sex vulnerability fraction",
+      "kind": "variable",
+      "x": 1420,
+      "y": 2200,
+      "units": "1/year",
+      "value": "0.0056",
+      "detail": "Constant annual fraction from dossier B.6; used directly in the flow equations."
+    },
+    {
+      "id": "idu_vulnerability",
+      "label": "IDU vulnerability fraction",
+      "kind": "variable",
+      "x": 1980,
+      "y": 2200,
+      "units": "1/year",
+      "value": "0.0028",
+      "detail": "Constant annual fraction from dossier B.6; used directly in the flow equations."
+    },
+    {
+      "id": "sex_infection",
+      "label": "Sex infection fraction",
+      "kind": "variable",
+      "x": 2540,
+      "y": 2200,
+      "units": "1/year",
+      "value": "0.0422",
+      "detail": "Constant annual fraction from dossier B.6; used directly in the flow equations."
+    },
+    {
+      "id": "idu_infection",
+      "label": "IDU infection fraction",
+      "kind": "variable",
+      "x": 3100,
+      "y": 2200,
+      "units": "1/year",
+      "value": "0.0425",
+      "detail": "Constant annual fraction from dossier B.6; used directly in the flow equations."
+    },
+    {
+      "id": "general_infection",
+      "label": "General infection fraction",
+      "kind": "variable",
+      "x": 3660,
+      "y": 2200,
+      "units": "1/year",
+      "value": "0.000162",
+      "detail": "Constant annual fraction from dossier B.6; used directly in the flow equations."
+    },
+    {
+      "id": "undiscovered_aids",
+      "label": "Undiscovered AIDS fraction",
+      "kind": "variable",
+      "x": 4220,
+      "y": 2200,
+      "units": "1/year",
+      "value": "0.035",
+      "detail": "Constant annual fraction from dossier B.6; used directly in the flow equations."
+    },
+    {
+      "id": "screening_fraction",
+      "label": "Screening fraction",
+      "kind": "variable",
+      "x": 300,
+      "y": 2520,
+      "units": "1/year",
+      "value": "0.0002",
+      "detail": "Dossier says 0.02%; converted to 0.0002 and interpreted as an annual screening fraction."
+    },
+    {
+      "id": "discovered_aids",
+      "label": "Discovered AIDS fraction",
+      "kind": "variable",
+      "x": 860,
+      "y": 2520,
+      "units": "1/year",
+      "value": "0.15",
+      "detail": "Constant annual fraction from dossier B.6; used directly in the flow equations."
+    },
+    {
+      "id": "pre_entry",
+      "label": "Pre ART entry fraction",
+      "kind": "variable",
+      "x": 1420,
+      "y": 2520,
+      "units": "1/year",
+      "value": "0.2",
+      "detail": "Constant annual fraction from dossier B.6; used directly in the flow equations."
+    },
+    {
+      "id": "pre_quit",
+      "label": "Pre ART quit fraction",
+      "kind": "variable",
+      "x": 1980,
+      "y": 2520,
+      "units": "1/year",
+      "value": "0.12",
+      "detail": "Constant annual fraction from dossier B.6; used directly in the flow equations."
+    },
+    {
+      "id": "art_entry",
+      "label": "Pre ART to ART fraction",
+      "kind": "variable",
+      "x": 2540,
+      "y": 2520,
+      "units": "1/year",
+      "value": "0.4",
+      "detail": "Constant annual fraction from dossier B.6; used directly in the flow equations."
+    },
+    {
+      "id": "art_quit",
+      "label": "ART quit fraction",
+      "kind": "variable",
+      "x": 3100,
+      "y": 2520,
+      "units": "1/year",
+      "value": "0.15",
+      "detail": "Constant annual fraction from dossier B.6; used directly in the flow equations."
+    },
+    {
+      "id": "aids_art_entry",
+      "label": "AIDS to ART fraction",
+      "kind": "variable",
+      "x": 3660,
+      "y": 2520,
+      "units": "1/year",
+      "value": "0.1",
+      "detail": "Constant annual fraction from dossier B.6; used directly in the flow equations."
+    },
+    {
+      "id": "aids_mortality",
+      "label": "AIDS mortality fraction",
+      "kind": "variable",
+      "x": 4220,
+      "y": 2520,
+      "units": "1/year",
+      "value": "0.1",
+      "detail": "Constant annual fraction from dossier B.6; used directly in the flow equations."
+    }
+  ],
+  "edges": [
+    {
+      "id": "births",
+      "from": "birth_source",
+      "to": "general",
+      "label": "Birth rate",
+      "equation": "general * birth_fraction",
+      "kind": "flow",
+      "units": "people/year",
+      "connectionStyle": "bezier"
+    },
+    {
+      "id": "general_deaths",
+      "from": "general",
+      "to": "general_death_sink",
+      "label": "General death rate",
+      "equation": "general * mortality_fraction",
+      "kind": "flow",
+      "units": "people/year",
+      "connectionStyle": "bezier"
+    },
+    {
+      "id": "vulnerability",
+      "from": "general",
+      "to": "vulnerable",
+      "label": "Vulnerability rate",
+      "equation": "general * (sex_vulnerability + idu_vulnerability)",
+      "kind": "flow",
+      "units": "people/year",
+      "connectionStyle": "bezier"
+    },
+    {
+      "id": "vulnerable_infections",
+      "from": "vulnerable",
+      "to": "undiscovered",
+      "label": "Vulnerable infection rate",
+      "equation": "vulnerable * (sex_infection + idu_infection)",
+      "kind": "flow",
+      "units": "people/year",
+      "connectionStyle": "bezier"
+    },
+    {
+      "id": "direct_infections",
+      "from": "general",
+      "to": "undiscovered",
+      "label": "General infection rate",
+      "equation": "general * general_infection",
+      "kind": "flow",
+      "units": "people/year",
+      "connectionStyle": "bezier"
+    },
+    {
+      "id": "screening",
+      "from": "undiscovered",
+      "to": "discovered",
+      "label": "Screening rate",
+      "equation": "undiscovered * screening_fraction",
+      "kind": "flow",
+      "units": "people/year",
+      "connectionStyle": "bezier"
+    },
+    {
+      "id": "undiscovered_progression",
+      "from": "undiscovered",
+      "to": "aids",
+      "label": "Undiscovered AIDS development",
+      "equation": "undiscovered * undiscovered_aids",
+      "kind": "flow",
+      "units": "people/year",
+      "connectionStyle": "bezier"
+    },
+    {
+      "id": "discovered_progression",
+      "from": "discovered",
+      "to": "aids",
+      "label": "Discovered AIDS development",
+      "equation": "discovered * discovered_aids",
+      "kind": "flow",
+      "units": "people/year",
+      "connectionStyle": "bezier"
+    },
+    {
+      "id": "pre_art_entry_flow",
+      "from": "discovered",
+      "to": "pre_art",
+      "label": "Pre ART entry rate",
+      "equation": "discovered * pre_entry",
+      "kind": "flow",
+      "units": "people/year",
+      "connectionStyle": "bezier"
+    },
+    {
+      "id": "pre_art_quit_flow",
+      "from": "pre_art",
+      "to": "discovered",
+      "label": "Pre ART quit rate",
+      "equation": "pre_art * pre_quit",
+      "kind": "flow",
+      "units": "people/year",
+      "connectionStyle": "bezier"
+    },
+    {
+      "id": "art_entry_flow",
+      "from": "pre_art",
+      "to": "art",
+      "label": "ART entry from pre ART",
+      "equation": "pre_art * art_entry",
+      "kind": "flow",
+      "units": "people/year",
+      "connectionStyle": "bezier"
+    },
+    {
+      "id": "art_quit_flow",
+      "from": "art",
+      "to": "discovered",
+      "label": "ART quit rate",
+      "equation": "art * art_quit",
+      "kind": "flow",
+      "units": "people/year",
+      "connectionStyle": "bezier"
+    },
+    {
+      "id": "pre_art_deaths",
+      "from": "pre_art",
+      "to": "pre_death_sink",
+      "label": "Pre ART other death rate",
+      "equation": "pre_art * mortality_fraction",
+      "kind": "flow",
+      "units": "people/year",
+      "connectionStyle": "bezier"
+    },
+    {
+      "id": "art_deaths",
+      "from": "art",
+      "to": "art_death_sink",
+      "label": "ART other death rate",
+      "equation": "art * mortality_fraction",
+      "kind": "flow",
+      "units": "people/year",
+      "connectionStyle": "bezier"
+    },
+    {
+      "id": "aids_art_flow",
+      "from": "aids",
+      "to": "art",
+      "label": "ART entry from untreated AIDS",
+      "equation": "aids * aids_art_entry",
+      "kind": "flow",
+      "units": "people/year",
+      "connectionStyle": "bezier"
+    },
+    {
+      "id": "aids_death_flow",
+      "from": "aids",
+      "to": "aids_dead",
+      "label": "AIDS death rate",
+      "equation": "aids * aids_mortality",
+      "kind": "flow",
+      "units": "people/year",
+      "connectionStyle": "bezier"
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 import { canCreateFlowConnection, isPhysicalFlowConnection, type GraphEdge, type GraphNode } from "@/lib/demo-model";
 import { checkExpression, normalizeIdentifier } from "@/lib/simulation";
+import { checkModelDimensions } from "@/lib/dimensions";
 
 /**
  * Structured, ID-bearing diagnostics for a model. These feed three surfaces:
@@ -37,6 +38,7 @@ export type DiagnosticCode =
   | "delay_unused"
   | "loop_without_cycle"
   | "simulation_error"
+  | "units_invalid"
   | `task:${string}`;
 
 export type Diagnostic = {
@@ -273,10 +275,26 @@ export function diagnoseModel(nodes: GraphNode[], edges: GraphEdge[]): Diagnosti
     }
   }
 
+  if (isSfd) diagnostics.push(...checkModelDimensions(nodes, edges).filter((issue) => issue.severity === "error").map((issue) => ({ ...issue, code: "units_invalid" as const })));
   return sortDiagnostics(diagnostics).slice(0, MAX_DIAGNOSTICS);
 }
 
 /** Converts simulation-run error strings into diagnostics so they share one channel. */
-export function simulationErrorDiagnostics(errors: string[]): Diagnostic[] {
-  return errors.slice(0, 8).map((message) => ({ code: "simulation_error", severity: "error", message, nodeIds: [], linkIds: [] }));
+export function simulationErrorDiagnostics(errors: string[], nodes: GraphNode[] = [], edges: GraphEdge[] = []): Diagnostic[] {
+  const elements = [
+    ...nodes.map((node) => ({ id: node.id, label: node.label.trim(), kind: "node" as const })),
+    ...edges.map((edge) => ({ id: edge.id, label: edge.label?.trim() ?? "", kind: "edge" as const })),
+  ].filter((element) => element.label.length > 0).sort((left, right) => right.label.length - left.label.length);
+
+  return errors.slice(0, 8).map((message) => {
+    const normalizedMessage = message.toLowerCase();
+    const match = elements.find((element) => normalizedMessage.startsWith(`${element.label.toLowerCase()}:`) || normalizedMessage.includes(`“${element.label.toLowerCase()}”`));
+    return {
+      code: "simulation_error",
+      severity: "error",
+      message,
+      nodeIds: match?.kind === "node" ? [match.id] : [],
+      linkIds: match?.kind === "edge" ? [match.id] : [],
+    };
+  });
 }

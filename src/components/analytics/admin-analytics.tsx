@@ -7,18 +7,16 @@ import { AdminTabs, AnalyticsBar, AnalyticsMetric, AnalyticsPanel } from "@/comp
 import { SiteNav } from "@/components/site-nav";
 import { listLocalSessions, type LocalSession } from "@/lib/session-registry";
 import { buildAdminAnalytics, formatAnalyticsDate } from "@/lib/analytics";
-import { getDefaultStudyCondition, getStudyAssignment, getStudyEnvironment, listStudyAssignments, listStudyUserAssignments, listStudyUsers, type StudyCondition } from "@/lib/study-environments";
+import { getStudyAssignment, getStudyEnvironment, listStudyAssignments, listStudyUsers, type StudyCondition } from "@/lib/study-environments";
 
 export function AdminAnalytics() {
   const [projects, setProjects] = useState<LocalSession[]>([]);
   const [users, setUsers] = useState<{ id: string }[]>([]);
-  const [defaultCondition, setDefaultCondition] = useState<StudyCondition>("no_ai");
 
   useEffect(() => {
     const refresh = () => {
       setProjects(listLocalSessions());
       setUsers(listStudyUsers());
-      setDefaultCondition(getDefaultStudyCondition());
     };
     const frame = window.requestAnimationFrame(refresh);
     window.addEventListener("storage", refresh);
@@ -30,9 +28,8 @@ export function AdminAnalytics() {
     };
   }, []);
 
-  const analytics = buildAdminAnalytics(projects, users, listStudyUserAssignments(), listStudyAssignments(), defaultCondition);
-  const userTotal = Math.max(1, analytics.users);
-  const explicitProjectTotal = Object.values(analytics.projectModes).reduce((total, count) => total + count, 0);
+  const analytics = buildAdminAnalytics(projects, users, listStudyAssignments());
+  const projectTotal = Math.max(1, analytics.projects);
 
   return (
     <div className="studio-shell admin-shell analytics-shell">
@@ -48,7 +45,7 @@ export function AdminAnalytics() {
         </section>
 
         <div className="analytics-metric-grid analytics-metric-grid--admin">
-          <AnalyticsMetric label="Users" value={analytics.users} detail={`${analytics.assignedUsers} explicitly assigned`} />
+          <AnalyticsMetric label="Users" value={analytics.users} detail="No AI baseline for every user" />
           <AnalyticsMetric label="Projects" value={analytics.projects} detail={`${analytics.sharedProjects} shared · ${analytics.privateProjects} private`} />
           <AnalyticsMetric label="Elements" value={analytics.nodes + analytics.arrows} detail={`${analytics.nodes} nodes · ${analytics.arrows} arrows`} />
           <AnalyticsMetric label="Changes" value={analytics.changes} detail="Saved model revisions" />
@@ -58,10 +55,10 @@ export function AdminAnalytics() {
           <AnalyticsPanel eyebrow="Routing" title="AI access conditions">
             <div className="analytics-bars">
               {(["no_ai", "external_ai", "integrated_ai"] as StudyCondition[]).map((condition) => (
-                <AnalyticsBar key={condition} label={getStudyEnvironment(condition).label} value={analytics.userModes[condition]} total={userTotal} detail={`${analytics.projectModes[condition]} project assignments`} />
+                <AnalyticsBar key={condition} label={getStudyEnvironment(condition).label} value={analytics.projectModes[condition]} total={projectTotal} detail={condition === "no_ai" ? "Baseline or project assignment" : "Project-level provision"} />
               ))}
             </div>
-            <div className="analytics-inline-note"><strong>{analytics.unassignedUsers}</strong> users have no explicit override · user default is <strong>No AI</strong></div>
+            <div className="analytics-inline-note">Users do not have individual condition settings. <strong>No AI</strong> is the baseline; External AI and Integrated AI are provisioned per project.</div>
           </AnalyticsPanel>
 
           <AnalyticsPanel eyebrow="Model readiness" title="Stock-and-flow coverage">
@@ -79,10 +76,10 @@ export function AdminAnalytics() {
             <div className="analytics-project-list analytics-project-list--admin">
               {projects.slice(0, 8).map((project) => {
                 const assignment = getStudyAssignment(project.sessionId);
-                const mode = assignment?.condition ?? defaultCondition;
+                const mode = assignment?.condition ?? "no_ai";
                 return (
                   <Link className="analytics-project-row" key={project.sessionId} href={`/studio/${project.sessionId}`}>
-                    <span><strong>{project.title}</strong><small>{project.nodeCount} nodes · {project.edgeCount} arrows · {assignment ? "Project assignment" : "Default mode"}</small></span>
+                    <span><strong>{project.title}</strong><small>{project.nodeCount} nodes · {project.edgeCount} arrows · {assignment ? "Project provision" : "No AI default"}</small></span>
                     <span className="analytics-project-mode">{getStudyEnvironment(mode).label}</span>
                     <time dateTime={project.updatedAt}>{formatAnalyticsDate(project.updatedAt)}</time>
                   </Link>

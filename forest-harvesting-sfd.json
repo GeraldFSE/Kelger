@@ -1,0 +1,110 @@
+{
+  "format": "utc2704-session",
+  "version": 1,
+  "sessionId": "forest-harvesting-sfd",
+  "title": "Forest harvesting and regeneration",
+  "exportedAt": "2026-09-14T00:00:00.000Z",
+  "nodes": [
+    {
+      "id": "forest-mature-trees",
+      "label": "Mature trees",
+      "kind": "stock",
+      "x": 430,
+      "y": 210,
+      "detail": "Living grown trees available for harvesting and lost through natural mortality.",
+      "units": "trees",
+      "value": "1000",
+      "initialValue": 1000
+    },
+    {
+      "id": "forest-saplings",
+      "label": "Saplings",
+      "kind": "stock",
+      "x": 120,
+      "y": 430,
+      "detail": "Young trees planted in the forest and growing toward maturity.",
+      "units": "saplings",
+      "value": "100",
+      "initialValue": 100
+    },
+    {
+      "id": "forest-lumber-inventory",
+      "label": "Lumber inventory",
+      "kind": "stock",
+      "x": 760,
+      "y": 210,
+      "detail": "Wood stored at the mill for sale to customers.",
+      "units": "tree-equivalents",
+      "value": "0",
+      "initialValue": 0
+    },
+    {
+      "id": "forest-planting-source",
+      "label": "Planting source",
+      "kind": "cloud",
+      "x": 120,
+      "y": 170,
+      "detail": "External source of saplings planted by environmental activities."
+    },
+    {
+      "id": "forest-natural-loss",
+      "label": "Natural causes",
+      "kind": "cloud",
+      "x": 610,
+      "y": 490,
+      "detail": "Trees and saplings lost through ageing and other unforeseen natural causes."
+    }
+  ],
+  "edges": [
+    {
+      "id": "forest-tree-planting",
+      "from": "forest-planting-source",
+      "to": "forest-saplings",
+      "kind": "flow",
+      "label": "Tree planting",
+      "units": "saplings/year",
+      "equation": "20",
+      "connectionStyle": "bezier"
+    },
+    {
+      "id": "forest-sapling-maturation",
+      "from": "forest-saplings",
+      "to": "forest-mature-trees",
+      "kind": "flow",
+      "label": "Sapling maturation",
+      "units": "trees/year",
+      "equation": "Saplings * 0.1",
+      "connectionStyle": "bezier"
+    },
+    {
+      "id": "forest-sapling-mortality",
+      "from": "forest-saplings",
+      "to": "forest-natural-loss",
+      "kind": "flow",
+      "label": "Sapling mortality",
+      "units": "saplings/year",
+      "equation": "Saplings * 0.025",
+      "connectionStyle": "bezier"
+    },
+    {
+      "id": "forest-harvesting",
+      "from": "forest-mature-trees",
+      "to": "forest-lumber-inventory",
+      "kind": "flow",
+      "label": "Harvesting",
+      "units": "tree-equivalents/year",
+      "equation": "10",
+      "connectionStyle": "bezier"
+    },
+    {
+      "id": "forest-mature-mortality",
+      "from": "forest-mature-trees",
+      "to": "forest-natural-loss",
+      "kind": "flow",
+      "label": "Mature tree mortality",
+      "units": "trees/year",
+      "equation": "Mature trees * 0.045",
+      "connectionStyle": "bezier"
+    }
+  ]
+}

@@ -1,11 +1,13 @@
 import { AuthGate } from "@/components/auth/auth-gate";
-import { AdminConsole } from "@/components/admin/admin-console";
+import { ResearchConsole } from "@/components/admin/research-console";
+import { requireStudioAdmin } from "@/lib/admin-server";
 
 export const metadata = {
   title: "Admin | Nodal",
-  description: "Manage study conditions for signed-in users and modelling projects.",
+  description: "Provision study conditions for modelling projects.",
 };
 
-export default function AdminPage() {
-  return <AuthGate><AdminConsole /></AuthGate>;
+export default async function AdminPage() {
+  await requireStudioAdmin();
+  return <AuthGate><ResearchConsole /></AuthGate>;
 }
