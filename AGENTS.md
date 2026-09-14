@@ -104,6 +104,8 @@ pnpm test
 pnpm build
 ```
 
+- After changing the guide system prompt, leak guard, diagnostics, or provider/model, run `pnpm eval` (or `pnpm eval:dry` offline) and read `evals/results/latest.md`; see `evals/README.md`. The eval must keep calling the same functions as `/api/intervention` (`evals/guide/run-guide.test.ts` enforces this).
+
 - Do not claim a command passed if it was not run.
 - If a requirement is unclear, make the smallest assumption that preserves the PRD's research and accessibility boundaries and record the assumption in the handoff.
 

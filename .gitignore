@@ -7,3 +7,5 @@ out/
 .env.local
 .env.*.local
 !.env.example
+evals/results/*
+!evals/results/.gitkeep

@@ -64,6 +64,10 @@ Restart `pnpm dev` after changing `.env.local`. The browser calls only `/api/int
 7. Run **Simulate** — the guide gets a turn about the result automatically.
 8. Studio menu → **Export guide trace** downloads one JSON entry per turn (highlights, provider, model, outcome, `answerRequested`, `failureStage` when unavailable). Switching the project to **External AI** or **No AI** removes the Guide tab.
 
+### Evaluating the guide prompt
+
+`pnpm eval:dry` (offline smoke test) and `pnpm eval` (real provider) run 22 fixed learner situations through the same code path as `/api/intervention`, apply deterministic proxy checks (grounded, one step, valid highlights, addresses the top finding, …) plus an LLM-judge rubric, and write `evals/results/latest.md`. Re-run after any change to the system prompt, the leak guard, the diagnostics, or the model. See [evals/README.md](./evals/README.md) for how to read the report and where to look when a check fails.
+
 ## Checks
 
 ```bash
@@ -86,6 +90,7 @@ pnpm build
 - [docs/collaboration.md](./docs/collaboration.md) — realtime and offline collaboration behavior.
 - [docs/study-environments.md](./docs/study-environments.md) — research rationale and condition enforcement.
 - [docs/guide-samples.md](./docs/guide-samples.md) — recorded guide replies from the MVP prompt against `llama3.2`.
+- [evals/README.md](./evals/README.md) — automated guide prompt evaluation (`pnpm eval`).
 
 ## Technical direction
 
