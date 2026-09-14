@@ -114,8 +114,23 @@ export function severityRank(severity: DiagnosticSeverity) {
   return severity === "error" ? 0 : severity === "warning" ? 1 : 2;
 }
 
+/** Findings that only say "this is unattached" or "this is unused" are the vaguest starting points for guidance. */
+const VAGUE_CODES = new Set<DiagnosticCode>(["node_disconnected", "delay_unused", "loop_without_cycle", "flow_node_disconnected"]);
+
+/**
+ * Within one severity, task-key findings come first (they describe the piece
+ * of the assignment that is missing), then specific structural or equation
+ * problems, then the vague "not connected / not used" notes. The first entry
+ * is the one the guide is told to focus on, so this order shapes guidance.
+ */
+export function codeRank(code: DiagnosticCode) {
+  if (code.startsWith("task:")) return 0;
+  if (VAGUE_CODES.has(code)) return 2;
+  return 1;
+}
+
 export function sortDiagnostics(diagnostics: Diagnostic[]) {
-  return [...diagnostics].sort((left, right) => severityRank(left.severity) - severityRank(right.severity));
+  return [...diagnostics].sort((left, right) => severityRank(left.severity) - severityRank(right.severity) || codeRank(left.code) - codeRank(right.code));
 }
 
 /**

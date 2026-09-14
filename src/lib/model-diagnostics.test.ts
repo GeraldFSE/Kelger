@@ -153,4 +153,14 @@ describe("inferDiagramMode", () => {
     expect(sorted.map((diagnostic) => diagnostic.severity)).toEqual(["warning", "info"]);
     expect(normalizeDiagnostics([{ code: "x", severity: "info", message: "tip", nodeIds: [], linkIds: [] }])).toHaveLength(1);
   });
+
+  it("puts task findings before specific structural ones and vague notes last within a severity", () => {
+    const sorted = sortDiagnostics([
+      { code: "node_disconnected", severity: "warning", message: "vague", nodeIds: [], linkIds: [] },
+      { code: "causal_missing_polarity", severity: "warning", message: "specific", nodeIds: [], linkIds: [] },
+      { code: "task:cld_missing_loop", severity: "warning", message: "task", nodeIds: [], linkIds: [] },
+      { code: "stock_missing_initial", severity: "error", message: "error", nodeIds: [], linkIds: [] },
+    ]);
+    expect(sorted.map((diagnostic) => diagnostic.code)).toEqual(["stock_missing_initial", "task:cld_missing_loop", "causal_missing_polarity", "node_disconnected"]);
+  });
 });
