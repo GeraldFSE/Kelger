@@ -77,6 +77,21 @@ Example: `GUIDE_EVAL_ONLY=b JUDGE_PROVIDER=openai pnpm eval`.
 | `must_mention` | The word list on that scenario in `evals/guide/scenarios.ts` may be too narrow, or the guide missed the theme. |
 | Low judge score with all checks passing | Read the judge's `reason`. If you consistently disagree, adjust the rubric in `evals/guide/judge.ts`. |
 
+## Comparing before and after a change
+
+To measure a change against the previous prompt, run the eval on both commits with the same provider and compare the summary lines:
+
+```bash
+git stash            # if you have uncommitted work
+git checkout 4c8546d # last commit before the guide-quality changes (prompt v1)
+pnpm eval && cp evals/results/latest.md evals/results/before.md
+git checkout feature/ai
+pnpm eval && cp evals/results/latest.md evals/results/after.md
+diff evals/results/before.md evals/results/after.md | head -40
+```
+
+The guide-quality changes (`2f08b67`..`b3c20f5`) target these checks: `addresses_top_finding` (diagnostic ranking), `delivered` at stage `guard` (leak-guard narrowing), `not_reciting_finding` / `not_repetitive` / `concept_answered` (prompt v2), `grounded` / `simulation_focus` (richer context). `one_step` and `highlights_valid` should not move.
+
 ## Comparing runs
 
 Each run writes `evals/results/guide-<timestamp>.md` and `.json` next to `latest.*`. Diff two Markdown files, or just compare the summary lines. Re-run after any change to the system prompt, the fixtures, the leak guard, or the model name. Expect small variance between runs even at temperature 0.
