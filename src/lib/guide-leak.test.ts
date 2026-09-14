@@ -29,6 +29,13 @@ describe("checkLeak accepts ordinary guidance", () => {
     expect(reason("The delay of 3 days means orders arrive later than expected.")).toBe("ok");
   });
 
+  it("does not mistake an equals sign or a slash in prose for a formula", () => {
+    expect(reason("Ask whether Order rate = a constant makes sense for a changing stock.")).toBe("ok");
+    expect(reason("Order rate is fixed at 10 right now, so it never reacts.")).toBe("ok");
+    expect(reason("Decide whether the outflow and/or the inflow should depend on Inventory.")).toBe("ok");
+    expect(reason("This is a stock-and-flow model, so look at what feeds the stock.")).toBe("ok");
+  });
+
   it("passes everything except task patterns when no task key is supplied", () => {
     expect(reason("Connect Inventory to Order rate so the loop closes.", null)).toBe("ok");
   });
@@ -38,6 +45,8 @@ describe("checkLeak rejects answer hand-overs", () => {
   it("rejects a written-out equation", () => {
     expect(reason("Try Order rate = gap / Delivery delay.")).toBe("equation_literal");
     expect(reason("Set Deliveries to Inventory * 0.2 each step.")).toBe("equation_literal");
+    expect(reason("Use Order rate = (200 - Inventory) / 3 for the adjustment.")).toBe("equation_literal");
+    expect(reason("Make Sales equal Inventory / 5 each day.")).toBe("equation_literal");
   });
 
   it("rejects numbered or bulleted step lists", () => {

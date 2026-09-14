@@ -17,8 +17,13 @@ export type TaskLeakPatterns = {
   forbiddenEquationFragments: RegExp[];
 };
 
-/** "x = y / z", "orders = gap / delay", "inventory * 0.2" written out as a formula. */
-const EQUATION_LITERAL = /[A-Za-z_][A-Za-z0-9_ ]*\s*=\s*[A-Za-z0-9_(]|[A-Za-z0-9_)]\s*[*/^]\s*[A-Za-z0-9_(]/;
+/**
+ * A formula written out: "x = y / z", "orders = (gap) / delay", or a bare
+ * "inventory * 0.2". An "=" alone is not enough ("whether Order rate = a
+ * constant makes sense" is a hint), and operators must be spaced like
+ * arithmetic so "and/or" or "stock-and-flow" do not count.
+ */
+const EQUATION_LITERAL = /[A-Za-z_][A-Za-z0-9_ ]*\s*=\s*[^.;\n]*?(?:\s[-+*/^]\s|\()|[A-Za-z0-9_)]\s[*/^]\s[A-Za-z0-9_(]/;
 /** Numbered or bulleted lines. */
 const LIST_MARKERS = /(?:^|\n)\s*(?:\d+[.)]|[-*•])\s/;
 /** Only explicit drawing instructions count as handing over a required link; describing that two things relate is allowed. */
