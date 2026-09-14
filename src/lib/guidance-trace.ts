@@ -25,7 +25,7 @@ export type GuidanceTraceEntry = {
   taskStage: string;
   trigger: GuideTrigger;
   modelRevision: number;
-  /** Which prompt layer produced this turn; "mvp-chat-v1" has no policy rungs. */
+  /** Which prompt layer produced this turn; "mvp-chat-v*" versions have no policy rungs. */
   promptVersion: string;
   /** True when the learner's question asked for the solution outright (for analysis, not routing). */
   answerRequested: boolean;
@@ -93,7 +93,7 @@ function writeEntries(sessionId: string, entries: GuidanceTraceEntry[]) {
   }
 }
 
-export const GUIDE_PROMPT_VERSION = "mvp-chat-v1";
+export const GUIDE_PROMPT_VERSION = "mvp-chat-v2";
 
 export type GuidanceTraceInput = {
   sessionId: string;
