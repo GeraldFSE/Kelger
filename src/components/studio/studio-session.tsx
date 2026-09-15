@@ -843,6 +843,12 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     }
 
     if (activeTool !== "link" && activeTool !== "flow") {
+      // A click on a stock opens its equation editor straight away; other nodes show their quick menu.
+      if (nodes.find((node) => node.id === id)?.kind === "stock") {
+        setNodeMenu(null);
+        if (!assistantPanelIsOpen) { setContextPanel("inspector"); setPanelOpen(true); }
+        return;
+      }
       if (!position) {
         setNodeMenu(null);
         return;
