@@ -2,7 +2,7 @@
 
 import { ASSISTANT_FEATURE_ENABLED } from "@/lib/product-features";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { configureCloudProject, recordStudyEvent, loadCloudProject, watchCloud, type CloudProject } from "@/lib/cloud-projects";
 import Link from "next/link";
 import type { Connection } from "@xyflow/react";
@@ -35,7 +35,8 @@ import { readLocalModelSettings, setLocalSessionPrivacy, updateLocalSessionParti
 import { flowQuantityOptions, inferModelTimeUnit, joinFlowUnits, splitFlowUnits, stockUnitOptions, suggestFlowUnits, suggestStockUnits } from "@/lib/unit-suggestions";
 import { equationCauses, stockCauses, structuralNetFlow, type Cause } from "@/lib/equation-causes";
 import { initialOverrides, runSynthesim, sliderRange, type SynthesimResult } from "@/lib/synthesim";
-import { DEFAULT_MODEL_SETTINGS, fromSimulationSettings, parseModelSettings, TIME_STEP_OPTIONS, TIME_UNITS, toSimulationSettings } from "@/lib/model-settings";
+import { DEFAULT_MODEL_SETTINGS, fromSimulationSettings, parseModelSettings, TIME_STEP_OPTIONS, TIME_UNITS, toModelSettingsDraft, toSimulationSettings, validateModelSettings, type ModelSettingsDraft, type ModelSettingsField } from "@/lib/model-settings";
+import { TimeBoundsFields } from "@/components/studio/time-bounds-fields";
 import { listSimulationParameters, MAX_SAVED_POINTS, normalizeIdentifier, simulate, type SimulationResult, type SimulationSettings, type SimulationVariation } from "@/lib/simulation";
 import { canCompareSimulationRun, createSimulationRun, createSimulationRunExport, toSimulationRunSummary, type SimulationRun } from "@/lib/simulation-runs";
 import { normalizeSettings } from "@/lib/sim-model";
@@ -285,6 +286,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   const [selectedEdgeId, setSelectedEdgeId] = useState("");
   const [shareOpen, setShareOpen] = useState(false);
   const [clearCanvasOpen, setClearCanvasOpen] = useState(false);
+  const [modelSettingsOpen, setModelSettingsOpen] = useState(false);
   const [shareUrl, setShareUrl] = useState("");
   const [linkCopied, setLinkCopied] = useState(false);
   const importInputRef = useRef<HTMLInputElement>(null);
@@ -1385,6 +1387,10 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
                 <Link href="/">Back to landing page</Link>
               </DropdownMenuItem>
               <DropdownMenuSeparator />
+              <DropdownMenuItem disabled={Boolean(cloudProject && !cloudProject.canEdit)} onSelect={() => setModelSettingsOpen(true)}>
+                Model settings…
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
               <DropdownMenuLabel>Project file</DropdownMenuLabel>
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={openImportPicker}>
@@ -1616,6 +1622,13 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
 
 
       <ShareDialog open={shareOpen} shareUrl={shareUrl} linkCopied={linkCopied} privacy={privacy} onCopy={() => void copySessionLink()} onPrivacyChange={changePrivacy} onClose={() => setShareOpen(false)} />
+      {modelSettingsOpen ? <ModelSettingsDialog settings={simulationSettings} inferredTimeUnit={modelTimeUnit} onClose={() => setModelSettingsOpen(false)} onSave={(settings) => {
+        setSimulationSettings(settings);
+        persistModelSettings(settings);
+        setModelSettingsOpen(false);
+        toast.success("Model settings saved");
+        announce(`Time bounds set to ${settings.initialTime} to ${settings.finalTime} ${settings.timeUnit}s, time step ${settings.timeStep}`);
+      }} /> : null}
       <Dialog open={clearCanvasOpen} onOpenChange={setClearCanvasOpen}>
         <DialogContent aria-describedby="clear-canvas-description">
           <DialogHeader>
@@ -1634,6 +1647,39 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
       <HotkeysDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
 
     </div>
+  );
+}
+
+/** Vensim's Model settings → Time bounds for an existing project; saved values re-seed the Simulate panel and the live mode. */
+function ModelSettingsDialog({ settings, inferredTimeUnit, onClose, onSave }: { settings: SimulationSettings; inferredTimeUnit: string; onClose: () => void; onSave: (settings: SimulationSettings) => void }) {
+  const [draft, setDraft] = useState<ModelSettingsDraft>(() => toModelSettingsDraft(fromSimulationSettings({ ...settings, timeUnit: settings.timeUnit ?? inferredTimeUnit })));
+  const [errors, setErrors] = useState<Partial<Record<ModelSettingsField, string>>>({});
+  function update(field: ModelSettingsField, value: string) {
+    setDraft((current) => ({ ...current, [field]: value }));
+    if (errors[field]) setErrors((current) => ({ ...current, [field]: undefined }));
+  }
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const validation = validateModelSettings(draft);
+    if (!validation.ok) { setErrors(validation.errors); return; }
+    onSave(toSimulationSettings(validation.settings));
+  }
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent aria-describedby="model-settings-description">
+        <DialogHeader>
+          <DialogTitle>Model settings</DialogTitle>
+          <DialogDescription id="model-settings-description">Time bounds for every run of this project. Comparison runs made with the old bounds stay in the results until you run again.</DialogDescription>
+        </DialogHeader>
+        <form onSubmit={submit} noValidate>
+          <TimeBoundsFields draft={draft} errors={errors} onChange={update} />
+          <DialogFooter>
+            <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
+            <Button type="submit" variant="dark">Save settings</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 

@@ -54,7 +54,7 @@ are omitted use defaults. Settings never silently change to make a run valid.
 A project's time bounds are chosen when it is created — **Units for Time**
 (second … year), **INITIAL TIME**, **FINAL TIME** and **TIME STEP** (a
 power-of-two dropdown, 1 … 1/32, as in Vensim) — and can be changed later from
-the Simulate panel. `src/lib/model-settings.ts` validates them (finite,
+the studio menu (**Model settings…**, the same fields) or the Simulate panel. `src/lib/model-settings.ts` validates them (finite,
 `FINAL > INITIAL`, window a whole multiple of the step, at most 5 000 saved
 points) and converts them to `SimulationSettings` with `savePer = timeStep`.
 They are stored per project on the device (`utc2704:session-settings:<id>`,
