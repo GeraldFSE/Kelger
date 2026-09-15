@@ -244,6 +244,13 @@ export function deleteLocalSession(sessionId: string) {
   }
 }
 
+/** The title chosen in Create project, before the editor has saved its first snapshot. */
+export function readLocalSessionTitle(sessionId: string): string | null {
+  if (typeof window === "undefined") return null;
+  const title = readIndex().find((entry) => entry.sessionId === sessionId)?.title.trim();
+  return title || null;
+}
+
 export function listLocalSessions(): LocalSession[] {
   if (typeof window === "undefined") return [];
   const index = readIndex();

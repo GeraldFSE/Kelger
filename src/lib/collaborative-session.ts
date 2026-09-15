@@ -12,7 +12,7 @@ import { getInsForgeClient } from "@/lib/insforge";
 import { getNodeLayout } from "@/lib/node-layout";
 import { MODEL_SCHEMA_VERSION, operationTypeForKind, type ModelOperationKind, type ModelOperationType } from "@/lib/model-persistence";
 import { getPresenceTextColor, presenceAvatars, presenceColors, type PresenceAvatarId } from "@/lib/presence";
-import { updateLocalSessionSnapshot } from "@/lib/session-registry";
+import { updateLocalSessionSnapshot, readLocalSessionTitle } from "@/lib/session-registry";
 
 export { getPresenceTextColor, presenceAvatars, presenceColors } from "@/lib/presence";
 export type { PresenceAvatarId } from "@/lib/presence";
@@ -214,7 +214,8 @@ function normalizeSnapshot(input: unknown, fallback: SessionSnapshot): SessionSn
 function readSnapshot(storageKey: string, fallback: SessionSnapshot) {
   try {
     const raw = window.localStorage.getItem(storageKey);
-    if (!raw) return fallback;
+    // A freshly created project has no snapshot yet; the name chosen in Create project lives in the local index until the first save.
+    if (!raw) return { ...fallback, title: readLocalSessionTitle(fallback.sessionId) ?? fallback.title };
     return normalizeSnapshot(JSON.parse(raw) as unknown, fallback) ?? fallback;
   } catch {
     return fallback;

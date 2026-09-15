@@ -714,7 +714,7 @@ button {
 .studio-header-main, .studio-header-actions, .studio-header-status, .studio-breadcrumb, .studio-subnav, .studio-subnav-actions, .canvas-topbar, .canvas-topbar-actions, .revision-note { display: flex; align-items: center; }
 .studio-header-main { gap: 2rem; }
 .studio-breadcrumb { gap: .5rem; color: #949494; font-size: .75rem; }
-.studio-breadcrumb strong { color: var(--ink); font-family: var(--font-display), sans-serif; font-size: .8rem; font-weight: 600; text-transform: capitalize; }
+.studio-breadcrumb strong { color: var(--ink); font-family: var(--font-display), sans-serif; font-size: .8rem; font-weight: 600; }
 .studio-header-status { gap: .45rem; color: var(--ink-soft); font-family: var(--font-utility), monospace; font-size: .62rem; }
 .studio-condition-badge { padding: .32rem .58rem; font-size: .5rem; }
 .status-dot, .pulse-dot { display: inline-block; width: .45rem; height: .45rem; border-radius: 50%; background: var(--signal); }
