@@ -76,7 +76,7 @@ export function structuralNetFlow(stock: GraphNode, nodes: GraphNode[], edges: G
   return outflowText ? `${inflowText || "0"} - ${outflowText}` : inflowText;
 }
 
-/** Causes shown for a variable: itself, the nodes whose causal arrows point into it, then anything else its equation reads. */
+/** Causes shown for a variable: the nodes whose causal arrows point into it, then anything else its equation reads. */
 export function variableCauses(node: GraphNode, nodes: GraphNode[], edges: GraphEdge[]): Cause[] {
   const seen = new Set<string>([node.id]);
   const inputs: Cause[] = [];
@@ -93,7 +93,7 @@ export function variableCauses(node: GraphNode, nodes: GraphNode[], edges: Graph
     seen.add(key);
     return true;
   });
-  return [{ id: node.id, label: node.label.trim() || node.id, role: "self" }, ...inputs, ...extra];
+  return [...inputs, ...extra];
 }
 
 /** Causes shown for a stock: the stock itself, its diagram flows, then anything else its INTEG equation reads. */

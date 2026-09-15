@@ -2579,7 +2579,7 @@ function InspectorPanel({ node, errors, unitIssues = [], equationIssues = [], un
             : "Reference other elements by name with underscores for spaces (order_rate), plus TIME, + − × ÷, and functions such as MIN, IF THEN ELSE, STEP, PULSE, DELAY3 or WITH LOOKUP."}
           equationIssues={equationIssues}
           causes={node.kind === "stock" ? stockCauses(node, nodes, edges) : node.kind === "variable" ? variableCauses({ ...node, equation: equationDraft }, nodes, edges) : equationCauses(equationDraft, nodes, edges)}
-          showCauses={node.kind === "stock" || node.kind === "variable" || equationCauses(equationDraft, nodes, edges).length > 0}
+          showCauses={node.kind === "stock" || (node.kind === "variable" ? variableCauses({ ...node, equation: equationDraft }, nodes, edges).length > 0 : equationCauses(equationDraft, nodes, edges).length > 0)}
         >
           {node.kind === "stock" ? (
             <div className="equation-editor-initial">
