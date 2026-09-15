@@ -1834,15 +1834,16 @@ function NodeDropdownMenu({ node, position, onEdit, onOpenInspector, onStartLink
         <DropdownMenuLabel>{node.kind === "cloud" ? "Cloud (source or sink)" : node.label.replace(/\s+/g, " ")}</DropdownMenuLabel>
         <DropdownMenuSeparator />
         {node.kind === "cloud" ? null : <DropdownMenuItem onSelect={onEdit}>
-          <span>Edit name</span>
+          <span>{node.kind === "stock" ? "Edit stock" : "Edit name"}</span>
           <DropdownMenuShortcut>Enter</DropdownMenuShortcut>
         </DropdownMenuItem>}
         <DropdownMenuItem onSelect={onStartLink}>
           <span>Start connection</span>
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={onOpenInspector}>
+        {/* A stock's "Edit name" already opens its equation editor, so a second inspector entry would be redundant. */}
+        {node.kind === "stock" ? null : <DropdownMenuItem onSelect={onOpenInspector}>
           <span>Open inspector</span>
-        </DropdownMenuItem>
+        </DropdownMenuItem>}
         <DropdownMenuSeparator />
         <DropdownMenuItem className="is-danger" onSelect={onDelete}>
           <span>Delete node</span>
