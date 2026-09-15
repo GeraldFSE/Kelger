@@ -7,6 +7,7 @@ import { MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
 
 import { useAuth } from "@/app/providers";
+import { useAdminAccess } from "@/lib/admin-access";
 import { CloudProjectList } from "@/components/studio/cloud-project-list";
 import { cloudRpc } from "@/lib/cloud-projects";
 import { SiteNav } from "@/components/site-nav";
@@ -173,6 +174,7 @@ function SessionCard({ session, onPrivacyChange, onDelete }: { session: LocalSes
 
 export function StudioEntry() {
   const { user, backendEnabled } = useAuth();
+  const isAdmin = useAdminAccess();
   const [creating, setCreating] = useState(false);
   const router = useRouter();
   const [sessions, setSessions] = useState<LocalSession[]>([]);
@@ -254,9 +256,9 @@ export function StudioEntry() {
             <div>
               <h2 id="session-library-title">Recent projects</h2>
             </div>
-            {sessions.length ? <span className="studio-session-library-note">Stored on this device</span> : null}
+            {!backendEnabled && sessions.length ? <span className="studio-session-library-note">Stored on this device</span> : null}
           </div>
-          {backendEnabled && user ? <CloudProjectList ownerId={user.id} drafts={sessions} /> : sessions.length ? (
+          {backendEnabled && user ? <CloudProjectList ownerId={user.id} onCreate={openCreateProject} /> : sessions.length ? (
             <div className="session-card-grid">
               {sessions.map((session) => <SessionCard key={session.sessionId} session={session} onPrivacyChange={changePrivacy} onDelete={deleteProject} />)}
             </div>
@@ -306,7 +308,7 @@ export function StudioEntry() {
       </Dialog>
       <footer className="site-footer studio-dashboard-footer">
         <span>Nodal · Systems Thinking education</span>
-        <span className="studio-dashboard-footer-links"><Link href="/admin">Admin console</Link></span>
+        {isAdmin ? <span className="studio-dashboard-footer-links"><Link href="/admin">Admin console</Link></span> : null}
       </footer>
     </div>
   );

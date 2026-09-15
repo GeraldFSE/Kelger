@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cloudRpc, loadCloudProject, loadCloudRevision, watchCloud, type CloudProject } from "@/lib/cloud-projects";
 import { cloudOperation } from "@/lib/cloud-operation";
+import { saveCloudOperation } from "@/lib/cloud-sync";
 import { changedFields, changedNodePositions } from "@/lib/model-editing";
 
 import type { GraphEdge, GraphNode } from "@/lib/demo-model";
@@ -319,6 +320,9 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
   const cloudQueue = useRef<Promise<void>>(Promise.resolve());
   const cloudPending = useRef(0);
   const cloudFailed = useRef(false);
+  const acknowledgedRevision = useRef(cloudProject?.revision ?? 0);
+  const needsCloudReconcile = useRef(false);
+  const refreshCloudRef = useRef<(() => void) | null>(null);
 
   const noteOperation = useCallback((operation: SessionOperation, bySelf: boolean) => {
     setRecentChanges((current) => [...current, summarizeOperation(operation, bySelf)].slice(-MAX_RECENT_CHANGES));
@@ -333,12 +337,22 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
       cloudQueue.current = cloudQueue.current.then(async () => {
         if (cloudFailed.current) return;
         try {
-          await cloudRpc<number>("studio_apply_operation", { project_id: sessionId, operation: cloudOperation(operation) });
+          const saved = await saveCloudOperation(operation, acknowledgedRevision.current,
+            next => cloudRpc<number>("studio_apply_operation", { project_id: sessionId, operation: cloudOperation(next) }),
+            () => loadCloudRevision(sessionId));
+          acknowledgedRevision.current = saved.revision;
+          if (saved.reconcile) needsCloudReconcile.current = true;
         } catch (error) {
           cloudFailed.current = true;
           setCloudError(`${error instanceof Error ? error.message : "Cloud save failed"}. Your draft remains on this device. Export it before reloading the server version.`);
         }
-      }).finally(() => { cloudPending.current--; if (!cloudPending.current) setCloudSaving(false); });
+      }).finally(() => {
+        cloudPending.current--;
+        if (!cloudPending.current) {
+          setCloudSaving(false);
+          if (needsCloudReconcile.current && !cloudFailed.current) refreshCloudRef.current?.();
+        }
+      });
       return;
     }
     noteOperation(operation, true);
@@ -897,8 +911,9 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
       const leaveEnvelope: CollaborationEnvelope = { type: "presence_leave", senderId: clientId, memberId: clientId };
       broadcastChannel?.postMessage(leaveEnvelope);
       if (realtimeClient?.realtime.isConnected) {
-        realtimeClient.realtime.unsubscribe(`studio:${sessionId}`);
-        realtimeClient.realtime.disconnect();
+        // Cloud subscriptions share a socket with assistant/admin listeners.
+        // watchCloud owns the channel lifetime; never disconnect the singleton.
+        if (!cloudProject) realtimeClient.realtime.unsubscribe(`studio:${sessionId}`);
       }
     };
 
@@ -949,6 +964,7 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
       try {
         await realtimeClient.realtime.connect();
         const response = await realtimeClient.realtime.subscribe(`studio:${sessionId}`);
+        if (!isActive) return;
         if (!response.ok) throw new Error(response.error?.message ?? "Unable to subscribe");
         setStatus("connected");
         response.presence.members.forEach((member) => addMember(memberFromPresence(member)));
@@ -1001,8 +1017,31 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
           () => realtimeClient?.realtime.off("state_request", handleStateRequest),
           () => realtimeClient?.realtime.off("cursor_move", handleCursorMove),
         );
+        const reconnect = async () => {
+          if (!isActive || !realtimeClient) return;
+          try {
+            const result = await realtimeClient.realtime.subscribe(`studio:${sessionId}`);
+            if (!isActive) return;
+            if (!result.ok) { setStatus("offline"); return; }
+            setStatus("connected");
+            setMembers([selfRef.current ?? self]);
+            setCursors({});
+            result.presence.members.forEach(member => addMember(memberFromPresence(member)));
+            void publish({ type: "presence_profile", senderId: clientId, member: selfRef.current ?? self });
+            refreshCloudRef.current?.();
+          } catch { if (isActive) setStatus("offline"); }
+        };
+        const disconnected = () => { if (isActive) setStatus("offline"); };
+        realtimeClient.realtime.on("connect", reconnect);
+        realtimeClient.realtime.on("disconnect", disconnected);
+        realtimeClient.realtime.on("connect_error", disconnected);
+        realtimeHandlers.push(
+          () => realtimeClient?.realtime.off("connect", reconnect),
+          () => realtimeClient?.realtime.off("disconnect", disconnected),
+          () => realtimeClient?.realtime.off("connect_error", disconnected),
+        );
       } catch {
-        setStatus("local");
+        if (isActive) setStatus(cloudProject ? "offline" : "local");
       }
     }
 
@@ -1049,17 +1088,20 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
           const serverRevision = await loadCloudRevision(sessionId);
           if (!active) return;
           if (cloudPending.current) { refreshAgain = true; continue; }
-          if (serverRevision <= revisionRef.current) continue;
+          if (!needsCloudReconcile.current && serverRevision <= acknowledgedRevision.current) continue;
           const saved = await loadCloudProject(sessionId);
-          if (active && !cloudPending.current && saved.revision > revisionRef.current) {
+          if (active && !cloudPending.current && saved.revision >= acknowledgedRevision.current) {
+            acknowledgedRevision.current = saved.revision;
+            needsCloudReconcile.current = false;
             commitSnapshot(saved.nodes, saved.edges, saved.revision, saved.updatedAt, saved.title, { scheduleSave: false });
           } else if (cloudPending.current) refreshAgain = true;
         } while (active && refreshAgain);
       } catch { if (active) setCloudError("Could not refresh cloud changes. Reload to retry; your local draft is retained."); }
       finally { refreshing = false; }
     };
-    const stop = watchCloud(`studio:${sessionId}`, "project_changed", () => void refresh(), () => {});
-    return () => { active = false; stop(); };
+    refreshCloudRef.current = () => void refresh();
+    const stop = watchCloud(`studio:${sessionId}`, "project_changed", () => void refresh(), live => setStatus(live ? "connected" : "offline"));
+    return () => { active = false; refreshCloudRef.current = null; stop(); };
   }, [cloudProject, commitSnapshot, sessionId]);
 
   return {

@@ -28,8 +28,8 @@ export async function loadCloudRevision(id: string): Promise<number> {
   return data.revision;
 }
 export const configureCloudProject = (id: string, settings: Record<string, unknown>) => cloudRpc<void>("studio_configure_project", { project_id: id, settings });
-export async function listCloudProjects(page = 0, ownerId?: string) {
-  let query = cloudClient().database.from("studio_projects").select(PROJECT_COLUMNS).order("updated_at", { ascending: false }).order("id").range(page * 50, page * 50 + 49);
+export async function listCloudProjects(page = 0, ownerId?: string, lookAhead = false) {
+  let query = cloudClient().database.from("studio_projects").select(PROJECT_COLUMNS).order("updated_at", { ascending: false }).order("id").range(page * 50, page * 50 + (lookAhead ? 50 : 49));
   if (ownerId) query = query.eq("owner_id", ownerId);
   const { data, error } = await query;
   if (error) throw new Error(error.message);

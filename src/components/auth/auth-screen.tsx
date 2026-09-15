@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
@@ -9,6 +9,7 @@ import { BrandMark } from "@/components/brand-mark";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { getNameValidationError, getPasswordConfirmationError, getPasswordValidationError, isCredentialError, isValidEmail, PASSWORD_REQUIREMENTS } from "@/lib/auth-validation";
 
 function safeNextPath(value: string | null) {
@@ -28,6 +29,9 @@ export function AuthScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [invalidField, setInvalidField] = useState<"name" | "email" | "password" | "confirm-password" | null>(null);
   const credentialsInvalid = mode === "sign-in" && !!error && isCredentialError(error);
+  useEffect(() => {
+    if (invalidField && error) document.getElementById(`auth-${invalidField}`)?.focus();
+  }, [invalidField, error]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -64,11 +68,15 @@ export function AuthScreen() {
         setError(result.error);
         return;
       }
+      if (result.verificationRequired) {
+        setError("Account setup could not finish. Contact the administrator to check the sign-up settings.");
+        return;
+      }
       if (result.message) {
         setMessage(result.message);
         return;
       }
-      router.replace(safeNextPath(new URLSearchParams(window.location.search).get("next")));
+      router.replace(mode === "sign-up" ? "/studio" : safeNextPath(new URLSearchParams(window.location.search).get("next")));
     } catch {
       setError("Could not connect. Check your connection and try again.");
     } finally {
@@ -97,7 +105,7 @@ export function AuthScreen() {
             <Button type="button" size="sm" variant={mode === "sign-up" ? "dark" : "secondary"} disabled={submitting} onClick={() => { setMode("sign-up"); setError(null); setMessage(null); setInvalidField(null); }} aria-pressed={mode === "sign-up"}>Create account</Button>
           </div>
 
-          <form className="auth-form" onSubmit={handleSubmit}>
+          <form className="auth-form" noValidate onSubmit={handleSubmit}>
             {mode === "sign-up" ? <div className="auth-field">
               <Label htmlFor="auth-name">Name</Label>
               <Input id="auth-name" name="name" autoComplete="name" value={name} maxLength={80} required disabled={submitting} placeholder="Your name" aria-invalid={invalidField === "name"} aria-describedby={invalidField === "name" && error ? "auth-error" : undefined} onInvalid={() => setInvalidField("name")} onChange={event => { setName(event.target.value); setInvalidField(null); setError(null); }} />
@@ -109,19 +117,18 @@ export function AuthScreen() {
             <div className="auth-field">
               <Label htmlFor="auth-password">Password</Label>
               <Input id="auth-password" name="password" type="password" disabled={submitting} aria-invalid={credentialsInvalid || invalidField === "password"} onInvalid={() => setInvalidField("password")} autoComplete={mode === "sign-in" ? "current-password" : "new-password"} value={password} onChange={(event) => { setPassword(event.target.value); setInvalidField(null); setError(null); }} placeholder="Enter your password" minLength={mode === "sign-up" ? 8 : undefined} required aria-describedby={[mode === "sign-up" ? "password-requirements" : "", (credentialsInvalid || invalidField === "password") && error ? "auth-error" : ""].filter(Boolean).join(" ") || undefined} />
-              {mode === "sign-up" ? <ul className="password-requirements" id="password-requirements">{PASSWORD_REQUIREMENTS.map((requirement) => <li className={requirement.test(password) ? "is-valid" : ""} key={requirement.id}><span aria-hidden="true" />{requirement.label}</li>)}</ul> : null}
             </div>
             {mode === "sign-up" ? <div className="auth-field">
               <Label htmlFor="auth-confirm-password">Confirm password</Label>
               <Input id="auth-confirm-password" name="confirm-password" type="password" autoComplete="new-password" value={confirmPassword} required disabled={submitting} placeholder="Re-enter your password" aria-invalid={invalidField === "confirm-password"} aria-describedby={invalidField === "confirm-password" && error ? "auth-error" : undefined} onInvalid={() => setInvalidField("confirm-password")} onChange={event => { setConfirmPassword(event.target.value); setInvalidField(null); setError(null); }} />
+              <ul className="password-requirements" id="password-requirements">{PASSWORD_REQUIREMENTS.map((requirement) => <li className={requirement.test(password) ? "is-valid" : ""} key={requirement.id}><span aria-hidden="true" />{requirement.label}</li>)}</ul>
             </div> : null}
-            {error ? <p id="auth-error" className="auth-message auth-message--error" role="alert">{error}</p> : null}
+            {error ? <Alert id="auth-error" variant="destructive" className="border-destructive/40"><AlertDescription className="text-red-600">{error}</AlertDescription></Alert> : null}
             {message ? <p className="auth-message" role="status">{message}</p> : null}
             <Button className="w-full h-10" type="submit" variant="dark" disabled={submitting} aria-busy={submitting}>
               {submitting ? "Working…" : mode === "sign-in" ? "Sign in" : "Create account"}
             </Button>
           </form>
-
         </div>
       </section>
     </main>
