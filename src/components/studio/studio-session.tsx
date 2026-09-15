@@ -783,8 +783,9 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     // A causal arrow may end on a flow's valve: an information link into the rate.
     const targetFlow = !targetNode && mode === "link" ? edges.find((edge) => edge.id === to && edge.kind === "flow") : undefined;
     if (!sourceNode || (!targetNode && !targetFlow)) return;
-    if (targetFlow && (sourceNode.kind === "cloud" || targetFlow.from === from || targetFlow.to === from)) {
-      announce("Connect a variable to the flow, not the stock or cloud it already joins");
+    // Any variable or stock may inform a rate (Inventory → Sales is the classic case); a cloud has no value to offer.
+    if (targetFlow && sourceNode.kind === "cloud") {
+      announce("A cloud has no value, so it cannot inform a flow");
       return;
     }
     if (edges.some((edge) => edge.from === from && edge.to === to)) {
