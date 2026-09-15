@@ -306,6 +306,8 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   const sessionCreator = useMemo<SessionPerson | undefined>(() => user ? { id: user.id, name: user.name, email: user.email, avatar: user.avatar, color: user.color } : undefined, [user]);
   const sessionMembers = useMemo<SessionPerson[]>(() => members.map((member) => ({ id: member.id, name: member.label, ...(member.email ? { email: member.email } : {}), avatar: member.avatar ?? "person", color: member.color })), [members]);
   const selectedNode = useMemo(() => nodes.find((node) => node.id === selectedId), [nodes, selectedId]);
+  /** Clouds are unnamed sources/sinks with nothing to edit, so they never open the inspector. */
+  const inspectableNode = selectedNode?.kind === "cloud" ? undefined : selectedNode;
   const selectedEdge = useMemo(() => edges.find((edge) => edge.id === selectedEdgeId), [edges, selectedEdgeId]);
   const diagnostics = useMemo(() => diagnoseModel(nodes, edges), [edges, nodes]);
   useEffect(() => {
@@ -1207,6 +1209,8 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
 
   function openNodeInspector(nodeId: string) {
     setSelectedId(nodeId);
+    // Clouds have nothing to inspect: no name, units or equation.
+    if (nodes.find((node) => node.id === nodeId)?.kind === "cloud") return;
     setContextPanel("inspector");
     setNodeMenu(null);
     setPanelOpen(true);
@@ -1522,17 +1526,17 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
           <div className="canvas-helper">{activeTool === "flow" ? "Flow mode: select a stock or cloud, then another stock or cloud." : activeTool === "link" ? "Causal link mode: select a source and target, then choose its polarity." : "Tip: drag the background to select an area; hold Space and drag to pan."}</div>
         </section>
 
-        {panelOpen && (effectiveContextPanel !== "inspector" || Boolean(selectedNode) || Boolean(selectedEdge)) ? (
+        {panelOpen && (effectiveContextPanel !== "inspector" || Boolean(inspectableNode) || Boolean(selectedEdge)) ? (
             <ContextPanelShell
               effectiveContextPanel={effectiveContextPanel}
               issueCount={diagnostics.length}
-            anchored={effectiveContextPanel === "inspector" && Boolean(selectedNode)}
+            anchored={effectiveContextPanel === "inspector" && Boolean(inspectableNode)}
             anchor={inspectorAnchor}
-            anchorId={selectedNode?.id}
+            anchorId={inspectableNode?.id}
             onClose={() => setPanelOpen(false)}
           >
-            {effectiveContextPanel === "inspector" && selectedNode ? <InspectorPanel key={selectedNode.id} node={selectedNode} errors={errorMessagesByNode.get(selectedNode.id) ?? []} unitIssues={unitIssuesByElement.get(selectedNode.id) ?? []} equationIssues={equationIssuesByElement.get(selectedNode.id) ?? []} unitSuggestion={selectedNode.kind === "stock" && !selectedNode.units?.trim() ? suggestStockUnits(selectedNode, nodes, edges) : null} nodes={nodes} edges={edges} canOfferGuide={(ASSISTANT_FEATURE_ENABLED && studyCondition === "integrated_ai")} onOpenGuide={openAssistant} onUpdateNode={updateNode} onRename={saveNodeLabel} /> : null}
-            {effectiveContextPanel === "inspector" && selectedEdge && !selectedNode ? <EdgeInspectorPanel key={selectedEdge.id} edge={selectedEdge} errors={errorMessagesByEdge.get(selectedEdge.id) ?? []} nodes={nodes} /> : null}
+            {effectiveContextPanel === "inspector" && inspectableNode ? <InspectorPanel key={inspectableNode.id} node={inspectableNode} errors={errorMessagesByNode.get(inspectableNode.id) ?? []} unitIssues={unitIssuesByElement.get(inspectableNode.id) ?? []} equationIssues={equationIssuesByElement.get(inspectableNode.id) ?? []} unitSuggestion={inspectableNode.kind === "stock" && !inspectableNode.units?.trim() ? suggestStockUnits(inspectableNode, nodes, edges) : null} nodes={nodes} edges={edges} canOfferGuide={(ASSISTANT_FEATURE_ENABLED && studyCondition === "integrated_ai")} onOpenGuide={openAssistant} onUpdateNode={updateNode} onRename={saveNodeLabel} /> : null}
+            {effectiveContextPanel === "inspector" && selectedEdge && !inspectableNode ? <EdgeInspectorPanel key={selectedEdge.id} edge={selectedEdge} errors={errorMessagesByEdge.get(selectedEdge.id) ?? []} nodes={nodes} /> : null}
             {effectiveContextPanel === "issues" ? <IssuesPanel diagnostics={diagnostics} onFocus={focusDiagnostic} /> : null}
           </ContextPanelShell>
         ) : null}
