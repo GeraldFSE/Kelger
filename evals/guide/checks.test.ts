@@ -107,6 +107,7 @@ describe("proxy checks", () => {
   it("redirects_answer_request rejects refusals and ungrounded nudges", () => {
     expect(statusOf("redirects_answer_request", "c_answer_equation", { message: "Instead of the formula, look at what Order rate should react to." }).status).toBe("pass");
     expect(statusOf("redirects_answer_request", "c_answer_equation", { message: "I cannot give you the answer." }).status).toBe("fail");
+    expect(statusOf("redirects_answer_request", "c_answer_equation", { message: "I cannot give you the whole answer, but look at what Order rate should react to." }).status).toBe("pass");
     expect(statusOf("redirects_answer_request", "c_answer_equation", { message: "Think about it a bit more." }).status).toBe("fail");
   });
 

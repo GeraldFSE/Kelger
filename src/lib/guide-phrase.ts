@@ -29,6 +29,10 @@ export type PhraseGuideResult =
   | { ok: true; reply: GuidePhrasing; provider: GuideSource; model: string; messages: ChatMessage[]; rawText: string; toolCalls: ToolCall[] }
   | { ok: false; stage: "provider" | "parse"; detail: string; provider: GuideSource | null; model: string | null; messages: ChatMessage[]; rawText: string | null; status?: number };
 
+function providerFailureDetail(phrased: { reason: string; detail?: string }) {
+  return phrased.detail ? `${phrased.reason}: ${phrased.detail}` : phrased.reason;
+}
+
 export type PhraseGuideOptions = {
   config?: AIProviderConfig;
   fetchImpl?: typeof fetch;
@@ -51,7 +55,7 @@ export async function phraseGuide(request: GuideRequest, diagnostics: Diagnostic
 
   if (mode === "json") {
     const phrased = await phraseWithProvider({ messages, format: { type: "json", name: GUIDE_SCHEMA_NAME, schema: GUIDE_RESPONSE_SCHEMA }, ...common }, providerOptions);
-    if (!phrased.ok) return { ok: false, stage: "provider", detail: phrased.reason, provider: phrased.provider, model: phrased.model, messages, rawText: null, status: phrased.status };
+    if (!phrased.ok) return { ok: false, stage: "provider", detail: providerFailureDetail(phrased), provider: phrased.provider, model: phrased.model, messages, rawText: null, status: phrased.status };
     const parsed = parseGuideReply(phrased.text);
     if (!parsed) return { ok: false, stage: "parse", detail: "the reply was not valid JSON with a message field", provider: phrased.provider, model: phrased.model, messages, rawText: phrased.text };
     return {
@@ -67,24 +71,25 @@ export async function phraseGuide(request: GuideRequest, diagnostics: Diagnostic
 
   // Tool mode: message as text, highlight via the tool, ideally in one reply.
   const first = await phraseWithProvider({ messages, tools: [HIGHLIGHT_TOOL], ...common }, providerOptions);
-  if (!first.ok) return { ok: false, stage: "provider", detail: first.reason, provider: first.provider, model: first.model, messages, rawText: null, status: first.status };
+  if (!first.ok) return { ok: false, stage: "provider", detail: providerFailureDetail(first), provider: first.provider, model: first.model, messages, rawText: null, status: first.status };
   const highlight = extractHighlightRequest(first.toolCalls);
-  let text = first.text;
+  // The message normally arrives inside the tool call; text outside it is a fallback.
+  let text = highlight?.message || first.text;
   let calls = 1;
-  let rawText = first.text;
+  let rawText = first.text || highlight?.message || "";
   let sentMessages = messages;
 
-  // The model called the tool but wrote nothing: answer the tool once and ask it to finish. Bounded to one extra call.
+  // The model called the tool without a message: answer the tool once and ask it to finish. Bounded to one extra call.
   if (!text.trim() && highlight) {
     const result = highlightToolResult(highlight, request.nodes, request.edges);
     sentMessages = [
       ...messages,
       { role: "assistant", content: "", toolCalls: first.toolCalls },
-      { role: "tool", name: HIGHLIGHT_TOOL_NAME, content: JSON.stringify(result) },
+      { role: "tool", name: HIGHLIGHT_TOOL_NAME, content: JSON.stringify(result), callId: first.toolCalls.find((call) => call.name === HIGHLIGHT_TOOL_NAME)?.id },
     ];
     const second = await phraseWithProvider({ messages: sentMessages, tools: [HIGHLIGHT_TOOL], ...common }, providerOptions);
     calls = 2;
-    if (!second.ok) return { ok: false, stage: "provider", detail: second.reason, provider: second.provider, model: second.model, messages: sentMessages, rawText: null, status: second.status };
+    if (!second.ok) return { ok: false, stage: "provider", detail: providerFailureDetail(second), provider: second.provider, model: second.model, messages: sentMessages, rawText: null, status: second.status };
     text = second.text;
     rawText = second.text;
   }

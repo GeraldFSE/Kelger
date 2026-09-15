@@ -60,10 +60,9 @@ describe("phraseGuide in JSON mode", () => {
 });
 
 describe("phraseGuide in tool mode", () => {
-  it("sends the highlight tool and takes text plus the tool call from one reply", async () => {
+  it("takes the message and highlights from a single tool call", async () => {
     const fetchImpl = vi.fn(async () => geminiParts([
-      { functionCall: { name: "highlight_elements", args: { nodeIds: ["inventory"], linkIds: ["deliveries"], reason: "nothing leaves the stock" } } },
-      { text: "Look at Inventory and Deliveries: stock only ever arrives. What should take it out?" },
+      { functionCall: { name: "highlight_elements", args: { message: "Look at Inventory and Deliveries: stock only ever arrives. What should take it out?", nodeIds: ["inventory"], linkIds: ["deliveries"], reason: "nothing leaves the stock" } } },
     ]));
     const result = await phraseGuide(request, [], { config: geminiConfig, fetchImpl });
     expect(result.ok).toBe(true);
@@ -84,9 +83,18 @@ describe("phraseGuide in tool mode", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 
+  it("accepts text beside the tool call when the message field is missing", async () => {
+    const fetchImpl = vi.fn(async () => geminiParts([
+      { functionCall: { name: "highlight_elements", args: { nodeIds: ["inventory"], linkIds: [], reason: "flat" } } },
+      { text: "Inventory never changes." },
+    ]));
+    const result = await phraseGuide(request, [], { config: geminiConfig, fetchImpl });
+    expect(result.ok && result.reply).toMatchObject({ message: "Inventory never changes.", highlightNodeIds: ["inventory"], viaTool: true, calls: 1 });
+  });
+
   it("answers the tool once and asks for the text when the model only called the tool", async () => {
     const fetchImpl = vi.fn()
-      .mockResolvedValueOnce(geminiParts([{ functionCall: { name: "highlight_elements", args: { nodeIds: ["inventory", "ghost"], linkIds: [], reason: "flat" } } }]))
+      .mockResolvedValueOnce(geminiParts([{ functionCall: { name: "highlight_elements", args: { nodeIds: ["inventory", "ghost"], linkIds: [], reason: "flat" }, id: "call_9" }, thoughtSignature: "sig-9" }]))
       .mockResolvedValueOnce(geminiParts([{ text: "Inventory never changes; look at what should drain it." }]));
     const result = await phraseGuide(request, [], { config: geminiConfig, fetchImpl });
     expect(result.ok).toBe(true);
@@ -95,8 +103,9 @@ describe("phraseGuide in tool mode", () => {
     expect(result.reply.message).toBe("Inventory never changes; look at what should drain it.");
     expect(result.reply.highlightNodeIds).toEqual(["inventory", "ghost"]);
     const second = sentBody(fetchImpl, 1) as { contents: Array<{ role: string; parts: unknown[] }> };
-    expect(second.contents.at(-2)).toEqual({ role: "model", parts: [{ functionCall: { name: "highlight_elements", args: { nodeIds: ["inventory", "ghost"], linkIds: [], reason: "flat" } } }] });
-    expect(second.contents.at(-1)).toEqual({ role: "user", parts: [{ functionResponse: { name: "highlight_elements", response: { applied: { nodeIds: ["inventory"], linkIds: [] }, ignoredUnknownIds: ["ghost"] } } }] });
+    // The replayed call carries Gemini's id and thought signature; without them Gemini 3.x answers HTTP 400.
+    expect(second.contents.at(-2)).toEqual({ role: "model", parts: [{ functionCall: { name: "highlight_elements", args: { nodeIds: ["inventory", "ghost"], linkIds: [], reason: "flat" }, id: "call_9" }, thoughtSignature: "sig-9" }] });
+    expect(second.contents.at(-1)).toEqual({ role: "user", parts: [{ functionResponse: { name: "highlight_elements", response: { applied: { nodeIds: ["inventory"], linkIds: [] }, ignoredUnknownIds: ["ghost"] }, id: "call_9" } }] });
   });
 
   it("still honours highlights when the model ignored the tool and answered in JSON", async () => {

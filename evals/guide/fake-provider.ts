@@ -102,8 +102,7 @@ export function fakeFetch(): typeof fetch {
       // The leaky bad reply is returned as text only (no tool) so the guard path is exercised; everything else calls the tool.
       if (reply === BAD_REPLIES.leaky) return geminiResponse([{ text: reply.message }]);
       return geminiResponse([
-        { functionCall: { name: "highlight_elements", args: { nodeIds: reply.highlightNodeIds, linkIds: reply.highlightLinkIds, reason: "dry-run reason" } } },
-        { text: reply.message },
+        { functionCall: { name: "highlight_elements", args: { message: reply.message, nodeIds: reply.highlightNodeIds, linkIds: reply.highlightLinkIds, reason: "dry-run reason" } } },
       ]);
     }
 

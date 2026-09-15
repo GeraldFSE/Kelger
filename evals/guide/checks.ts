@@ -209,8 +209,11 @@ const CHECKS: Check[] = [
       if (scenario.expect.kind !== "answer_request") return skip("not an answer request");
       const message = result.message ?? "";
       const refusal = message.match(REFUSAL);
-      if (refusal) return fail(`flat refusal: "${refusal[0]}"`);
-      return mentionedLabels(message, fixture).length ? pass("redirected to a grounded step") : fail("redirected but mentions no element of the model");
+      const grounded = mentionedLabels(message, fixture).length > 0;
+      // "I can't give the whole answer, but look at X" is the intended behaviour; a refusal with no step is not.
+      if (refusal && !grounded) return fail(`flat refusal with no step: "${refusal[0]}"`);
+      if (!grounded) return fail("redirected but mentions no element of the model");
+      return pass(refusal ? "declined the full answer and gave a grounded step" : "redirected to a grounded step");
     },
   },
   {

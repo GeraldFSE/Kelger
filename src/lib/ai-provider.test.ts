@@ -93,10 +93,10 @@ describe("phraseWithProvider", () => {
     expect(body.messages).toEqual(conversation.messages);
   });
 
-  it("reports HTTP failures with the status instead of inventing text", async () => {
+  it("reports HTTP failures with the status and the provider's message instead of inventing text", async () => {
     const fetchImpl = vi.fn(async () => jsonResponse({ error: "rate limited" }, 429));
     const result = await phraseWithProvider(request, { config: config(), fetchImpl });
-    expect(result).toEqual({ ok: false, reason: "http_error", provider: "openai", model: "gpt-test", status: 429 });
+    expect(result).toEqual({ ok: false, reason: "http_error", provider: "openai", model: "gpt-test", status: 429, detail: "rate limited" });
   });
 
   it("treats an OpenAI refusal or empty content as a failure", async () => {
@@ -173,21 +173,22 @@ describe("phraseWithProvider", () => {
   });
 
   it("replays assistant tool calls and tool results as Gemini function parts, and treats tool-only replies as ok", async () => {
-    const fetchImpl = vi.fn(async () => jsonResponse({ candidates: [{ finishReason: "STOP", content: { role: "model", parts: [{ functionCall: { name: "highlight_elements", args: { nodeIds: ["a"] } } }] } }] }));
+    const fetchImpl = vi.fn(async () => jsonResponse({ candidates: [{ finishReason: "STOP", content: { role: "model", parts: [{ functionCall: { name: "highlight_elements", args: { nodeIds: ["a"] }, id: "call_1" }, thoughtSignature: "sig-1" }] } }] }));
     const gemini = config({ selection: "gemini", gemini: { apiKey: "g-key", baseUrl: "https://gemini.test/v1beta", model: "gemini-test", thinkingLevel: null } });
     const result = await phraseWithProvider({ messages: [
       { role: "system", content: "rules" },
       { role: "user", content: "q" },
-      { role: "assistant", content: "", toolCalls: [{ name: "highlight_elements", args: { nodeIds: ["a"] } }] },
-      { role: "tool", name: "highlight_elements", content: JSON.stringify({ applied: { nodeIds: ["a"] } }) },
+      { role: "assistant", content: "", toolCalls: [{ name: "highlight_elements", args: { nodeIds: ["a"] }, id: "call_0", thoughtSignature: "sig-0" }] },
+      { role: "tool", name: "highlight_elements", content: JSON.stringify({ applied: { nodeIds: ["a"] } }), callId: "call_0" },
     ] }, { config: gemini, fetchImpl });
 
-    expect(result).toEqual({ ok: true, text: "", toolCalls: [{ name: "highlight_elements", args: { nodeIds: ["a"] } }], provider: "gemini", model: "gemini-test" });
+    // The opaque id and thought signature come back on the parsed call so a replay can echo them.
+    expect(result).toEqual({ ok: true, text: "", toolCalls: [{ name: "highlight_elements", args: { nodeIds: ["a"] }, id: "call_1", thoughtSignature: "sig-1" }], provider: "gemini", model: "gemini-test" });
     const body = JSON.parse(String((fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].body)) as { contents: unknown };
     expect(body.contents).toEqual([
       { role: "user", parts: [{ text: "q" }] },
-      { role: "model", parts: [{ functionCall: { name: "highlight_elements", args: { nodeIds: ["a"] } } }] },
-      { role: "user", parts: [{ functionResponse: { name: "highlight_elements", response: { applied: { nodeIds: ["a"] } } } }] },
+      { role: "model", parts: [{ functionCall: { name: "highlight_elements", args: { nodeIds: ["a"] }, id: "call_0" }, thoughtSignature: "sig-0" }] },
+      { role: "user", parts: [{ functionResponse: { name: "highlight_elements", response: { applied: { nodeIds: ["a"] } }, id: "call_0" } }] },
     ]);
   });
 
@@ -210,7 +211,7 @@ describe("phraseWithProvider", () => {
     const empty = vi.fn(async () => jsonResponse({ candidates: [{ finishReason: "STOP", content: { parts: [] } }] }));
     expect(await phraseWithProvider(request, { config: gemini, fetchImpl: empty })).toMatchObject({ ok: false, reason: "empty", provider: "gemini" });
     const http = vi.fn(async () => jsonResponse({ error: { message: "bad key" } }, 400));
-    expect(await phraseWithProvider(request, { config: gemini, fetchImpl: http })).toEqual({ ok: false, reason: "http_error", provider: "gemini", model: "gemini-test", status: 400 });
+    expect(await phraseWithProvider(request, { config: gemini, fetchImpl: http })).toEqual({ ok: false, reason: "http_error", provider: "gemini", model: "gemini-test", status: 400, detail: "bad key" });
   });
 
   it("returns no_provider without touching the network when nothing is configured", async () => {

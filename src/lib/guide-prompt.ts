@@ -43,7 +43,7 @@ const GUIDE_SYSTEM_PROMPT_BODY = [
 
 const REPLY_FORMAT_RULE: Record<GuideReplyMode, string> = {
   json: "Reply with JSON only: message, highlightNodeIds, highlightLinkIds. The highlight IDs must be copied exactly from the id fields in the model JSON and should be the elements your message is about (empty if none).",
-  tools: "Call the highlight_elements tool once with the ids of the elements your message is about (empty lists if none), and write your message as plain text in the same reply. Do not put JSON in the text.",
+  tools: "Deliver every reply by calling the highlight_elements tool exactly once: put your message in its message field, the ids of the elements the message is about in nodeIds and linkIds (empty lists if none), and a short reason. Do not write JSON as text.",
 };
 
 /** The system prompt for the JSON reply mode used by providers without tool support. */

@@ -29,14 +29,15 @@ export type ChatRole = "system" | "user" | "assistant" | "tool";
 
 /** A tool the model may call. Only Gemini supports tools today; other adapters ignore them. */
 export type ToolDefinition = { name: string; description: string; parameters: Record<string, unknown> };
-export type ToolCall = { name: string; args: Record<string, unknown> };
+/** `id` and `thoughtSignature` are opaque provider tokens that must be echoed back when the call is replayed (Gemini 3.x rejects a replay without its signature). */
+export type ToolCall = { name: string; args: Record<string, unknown>; id?: string; thoughtSignature?: string };
 
 export type ChatMessage =
   | { role: "system" | "user"; content: string }
   /** An assistant turn; `toolCalls` replays a previous tool request when continuing after a tool result. */
   | { role: "assistant"; content: string; toolCalls?: ToolCall[] }
   /** The application's answer to one tool call, sent back so the model can finish its reply. */
-  | { role: "tool"; name: string; content: string };
+  | { role: "tool"; name: string; content: string; /** The provider's id for the call being answered, when it gave one. */ callId?: string };
 
 export type PhrasingRequest = {
   /** Ordered conversation: typically one system message, prior turns, then the current user message. */
@@ -55,7 +56,7 @@ export type PhrasingFailure = "no_provider" | "http_error" | "timeout" | "networ
 export type PhrasingResult =
   /** `text` may be empty when the model only called tools; callers decide whether to ask for the text in a follow-up. */
   | { ok: true; text: string; toolCalls: ToolCall[]; provider: AIProviderName; model: string }
-  | { ok: false; reason: PhrasingFailure; provider: AIProviderName | null; model: string | null; status?: number };
+  | { ok: false; reason: PhrasingFailure; provider: AIProviderName | null; model: string | null; status?: number; /** The provider's own error message, shortened, for server logs and evals. */ detail?: string };
 
 /** Whether the resolved provider can accept `tools` on a request. */
 export function providerSupportsTools(provider: AIProviderName) {
@@ -157,6 +158,23 @@ async function postJson(url: string, body: unknown, headers: Record<string, stri
   }
 }
 
+/** Pulls the provider's error message out of a non-2xx body so logs say why, never echoing keys. */
+async function httpErrorDetail(response: Response) {
+  try {
+    const text = (await response.text()).slice(0, 2000);
+    try {
+      const parsed = JSON.parse(text) as { error?: { message?: unknown } | string; message?: unknown };
+      const message = typeof parsed.error === "string" ? parsed.error : typeof parsed.error?.message === "string" ? parsed.error.message : typeof parsed.message === "string" ? parsed.message : null;
+      if (message) return message.slice(0, 240);
+    } catch {
+      // Not JSON; fall through to the raw text.
+    }
+    return text.replace(/\s+/g, " ").trim().slice(0, 240) || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function cleanText(value: unknown) {
   if (typeof value !== "string") return "";
   return value.trim().replace(/^['"]|['"]$/g, "");
@@ -177,7 +195,7 @@ async function phraseWithOpenAI(request: PhrasingRequest, config: AIProviderConf
   };
   const outcome = await postJson(`${baseUrl}/chat/completions`, body, { authorization: `Bearer ${apiKey}` }, config.timeoutMs, fetchImpl);
   if (outcome.kind !== "response") return { ok: false, reason: outcome.kind, provider: "openai", model };
-  if (!outcome.response.ok) return { ok: false, reason: "http_error", provider: "openai", model, status: outcome.response.status };
+  if (!outcome.response.ok) return { ok: false, reason: "http_error", provider: "openai", model, status: outcome.response.status, detail: await httpErrorDetail(outcome.response) };
 
   let payload: { choices?: Array<{ message?: { content?: unknown; refusal?: unknown } }> };
   try {
@@ -213,7 +231,7 @@ function toPlainMessages(messages: ChatMessage[]): Array<{ role: "system" | "use
   });
 }
 
-type GeminiPart = { text?: string; functionCall?: { name: string; args?: Record<string, unknown> }; functionResponse?: { name: string; response: Record<string, unknown> } };
+type GeminiPart = { text?: string; functionCall?: { name: string; args?: Record<string, unknown>; id?: string }; functionResponse?: { name: string; response: Record<string, unknown>; id?: string }; thoughtSignature?: string };
 
 /** Gemini takes the system prompt separately, calls the assistant role `model`, and carries tool calls/results as parts. */
 function toGeminiContents(messages: ChatMessage[]) {
@@ -228,12 +246,14 @@ function toGeminiContents(messages: ChatMessage[]) {
         } catch {
           response = { result: message.content };
         }
-        return { role: "user", parts: [{ functionResponse: { name: message.name, response } }] satisfies GeminiPart[] };
+        return { role: "user", parts: [{ functionResponse: { name: message.name, response, ...(message.callId ? { id: message.callId } : {}) } }] satisfies GeminiPart[] };
       }
       if (message.role === "assistant") {
         const parts: GeminiPart[] = [];
         if (message.content) parts.push({ text: message.content });
-        for (const call of message.toolCalls ?? []) parts.push({ functionCall: { name: call.name, args: call.args } });
+        for (const call of message.toolCalls ?? []) {
+          parts.push({ functionCall: { name: call.name, args: call.args, ...(call.id ? { id: call.id } : {}) }, ...(call.thoughtSignature ? { thoughtSignature: call.thoughtSignature } : {}) });
+        }
         return { role: "model", parts: parts.length ? parts : [{ text: "" }] };
       }
       return { role: "user", parts: [{ text: message.content }] satisfies GeminiPart[] };
@@ -262,9 +282,9 @@ async function phraseWithGemini(request: PhrasingRequest, config: AIProviderConf
   };
   const outcome = await postJson(`${baseUrl}/models/${encodeURIComponent(model)}:generateContent`, body, { "x-goog-api-key": apiKey }, config.timeoutMs, fetchImpl);
   if (outcome.kind !== "response") return { ok: false, reason: outcome.kind, provider: "gemini", model };
-  if (!outcome.response.ok) return { ok: false, reason: "http_error", provider: "gemini", model, status: outcome.response.status };
+  if (!outcome.response.ok) return { ok: false, reason: "http_error", provider: "gemini", model, status: outcome.response.status, detail: await httpErrorDetail(outcome.response) };
 
-  let payload: { candidates?: Array<{ finishReason?: unknown; content?: { parts?: Array<{ text?: unknown; functionCall?: { name?: unknown; args?: unknown } }> } }>; promptFeedback?: { blockReason?: unknown } };
+  let payload: { candidates?: Array<{ finishReason?: unknown; content?: { parts?: Array<{ text?: unknown; functionCall?: { name?: unknown; args?: unknown; id?: unknown }; thoughtSignature?: unknown }> } }>; promptFeedback?: { blockReason?: unknown } };
   try {
     payload = await outcome.response.json() as typeof payload;
   } catch {
@@ -280,7 +300,12 @@ async function phraseWithGemini(request: PhrasingRequest, config: AIProviderConf
     const call = part.functionCall;
     if (!call || typeof call.name !== "string") return [];
     const args = call.args && typeof call.args === "object" && !Array.isArray(call.args) ? call.args as Record<string, unknown> : {};
-    return [{ name: call.name, args }];
+    return [{
+      name: call.name,
+      args,
+      ...(typeof call.id === "string" ? { id: call.id } : {}),
+      ...(typeof part.thoughtSignature === "string" ? { thoughtSignature: part.thoughtSignature } : {}),
+    }];
   });
   if (!text && !toolCalls.length) return { ok: false, reason: "empty", provider: "gemini", model };
   return { ok: true, text, toolCalls, provider: "gemini", model };
@@ -299,7 +324,7 @@ async function phraseWithOllama(request: PhrasingRequest, config: AIProviderConf
   };
   const outcome = await postJson(`${baseUrl}/api/chat`, body, {}, config.timeoutMs, fetchImpl);
   if (outcome.kind !== "response") return { ok: false, reason: outcome.kind, provider: "ollama", model };
-  if (!outcome.response.ok) return { ok: false, reason: "http_error", provider: "ollama", model, status: outcome.response.status };
+  if (!outcome.response.ok) return { ok: false, reason: "http_error", provider: "ollama", model, status: outcome.response.status, detail: await httpErrorDetail(outcome.response) };
 
   let payload: { message?: { content?: unknown } };
   try {
