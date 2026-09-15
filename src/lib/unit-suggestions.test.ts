@@ -36,3 +36,13 @@ describe("flow units", () => {
     expect(checkModelDimensions([rabbits, cloud], [{ ...births, units: "rabbit/day" }], "day").filter((issue) => issue.severity === "error")).toEqual([]);
   });
 });
+
+describe("unit dropdown options", () => {
+  it("offers the connected stock's units to a flow and the connected flows' quantities to a stock", async () => {
+    const { flowQuantityOptions, stockUnitOptions } = await import("@/lib/unit-suggestions");
+    expect(flowQuantityOptions(births, [rabbits, cloud])).toEqual(["rabbit"]);
+    expect(flowQuantityOptions({ ...births, to: "bare" }, [bare, cloud])).toEqual([]);
+    expect(stockUnitOptions(bare, [{ ...births, to: "bare", units: "rabbit/week" }, { ...births, id: "b2", from: "bare", to: "cloud", units: "rabbit/week" }])).toEqual(["rabbit"]);
+    expect(stockUnitOptions(bare, [{ ...births, to: "bare" }])).toEqual([]);
+  });
+});

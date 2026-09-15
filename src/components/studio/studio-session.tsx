@@ -32,10 +32,10 @@ import { normalizeGuideRequest, type GuideChatTurn, type GuideResponse, type Gui
 import { diagnoseModel, simulationIssueDiagnostics, type Diagnostic } from "@/lib/model-diagnostics";
 import { createSessionFile, parseSessionFile } from "@/lib/session-file";
 import { readLocalModelSettings, setLocalSessionPrivacy, updateLocalSessionParticipants, writeLocalModelSettings, type SessionPerson } from "@/lib/session-registry";
-import { inferModelTimeUnit, joinFlowUnits, splitFlowUnits, suggestFlowUnits, suggestStockUnits } from "@/lib/unit-suggestions";
+import { flowQuantityOptions, inferModelTimeUnit, joinFlowUnits, splitFlowUnits, stockUnitOptions, suggestFlowUnits, suggestStockUnits } from "@/lib/unit-suggestions";
 import { equationCauses, stockCauses, structuralNetFlow, type Cause } from "@/lib/equation-causes";
 import { DEFAULT_MODEL_SETTINGS, fromSimulationSettings, parseModelSettings, TIME_STEP_OPTIONS, TIME_UNITS, toSimulationSettings } from "@/lib/model-settings";
-import { listSimulationParameters, MAX_SAVED_POINTS, simulate, type SimulationResult, type SimulationSettings, type SimulationVariation } from "@/lib/simulation";
+import { listSimulationParameters, MAX_SAVED_POINTS, normalizeIdentifier, simulate, type SimulationResult, type SimulationSettings, type SimulationVariation } from "@/lib/simulation";
 import { canCompareSimulationRun, createSimulationRun, createSimulationRunExport, toSimulationRunSummary, type SimulationRun } from "@/lib/simulation-runs";
 import { normalizeSettings } from "@/lib/sim-model";
 import { playbackIndexAtTime } from "@/lib/simulation-playback";
@@ -56,7 +56,7 @@ function createTurnId() {
 
 type NodeScreenRect = { x: number; y: number; width: number; height: number };
 type NodeMenu = { nodeId: string; x: number; y: number };
-type EdgeMenu = { edgeId: string; x: number; y: number };
+type EdgeMenu = { edgeId: string; x: number; y: number; mode: "edit" | "context" };
 type PendingConnection = { from: string; to: string; x: number; y: number };
 
 const HOTKEY_GROUPS = [
@@ -340,6 +340,15 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   }, [diagnostics, revision, simulationDiagnostics, studyCondition]);
   const assistantErrorNodeIds = useMemo(() => [...new Set(assistantErrorDiagnostics.flatMap((diagnostic) => diagnostic.nodeIds))], [assistantErrorDiagnostics]);
   const assistantErrorEdgeIds = useMemo(() => [...new Set(assistantErrorDiagnostics.flatMap((diagnostic) => diagnostic.linkIds))], [assistantErrorDiagnostics]);
+  // Equation problems are shown under the equation box, independent of the assistant.
+  const equationIssuesByElement = useMemo(() => {
+    const messages = new Map<string, string[]>();
+    for (const diagnostic of diagnostics) {
+      if (diagnostic.code !== "equation_invalid" && diagnostic.code !== "equation_unknown_reference" && diagnostic.code !== "equation_missing" && diagnostic.code !== "flow_missing_equation") continue;
+      for (const id of [...diagnostic.nodeIds, ...diagnostic.linkIds]) messages.set(id, [...(messages.get(id) ?? []), diagnostic.message]);
+    }
+    return messages;
+  }, [diagnostics]);
   // Unit mismatches are shown where the learner edits units, independent of the assistant.
   const unitIssuesByElement = useMemo(() => {
     const messages = new Map<string, string[]>();
@@ -1099,7 +1108,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     return () => window.removeEventListener("keydown", handleHotkey);
   }, [activeTool, edgeMenu, editingNodeId, exportModel, handleAddVariable, handleFormatNodes, handleRedo, handleUndo, helpOpen, nodeMenu, openImportPicker, pendingConnection, shareOpen, simulationOpen, titleEditing, toggleArrowTool]);
 
-  function openEdgeEditor(edgeId: string, position: { x: number; y: number }) {
+  function openEdgeEditor(edgeId: string, position: { x: number; y: number }, mode: EdgeMenu["mode"] = "edit") {
     const edge = edges.find((item) => item.id === edgeId);
     if (!edge) return;
     const isAssistantErrorEdge = (ASSISTANT_FEATURE_ENABLED && studyCondition === "integrated_ai") && assistantErrorEdgeIds.includes(edgeId);
@@ -1118,6 +1127,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     if (!assistantPanelIsOpen) setPanelOpen(false);
     setEdgeMenu({
       edgeId,
+      mode,
       x: position.x,
       y: position.y,
     });
@@ -1162,8 +1172,11 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
 
   function startInlineNodeEdit(nodeId: string) {
     setSelectedId(nodeId);
+    const kind = nodes.find((node) => node.id === nodeId)?.kind;
     // Clouds are unnamed sources/sinks, as in Vensim; there is nothing to edit inline.
-    if (nodes.find((node) => node.id === nodeId)?.kind === "cloud") return;
+    if (kind === "cloud") return;
+    // A stock opens its equation editor (name, units, INTEG, initial value), like a flow opens its popover.
+    if (kind === "stock") { openNodeInspector(nodeId); return; }
     setEditingNodeId(nodeId);
     if (!assistantPanelIsOpen) setPanelOpen(false);
     setNodeMenu(null);
@@ -1505,7 +1518,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
         </aside>
 
         <section className="studio-canvas-shell" aria-label="Model editor">
-          <GraphCanvas viewportBoundsRef={viewportBoundsRef} nodes={nodes} edges={edges} selectedId={selectedId} editingNodeId={editingNodeId} selectedEdgeId={selectedEdgeId} onSelect={handleNodeSelect} onNodeDoubleClick={startInlineNodeEdit} onNodeEditCancel={cancelInlineNodeEdit} onNodeLabelSave={saveNodeLabel} onCanvasClick={handleCanvasClick} onNodesMove={moveNodes} onNodeContextMenu={handleNodeContextMenu} onConnect={handleConnect} onEdgeSelect={openEdgeEditor} onEdgeContextMenu={openEdgeEditor} onNodesDelete={handleDeleteNodes} onEdgesDelete={handleDeleteEdges} cursors={cursors} onCursorMove={updateCursor} highlightedNodeIds={highlightedNodeIds} highlightedEdgeIds={highlightedEdgeIds} simulationNodeIds={simulationPlaybackFrame.nodeIds} simulationEdgeIds={simulationPlaybackFrame.edgeIds} errorNodeIds={assistantErrorNodeIds} errorEdgeIds={assistantErrorEdgeIds} focusRequest={focusRequest} onSelectedNodePositionChange={handleSelectedNodePositionChange} />
+          <GraphCanvas viewportBoundsRef={viewportBoundsRef} nodes={nodes} edges={edges} selectedId={selectedId} editingNodeId={editingNodeId} selectedEdgeId={selectedEdgeId} onSelect={handleNodeSelect} onNodeDoubleClick={startInlineNodeEdit} onNodeEditCancel={cancelInlineNodeEdit} onNodeLabelSave={saveNodeLabel} onCanvasClick={handleCanvasClick} onNodesMove={moveNodes} onNodeContextMenu={handleNodeContextMenu} onConnect={handleConnect} onEdgeSelect={openEdgeEditor} onEdgeContextMenu={(edgeId, position) => openEdgeEditor(edgeId, position, "context")} onNodesDelete={handleDeleteNodes} onEdgesDelete={handleDeleteEdges} cursors={cursors} onCursorMove={updateCursor} highlightedNodeIds={highlightedNodeIds} highlightedEdgeIds={highlightedEdgeIds} simulationNodeIds={simulationPlaybackFrame.nodeIds} simulationEdgeIds={simulationPlaybackFrame.edgeIds} errorNodeIds={assistantErrorNodeIds} errorEdgeIds={assistantErrorEdgeIds} focusRequest={focusRequest} onSelectedNodePositionChange={handleSelectedNodePositionChange} />
           <div className="canvas-helper">{activeTool === "flow" ? "Flow mode: select a stock or cloud, then another stock or cloud." : activeTool === "link" ? "Causal link mode: select a source and target, then choose its polarity." : "Tip: drag the background to select an area; hold Space and drag to pan."}</div>
         </section>
 
@@ -1518,7 +1531,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
             anchorId={selectedNode?.id}
             onClose={() => setPanelOpen(false)}
           >
-            {effectiveContextPanel === "inspector" && selectedNode ? <InspectorPanel key={selectedNode.id} node={selectedNode} errors={errorMessagesByNode.get(selectedNode.id) ?? []} unitIssues={unitIssuesByElement.get(selectedNode.id) ?? []} unitSuggestion={selectedNode.kind === "stock" && !selectedNode.units?.trim() ? suggestStockUnits(selectedNode, nodes, edges) : null} nodes={nodes} edges={edges} canOfferGuide={(ASSISTANT_FEATURE_ENABLED && studyCondition === "integrated_ai")} onOpenGuide={openAssistant} onUpdateNode={updateNode} onRename={saveNodeLabel} /> : null}
+            {effectiveContextPanel === "inspector" && selectedNode ? <InspectorPanel key={selectedNode.id} node={selectedNode} errors={errorMessagesByNode.get(selectedNode.id) ?? []} unitIssues={unitIssuesByElement.get(selectedNode.id) ?? []} equationIssues={equationIssuesByElement.get(selectedNode.id) ?? []} unitSuggestion={selectedNode.kind === "stock" && !selectedNode.units?.trim() ? suggestStockUnits(selectedNode, nodes, edges) : null} nodes={nodes} edges={edges} canOfferGuide={(ASSISTANT_FEATURE_ENABLED && studyCondition === "integrated_ai")} onOpenGuide={openAssistant} onUpdateNode={updateNode} onRename={saveNodeLabel} /> : null}
             {effectiveContextPanel === "inspector" && selectedEdge && !selectedNode ? <EdgeInspectorPanel key={selectedEdge.id} edge={selectedEdge} errors={errorMessagesByEdge.get(selectedEdge.id) ?? []} nodes={nodes} /> : null}
             {effectiveContextPanel === "issues" ? <IssuesPanel diagnostics={diagnostics} onFocus={focusDiagnostic} /> : null}
           </ContextPanelShell>
@@ -1542,7 +1555,19 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
         />
       ) : null}
 
-      {edgeMenu ? (
+      {edgeMenu?.mode === "context" ? (
+        <EdgeContextMenu
+          key={`context-${edgeMenu.edgeId}`}
+          edge={edges.find((edge) => edge.id === edgeMenu.edgeId) ?? null}
+          position={{ x: edgeMenu.x, y: edgeMenu.y }}
+          isPhysicalConnection={(() => { const edge = edges.find((item) => item.id === edgeMenu.edgeId); return isPhysicalFlowConnection(nodes.find((node) => node.id === edge?.from), nodes.find((node) => node.id === edge?.to)); })()}
+          onEdit={() => setEdgeMenu({ ...edgeMenu, mode: "edit" })}
+          onChange={handleEdgeChange}
+          onDelete={() => { handleDeleteEdges([edgeMenu.edgeId]); setEdgeMenu(null); }}
+          onClose={() => setEdgeMenu(null)}
+        />
+      ) : null}
+      {edgeMenu?.mode === "edit" ? (
         <EdgeEditPopover
           key={edgeMenu.edgeId}
           edge={edges.find((edge) => edge.id === edgeMenu.edgeId) ?? null}
@@ -1556,6 +1581,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
           nodes={nodes}
           edges={edges}
           unitIssues={unitIssuesByElement.get(edgeMenu.edgeId) ?? []}
+          equationIssues={equationIssuesByElement.get(edgeMenu.edgeId) ?? []}
           unitSuggestion={(() => { const edge = edges.find((item) => item.id === edgeMenu.edgeId); return edge?.kind === "flow" ? suggestFlowUnits(edge, nodes, modelTimeUnit) : null; })()}
           onChange={handleEdgeChange}
           onDelete={() => handleDeleteEdge(edgeMenu.edgeId)}
@@ -1652,7 +1678,7 @@ function PolarityPopover({ position, onChoose, onCancel }: { position: { x: numb
   );
 }
 
-function EdgeEditPopover({ edge, position, isPhysicalConnection, isFlowConnection, timeUnit, nodes, edges, unitIssues, unitSuggestion, onChange, onDelete, onClose }: { edge: GraphEdge | null; position: { x: number; y: number }; isPhysicalConnection: boolean; isFlowConnection: boolean; timeUnit: string; nodes: GraphNode[]; edges: GraphEdge[]; unitIssues: string[]; unitSuggestion: { units: string; from: GraphNode } | null; onChange: (patch: Pick<GraphEdge, "kind" | "polarity" | "label" | "units" | "equation" | "connectionStyle">) => void; onDelete: () => void; onClose: () => void }) {
+function EdgeEditPopover({ edge, position, isPhysicalConnection, isFlowConnection, timeUnit, nodes, edges, unitIssues, equationIssues, unitSuggestion, onChange, onDelete, onClose }: { edge: GraphEdge | null; position: { x: number; y: number }; isPhysicalConnection: boolean; isFlowConnection: boolean; timeUnit: string; nodes: GraphNode[]; edges: GraphEdge[]; unitIssues: string[]; equationIssues: string[]; unitSuggestion: { units: string; from: GraphNode } | null; onChange: (patch: Pick<GraphEdge, "kind" | "polarity" | "label" | "units" | "equation" | "connectionStyle">) => void; onDelete: () => void; onClose: () => void }) {
   const [flowLabel, setFlowLabel] = useState(() => edge?.label ?? "");
   const [flowEquation, setFlowEquation] = useState(() => edge?.equation ?? "");
   // A flow's units are a quantity per unit of time: "rabbit" and "day" make "rabbit/day".
@@ -1710,7 +1736,7 @@ function EdgeEditPopover({ edge, position, isPhysicalConnection, isFlowConnectio
           onNameChange={(label) => { setFlowLabel(label); onChange({ label }); }}
           unitsField={<>
             <div className="edge-flow-units" role="group" aria-label="Units">
-              <Input id={`flow-units-${edge.id}`} value={flowQuantity} maxLength={30} placeholder={unitSuggestion ? splitFlowUnits(unitSuggestion.units).quantity : "e.g. rabbit"} aria-label="Quantity units" onChange={(event) => setFlowQuantity(event.target.value)} onBlur={() => commitFlowUnits()} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } }} />
+              <UnitChoice id={`flow-units-${edge.id}`} value={flowQuantity} options={flowQuantityOptions(edge, nodes)} placeholder="e.g. rabbit" ariaLabel="Quantity units" invalid={unitIssues.length > 0} onChange={setFlowQuantity} onCommit={(value) => commitFlowUnits({ quantity: value, time: flowTime })} />
               <span className="edge-flow-units-per" aria-hidden="true">per</span>
               <select id={`flow-units-time-${edge.id}`} className="simulation-select" value={flowTime} aria-label="Time units" onChange={(event) => { setFlowTime(event.target.value); commitFlowUnits({ quantity: flowQuantity, time: event.target.value }); }}>
                 <option value="">—</option>
@@ -1727,9 +1753,10 @@ function EdgeEditPopover({ edge, position, isPhysicalConnection, isFlowConnectio
           onEquationChange={setFlowEquation}
           onEquationCommit={commitFlowEquation}
           equationHelp="Use names with underscores. STEP(10, 5) adds a rate of 10 from time 5. PULSE(5, 1) is 1 for one time unit. DELAY3(orders, delay) delays a rate. Press Enter or leave the field to save."
+          equationIssues={equationIssues}
           causes={equationCauses(flowEquation, nodes, edges)}
         >
-          <p className="edge-edit-note">Direction controls whether the connected stock gains or loses its level. Polarity is for causal arrows.</p>
+          <p className="edge-edit-note">Direction controls whether the connected stock gains or loses its level. Right-click the flow to add a + or − sign.</p>
         </EquationEditor>
       ) : isPhysicalConnection ? (
         <p className="edge-edit-note">Direction controls whether the connected stock gains or loses its level. Polarity is for causal arrows.</p>
@@ -1743,19 +1770,55 @@ function EdgeEditPopover({ edge, position, isPhysicalConnection, isFlowConnectio
         </div>
       )}
 
-      <div className="edge-edit-section">
+      {isFlowConnection ? null : <div className="edge-edit-section">
         <span className="edge-edit-section-label">Connection style</span>
         <div className="edge-style-grid">
           <Button type="button" size="sm" variant={connectionStyle === "smoothstep" ? "dark" : "secondary"} className="edge-style-button" aria-pressed={connectionStyle === "smoothstep"} onClick={() => onChange({ connectionStyle: "smoothstep" })}><span className="edge-style-swatch edge-style-swatch--smoothstep" />Stepped</Button>
           <Button type="button" size="sm" variant={connectionStyle === "bezier" ? "dark" : "secondary"} className="edge-style-button" aria-pressed={connectionStyle === "bezier"} onClick={() => onChange({ connectionStyle: "bezier" })}><span className="edge-style-swatch edge-style-swatch--bezier" />Curved</Button>
           <Button type="button" size="sm" variant={connectionStyle === "straight" ? "dark" : "secondary"} className="edge-style-button" aria-pressed={connectionStyle === "straight"} onClick={() => onChange({ connectionStyle: "straight" })}><span className="edge-style-swatch edge-style-swatch--straight" />Straight</Button>
         </div>
-      </div>
+      </div>}
 
       <Button type="button" variant="ghost" size="sm" className="edge-delete-button" onClick={onDelete}>
         Delete arrow
       </Button>
     </div>
+  );
+}
+
+/** Right-click menu for an arrow: polarity and connector style live here; the click editor keeps name, units and equation. */
+function EdgeContextMenu({ edge, position, isPhysicalConnection, onEdit, onChange, onDelete, onClose }: { edge: GraphEdge | null; position: { x: number; y: number }; isPhysicalConnection: boolean; onEdit: () => void; onChange: (patch: Pick<GraphEdge, "polarity" | "connectionStyle">) => void; onDelete: () => void; onClose: () => void }) {
+  if (!edge) return null;
+  const isFlow = edge.kind === "flow";
+  const style = edge.connectionStyle ?? "smoothstep";
+  const check = (active: boolean) => <span className="edge-menu-check" aria-hidden="true">{active ? "✓" : ""}</span>;
+  return (
+    <DropdownMenu open onOpenChange={(open) => { if (!open) onClose(); }} modal={false}>
+      <DropdownMenuTrigger asChild>
+        <Button type="button" variant="ghost" size="icon" className="node-dropdown-anchor" style={{ left: position.x, top: position.y }} tabIndex={-1} aria-hidden="true" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" side="bottom" aria-label={`Actions for ${edge.label?.trim() || "arrow"}`}>
+        <DropdownMenuLabel>{isFlow ? edge.label?.trim() || "Flow" : "Causal arrow"}</DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        {isFlow ? null : <DropdownMenuItem onSelect={onEdit}><span>Edit arrow</span><DropdownMenuShortcut>Click</DropdownMenuShortcut></DropdownMenuItem>}
+        {isPhysicalConnection ? null : <>
+          {isFlow ? null : <DropdownMenuSeparator />}
+          <DropdownMenuLabel className="edge-menu-group">Polarity{isFlow ? " (annotation)" : ""}</DropdownMenuLabel>
+          <DropdownMenuItem onSelect={() => onChange({ polarity: "+" })} aria-checked={edge.polarity === "+"} role="menuitemradio">{check(edge.polarity === "+")}<span>+ Positive</span></DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => onChange({ polarity: "-" })} aria-checked={edge.polarity === "-"} role="menuitemradio">{check(edge.polarity === "-")}<span>− Negative</span></DropdownMenuItem>
+          {isFlow ? <DropdownMenuItem onSelect={() => onChange({ polarity: undefined })} aria-checked={!edge.polarity} role="menuitemradio">{check(!edge.polarity)}<span>No sign</span></DropdownMenuItem> : null}
+        </>}
+        {isFlow ? null : <>
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel className="edge-menu-group">Connector style</DropdownMenuLabel>
+          <DropdownMenuItem onSelect={() => onChange({ connectionStyle: "smoothstep" })} aria-checked={style === "smoothstep"} role="menuitemradio">{check(style === "smoothstep")}<span>Stepped</span></DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => onChange({ connectionStyle: "bezier" })} aria-checked={style === "bezier"} role="menuitemradio">{check(style === "bezier")}<span>Curved</span></DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => onChange({ connectionStyle: "straight" })} aria-checked={style === "straight"} role="menuitemradio">{check(style === "straight")}<span>Straight</span></DropdownMenuItem>
+        </>}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem className="is-danger" onSelect={onDelete}><span>Delete arrow</span><DropdownMenuShortcut>⌫</DropdownMenuShortcut></DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -2357,10 +2420,57 @@ function ContextPanelShell({ effectiveContextPanel, issueCount, anchored, anchor
   );
 }
 
+const OTHER_UNIT = "\u0000other";
+
+/**
+ * Units picker: when the connected element already has units they are offered
+ * in a dropdown (with "Other…" for a custom value); otherwise a plain input.
+ */
+function UnitChoice({ id, value, options, placeholder, ariaLabel, invalid, describedBy, onChange, onCommit }: { id: string; value: string; options: string[]; placeholder?: string; ariaLabel: string; invalid?: boolean; describedBy?: string; onChange: (value: string) => void; onCommit: (value: string) => void }) {
+  const [custom, setCustom] = useState(() => Boolean(value.trim()) && !options.includes(value.trim()));
+  const showSelect = options.length > 0 && !custom;
+  if (showSelect) {
+    return (
+      <select id={id} className="simulation-select" value={options.includes(value.trim()) ? value.trim() : ""} aria-label={ariaLabel} aria-invalid={invalid} aria-describedby={describedBy} onChange={(event) => {
+        if (event.target.value === OTHER_UNIT) { setCustom(true); onChange(""); return; }
+        onChange(event.target.value); onCommit(event.target.value);
+      }}>
+        {!options.includes(value.trim()) ? <option value="">Choose units…</option> : null}
+        {options.map((option) => <option key={option} value={option}>{option}</option>)}
+        <option value={OTHER_UNIT}>Other…</option>
+      </select>
+    );
+  }
+  return (
+    <div className="unit-choice-custom">
+      <Input id={id} value={value} maxLength={30} placeholder={placeholder} aria-label={ariaLabel} aria-invalid={invalid} aria-describedby={describedBy} autoFocus={custom && options.length > 0} onChange={(event) => onChange(event.target.value)} onBlur={() => onCommit(value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } }} />
+      {options.length ? <button type="button" className="edge-edit-link" onClick={() => { setCustom(false); onChange(options[0]); onCommit(options[0]); }}>Use {options[0]}</button> : null}
+    </div>
+  );
+}
+
 /** Vensim-style equation editor chrome: name and units rows, an "=" equation block and a Causes column. */
-function EquationEditor({ idPrefix, name, onNameChange, unitsField, prefix, equation, placeholder, onEquationChange, onEquationCommit, equationHelp, causes, showCauses = true, children }: { idPrefix: string; name: string; onNameChange: (label: string) => void; unitsField: ReactNode; prefix: string; equation: string; placeholder?: string; onEquationChange: (value: string) => void; onEquationCommit: () => void; equationHelp?: ReactNode; causes: Cause[]; showCauses?: boolean; children?: ReactNode }) {
+function EquationEditor({ idPrefix, name, onNameChange, unitsField, prefix, equation, placeholder, onEquationChange, onEquationCommit, equationHelp, equationIssues = [], causes, showCauses = true, children }: { idPrefix: string; name: string; onNameChange: (label: string) => void; unitsField: ReactNode; prefix: string; equation: string; placeholder?: string; onEquationChange: (value: string) => void; onEquationCommit: () => void; equationHelp?: ReactNode; equationIssues?: string[]; causes: Cause[]; showCauses?: boolean; children?: ReactNode }) {
   const [nameDraft, setNameDraft] = useState(name);
+  const equationRef = useRef<HTMLTextAreaElement>(null);
   const roleLabel: Record<Cause["role"], string> = { stock: "this stock", inflow: "inflow", outflow: "outflow", reference: "", unknown: "not in the model" };
+
+  /** Inserts the cause's identifier (underscore form) at the caret, padded with spaces where needed. */
+  function insertCause(cause: Cause) {
+    const identifier = normalizeIdentifier(cause.label) || normalizeIdentifier(cause.id ?? "");
+    if (!identifier) return;
+    const field = equationRef.current;
+    // Read the live field: clicking a cause blurs the textarea first, and that blur may have just committed a trimmed value.
+    const current = field?.value ?? equation;
+    const start = field?.selectionStart ?? current.length;
+    const end = field?.selectionEnd ?? current.length;
+    const before = current.slice(0, start);
+    const after = current.slice(end);
+    const text = `${before && !/[\s(]$/.test(before) ? " " : ""}${identifier}${after && !/^[\s)]/.test(after) ? " " : ""}`;
+    const next = before + text + after;
+    onEquationChange(next);
+    requestAnimationFrame(() => { if (!field) return; field.focus(); const caret = before.length + text.length; field.setSelectionRange(caret, caret); });
+  }
   return (
     <div className="equation-editor">
       <div className="equation-editor-row">
@@ -2374,21 +2484,28 @@ function EquationEditor({ idPrefix, name, onNameChange, unitsField, prefix, equa
       <div className="equation-editor-body">
         <div className="equation-editor-main">
           <label className="equation-editor-prefix" htmlFor={`${idPrefix}-equation`}>{prefix}</label>
-          <Textarea id={`${idPrefix}-equation`} className="equation-editor-input" value={equation} placeholder={placeholder} rows={3} spellCheck={false} onChange={(event) => onEquationChange(event.target.value)} onBlur={onEquationCommit} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.blur(); } }} aria-describedby={`${idPrefix}-equation-help`} />
+          <Textarea ref={equationRef} id={`${idPrefix}-equation`} className="equation-editor-input" value={equation} placeholder={placeholder} rows={3} spellCheck={false} onChange={(event) => onEquationChange(event.target.value)} onBlur={onEquationCommit} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.blur(); } }} aria-describedby={`${idPrefix}-equation-help`} />
           {prefix.endsWith("(") ? <span className="equation-editor-suffix" aria-hidden="true">)</span> : null}
+          {equationIssues.length ? <p className="inspector-field-error" role="alert">{equationIssues[0]}</p> : null}
           <div id={`${idPrefix}-equation-help`} className="inspector-field-help">{equationHelp}</div>
           {children}
         </div>
         {showCauses ? <div className="equation-editor-causes" aria-label="Causes">
           <span className="equation-editor-causes-title">Causes</span>
-          {causes.length ? <ul>{causes.map((cause) => <li key={`${cause.role}:${cause.id ?? cause.label}`} className={cause.role === "unknown" ? "is-unknown" : undefined}>{cause.label}{roleLabel[cause.role] ? <small> · {roleLabel[cause.role]}</small> : null}</li>)}</ul> : <p className="inspector-field-help">Nothing yet. Names used in the equation appear here.</p>}
+          {causes.length ? <ul>{causes.map((cause) => <li key={`${cause.role}:${cause.id ?? cause.label}`}>
+            {cause.role === "unknown"
+              ? <span className="equation-editor-cause is-unknown">{cause.label}</span>
+              : <button type="button" className="equation-editor-cause" title={`Insert ${normalizeIdentifier(cause.label)} into the equation`} onClick={() => insertCause(cause)}>{cause.label}</button>}
+            {roleLabel[cause.role] ? <small> · {roleLabel[cause.role]}</small> : null}
+          </li>)}</ul> : <p className="inspector-field-help">Nothing yet. Names used in the equation appear here.</p>}
+          <span className="inspector-field-help">Click a name to add it to the equation.</span>
         </div> : null}
       </div>
     </div>
   );
 }
 
-function InspectorPanel({ node, errors, unitIssues = [], unitSuggestion = null, nodes, edges, canOfferGuide, onOpenGuide, onUpdateNode, onRename }: { node: GraphNode; errors: string[]; unitIssues?: string[]; unitSuggestion?: { units: string; from: GraphEdge } | null; nodes: GraphNode[]; edges: GraphEdge[]; canOfferGuide: boolean; onOpenGuide: () => void; onUpdateNode: (nodeId: string, patch: Partial<Pick<GraphNode, "units" | "value" | "initialValue" | "equation">>) => void; onRename: (nodeId: string, label: string) => void }) {
+function InspectorPanel({ node, errors, unitIssues = [], equationIssues = [], unitSuggestion = null, nodes, edges, canOfferGuide, onOpenGuide, onUpdateNode, onRename }: { node: GraphNode; errors: string[]; unitIssues?: string[]; equationIssues?: string[]; unitSuggestion?: { units: string; from: GraphEdge } | null; nodes: GraphNode[]; edges: GraphEdge[]; canOfferGuide: boolean; onOpenGuide: () => void; onUpdateNode: (nodeId: string, patch: Partial<Pick<GraphNode, "units" | "value" | "initialValue" | "equation">>) => void; onRename: (nodeId: string, label: string) => void }) {
   const [initialValueDraft, setInitialValueDraft] = useState(() => node.initialValue !== undefined ? String(node.initialValue) : node.value ?? "");
   const [equationDraft, setEquationDraft] = useState(() => node.equation ?? (node.kind === "stock" ? "" : node.value ?? ""));
   const [unitsDraft, setUnitsDraft] = useState(() => node.units ?? "");
@@ -2426,7 +2543,9 @@ function InspectorPanel({ node, errors, unitIssues = [], unitSuggestion = null, 
           name={node.label}
           onNameChange={(label) => onRename(node.id, label)}
           unitsField={<>
-            <Input id={`units-${node.id}`} value={unitsDraft} maxLength={40} placeholder={node.kind === "stock" ? (unitSuggestion?.units ?? "e.g. rabbit") : "e.g. people, dollars, people/day"} aria-label="Units" aria-describedby={`units-help-${node.id}`} aria-invalid={unitIssues.length > 0} onChange={(event) => setUnitsDraft(event.target.value)} onBlur={() => commitUnits()} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); commitUnits(); event.currentTarget.blur(); } }} />
+            {node.kind === "stock"
+              ? <UnitChoice id={`units-${node.id}`} value={unitsDraft} options={stockUnitOptions(node, edges)} placeholder="e.g. rabbit" ariaLabel="Units" invalid={unitIssues.length > 0} describedBy={`units-help-${node.id}`} onChange={setUnitsDraft} onCommit={(value) => commitUnits(value)} />
+              : <Input id={`units-${node.id}`} value={unitsDraft} maxLength={40} placeholder="e.g. people, dollars, people/day" aria-label="Units" aria-describedby={`units-help-${node.id}`} aria-invalid={unitIssues.length > 0} onChange={(event) => setUnitsDraft(event.target.value)} onBlur={() => commitUnits()} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); commitUnits(); event.currentTarget.blur(); } }} />}
             {unitIssues.length ? <p className="inspector-field-error" id={`units-help-${node.id}`} role="alert">{unitIssues[0]}</p>
               : unitSuggestion && !unitsDraft.trim() ? <p className="inspector-field-help" id={`units-help-${node.id}`}>{unitSuggestion.from.label?.trim() || "A connected flow"} is measured in “{unitSuggestion.from.units}”, so this stock is usually in {unitSuggestion.units}. <button type="button" className="edge-edit-link" onClick={() => commitUnits(unitSuggestion.units)}>Use {unitSuggestion.units}</button></p>
               : <p className="inspector-field-help" id={`units-help-${node.id}`}>{node.kind === "stock" ? "What the stock counts, such as rabbit or dollars. Flows in and out use these units per time unit." : "Use kg/day for a rate, dmnl for a dimensionless value, and one time unit throughout."}</p>}
@@ -2439,6 +2558,7 @@ function InspectorPanel({ node, errors, unitIssues = [], unitSuggestion = null, 
           equationHelp={node.kind === "stock"
             ? (structuralFlow ? <>Leave empty to use the diagram’s flows: <code>{structuralFlow}</code>. Type an equation to define the net rate yourself.</> : "Connect flows to this stock, or type the net rate, such as births - deaths.")
             : "Reference other elements by name with underscores for spaces (order_rate), plus TIME, + − × ÷, and functions such as MIN, IF THEN ELSE, STEP, PULSE, DELAY3 or WITH LOOKUP."}
+          equationIssues={equationIssues}
           causes={node.kind === "stock" ? stockCauses(node, nodes, edges) : equationCauses(equationDraft, nodes, edges)}
           showCauses={node.kind === "stock" || equationCauses(equationDraft, nodes, edges).length > 0}
         >

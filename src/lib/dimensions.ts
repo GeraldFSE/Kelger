@@ -109,8 +109,11 @@ export function checkModelDimensions(nodes: GraphNode[], edges: GraphEdge[], tim
   }
   for (const entity of entities) {
     if (!entity.equation?.trim()) continue;
+    let tree: Expression;
+    // A syntax error is reported by the equation diagnostics; here we only judge dimensions.
+    try { tree = parseExpression(entity.equation); } catch { continue; }
     try {
-      const derived = infer(parseExpression(entity.equation));
+      const derived = infer(tree);
       const declared = units.get(key(entity.id)) ?? null;
       // A stock's INTEG equation is a rate: its units are the stock's units per time.
       const isStock = "kind" in entity && entity.kind === "stock";

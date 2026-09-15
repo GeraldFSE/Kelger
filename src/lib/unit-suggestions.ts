@@ -65,3 +65,24 @@ export function suggestStockUnits(stock: GraphNode, nodes: GraphNode[], edges: G
   }
   return null;
 }
+
+/** Distinct quantities of the stocks a flow touches (both ends of a stock-to-stock flow). */
+export function flowQuantityOptions(edge: GraphEdge, nodes: GraphNode[]): string[] {
+  const options: string[] = [];
+  for (const id of [edge.from, edge.to]) {
+    const node = nodes.find((candidate) => candidate.id === id);
+    const units = node?.kind === "stock" ? node.units?.trim() : "";
+    if (units && !options.includes(units)) options.push(units);
+  }
+  return options;
+}
+
+/** Distinct quantities used by the flows attached to a stock. */
+export function stockUnitOptions(stock: GraphNode, edges: GraphEdge[]): string[] {
+  const options: string[] = [];
+  for (const flow of connectedFlows(stock, edges)) {
+    const { quantity } = splitFlowUnits(flow.units);
+    if (quantity && !options.includes(quantity)) options.push(quantity);
+  }
+  return options;
+}
