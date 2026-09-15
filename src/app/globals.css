@@ -1176,20 +1176,6 @@ button {
 .studio-app .graph-measure-line { stroke: #898989; stroke-dasharray: 4 4; stroke-width: 1.15; }
 .studio-app .graph-measure-value { fill: #717171; font-family: var(--font-utility), monospace; font-size: 9px; font-weight: 600; letter-spacing: .02em; }
 
-.polarity-popover { position: fixed; z-index: 31; width: 274px; border: 1px solid #e4e4e4; border-radius: 12px; background: rgba(255,255,255,.98); padding: .8rem; box-shadow: 0 14px 32px rgba(31,31,31,.14); }
-.polarity-popover-head { display: flex; align-items: flex-start; justify-content: space-between; gap: .7rem; }
-.polarity-popover-head strong { display: block; margin-top: .25rem; color: var(--ink); font-size: .85rem; font-weight: 650; letter-spacing: -.02em; }
-.polarity-popover-head .icon-button { width: 2rem; height: 2rem; margin: -.2rem -.2rem 0 0; }
-.polarity-popover > p { margin: .65rem 0 .7rem; color: var(--ink-soft); font-size: .68rem; line-height: 1.45; }
-.polarity-options { display: grid; gap: .4rem; }
-.polarity-option { display: grid; grid-template-columns: 1.65rem 1fr; align-items: center; justify-content: start; gap: .55rem; width: 100%; height: auto; min-height: 2.8rem; padding: .45rem .55rem; text-align: left; }
-.polarity-option:hover { border-color: var(--signal-deep); background: #fafafa; }
-.polarity-symbol { display: grid; width: 1.55rem; height: 1.55rem; place-items: center; border: 1px solid #d4d4d4; border-radius: 50%; color: var(--ink); font-family: var(--font-utility), monospace; font-size: .9rem; font-weight: 650; line-height: 1; }
-.polarity-option--positive .polarity-symbol { color: var(--signal-deep); }
-.polarity-option--negative .polarity-symbol { color: #6a6a6a; }
-.polarity-option strong, .polarity-option small { display: block; }
-.polarity-option strong { color: var(--ink); font-size: .7rem; font-weight: 650; }
-.polarity-option small { margin-top: .15rem; color: var(--ink-soft); font-size: .59rem; font-weight: 400; line-height: 1.3; }
 
 .node-dropdown-anchor { position: fixed; z-index: 89; width: 1px; height: 1px; border: 0; padding: 0; pointer-events: none; opacity: 0; }
 .dropdown-menu-content { z-index: 90; min-width: 214px; overflow: hidden; border: 1px solid #e4e4e4; border-radius: 10px; background: rgba(255,255,255,.98); padding: .28rem; color: var(--ink); box-shadow: 0 12px 28px rgba(31,31,31,.14); transform-origin: var(--radix-dropdown-menu-content-transform-origin); }

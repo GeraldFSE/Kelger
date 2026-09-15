@@ -270,7 +270,10 @@ const VALVE_SIZE = 30;
 function ValveNode() {
   return (
     <div className="graph-valve-anchor" aria-hidden="true">
-      <Handle type="target" position={Position.Top} id="valve-target" className="system-node-handle system-node-handle--auto" />
+      <Handle type="target" position={Position.Top} id="target-top" className="system-node-handle system-node-handle--auto" />
+      <Handle type="target" position={Position.Left} id="target-left" className="system-node-handle system-node-handle--auto" />
+      <Handle type="target" position={Position.Right} id="target-right" className="system-node-handle system-node-handle--auto" />
+      <Handle type="target" position={Position.Bottom} id="target-bottom" className="system-node-handle system-node-handle--auto" />
     </div>
   );
 }
@@ -333,7 +336,8 @@ function FlowPipeEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, 
 
 const edgeTypes = { flow: FlowPipeEdge };
 
-function flowHandles(source: GraphNode | undefined, target: GraphNode | undefined): { sourceHandle?: string; targetHandle?: string } {
+/** Facing handles for two points, so a pipe (or an arrow into a valve) leaves and enters on the sides that face each other. */
+function flowHandles(source: { x: number; y: number } | undefined, target: { x: number; y: number } | undefined): { sourceHandle?: string; targetHandle?: string } {
   if (!source || !target) return {};
   const dx = target.x - source.x;
   const dy = target.y - source.y;
@@ -583,6 +587,7 @@ function GraphCanvasInner({ viewportBoundsRef, nodes, edges, selectedId, onNodeD
     }];
   }), [dragPositions, edges, nodeMap]);
   const canvasNodes = useMemo<CanvasNode[]>(() => [...flowNodes, ...valveNodes], [flowNodes, valveNodes]);
+  const valveCenters = useMemo(() => new Map(valveNodes.map((node) => [flowIdFromValve(node.id)!, { x: node.position.x + VALVE_SIZE / 2, y: node.position.y + VALVE_SIZE / 2 }])), [valveNodes]);
 
   const reportSelectedNodePosition = useCallback(() => {
     if (!onSelectedNodePositionChange) return;
@@ -638,12 +643,15 @@ function GraphCanvasInner({ viewportBoundsRef, nodes, edges, selectedId, onNodeD
     // A pipe leaves and enters on the sides that face each other, so it runs straight between stock and cloud like a Vensim flow.
     const handles = edge.kind === "flow" ? flowHandles(nodeMap.get(edge.from), nodeMap.get(edge.to)) : {};
     const intoFlow = edge.kind !== "flow" && flowEdgeIds.has(edge.to);
+    // An arrow into a flow re-routes as the node and the valve move relative to each other, like a pipe does.
+    const valve = intoFlow ? valveCenters.get(edge.to) : undefined;
+    const arrowHandles = intoFlow ? flowHandles(dragPositions.get(edge.from) ?? nodeMap.get(edge.from), valve) : {};
     return {
       id: edge.id,
       source: edge.from,
       target: intoFlow ? valveNodeId(edge.to) : edge.to,
-      ...(intoFlow ? { targetHandle: "valve-target" } : {}),
       ...handles,
+      ...arrowHandles,
       // A pipe is the primary element where it crosses a causal arrow, so it takes the click.
       ...(edge.kind === "flow" ? { zIndex: 1 } : {}),
       // React Flow's built-in `default` renderer is its Bezier edge; flows use the pipe-and-valve renderer.
@@ -661,7 +669,7 @@ function GraphCanvasInner({ viewportBoundsRef, nodes, edges, selectedId, onNodeD
     };
   // Recreate the edge descriptors while nodes are being dragged so React Flow
   // recalculates every connected path for a multi-node drag frame.
-  }), [dragPositions, edges, errorEdgeIds, flowEdgeIds, highlightedEdgeIds, nodeMap, selectedEdgeIds, simulationEdgeIds]);
+  }), [dragPositions, edges, errorEdgeIds, flowEdgeIds, highlightedEdgeIds, nodeMap, selectedEdgeIds, simulationEdgeIds, valveCenters]);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => setSelectedEdgeIds(new Set(selectedEdgeId ? [selectedEdgeId] : [])));

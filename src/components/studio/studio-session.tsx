@@ -64,7 +64,6 @@ const SIMULATION_RUN_COPY: Record<SimulationRunKind, { label: string; hint: stri
   slider: { label: "Simulate on each slider change", hint: "Re-run automatically whenever a parameter slider changes." },
   sensitivity: { label: "Simulate on sensitivity", hint: "Run many simulations across a parameter range." },
 };
-type PendingConnection = { from: string; to: string; x: number; y: number };
 
 const HOTKEY_GROUPS = [
   {
@@ -280,7 +279,6 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   const [editingNodeId, setEditingNodeId] = useState("");
   const [edgeMenu, setEdgeMenu] = useState<EdgeMenu | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState("");
-  const [pendingConnection, setPendingConnection] = useState<PendingConnection | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [clearCanvasOpen, setClearCanvasOpen] = useState(false);
   const [shareUrl, setShareUrl] = useState("");
@@ -708,7 +706,6 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
       setEdgeMenu(null);
       setSelectedEdgeId("");
       setPendingLinkId(null);
-      setPendingConnection(null);
       setActiveTool("select");
       setSimulation(null);
       setSimulationOpen(false);
@@ -733,7 +730,6 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     setEdgeMenu(null);
     setSelectedEdgeId("");
     setPendingLinkId(null);
-    setPendingConnection(null);
     setActiveTool("select");
     setSimulation(null);
     setSimulationOpen(false);
@@ -756,13 +752,11 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     if (activeTool === "link") {
       setActiveTool("select");
       setPendingLinkId(null);
-      setPendingConnection(null);
       announce("Arrow mode closed");
       return;
     }
     setActiveTool("link");
     setPendingLinkId(null);
-    setPendingConnection(null);
     announce("Select a source and target to add a causal arrow");
   }, [activeTool, announce]);
 
@@ -770,17 +764,16 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     if (activeTool === "flow") {
       setActiveTool("select");
       setPendingLinkId(null);
-      setPendingConnection(null);
       announce("Flow mode closed");
       return;
     }
     setActiveTool("flow");
     setPendingLinkId(null);
-    setPendingConnection(null);
     announce("Select a stock or cloud, then another stock or cloud to add a flow");
   }, [activeTool, announce]);
 
-  function createConnection(from: string, to: string, position: { x: number; y: number }, mode: "link" | "flow") {
+  function createConnection(from: string, to: string, _position: { x: number; y: number }, mode: "link" | "flow") {
+    void _position;
     const sourceNode = nodes.find((node) => node.id === from);
     const targetNode = nodes.find((node) => node.id === to);
     // A causal arrow may end on a flow's valve: an information link into the rate.
@@ -791,7 +784,6 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
       return;
     }
     if (edges.some((edge) => edge.from === from && edge.to === to)) {
-      setPendingConnection(null);
       setPendingLinkId(null);
       setActiveTool("select");
       announce("Those nodes are already connected");
@@ -814,7 +806,6 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
       // Suggest the stock's units per model time unit so the flow starts dimensionally consistent.
       const suggestion = suggestFlowUnits(flow, nodes, modelTimeUnit);
       addEdge(suggestion ? { ...flow, units: suggestion.units } : flow);
-      setPendingConnection(null);
       setPendingLinkId(null);
       setActiveTool("select");
       announce("Flow added; select its label to edit the rate equation");
@@ -823,7 +814,6 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
 
     if (targetNode && isPhysicalFlowConnection(sourceNode, targetNode)) {
       addEdge({ id: `${from}-${to}`, from, to });
-      setPendingConnection(null);
       setPendingLinkId(null);
       setActiveTool("select");
       announce(sourceNode.kind === "flow" || targetNode.kind === "flow"
@@ -832,9 +822,11 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
       return;
     }
 
-    setPendingConnection({ from, to, ...position });
+    // Polarity is optional and set later from the arrow's right-click menu, like a flow's sign.
+    addEdge({ id: `${from}-${to}`, from, to });
     setPendingLinkId(null);
-    announce("Choose whether this causal arrow is positive or negative");
+    setActiveTool("select");
+    announce(targetFlow ? "Arrow added to the flow; right-click it to set + or −" : "Arrow added; right-click it to set + or −");
   }
 
   function handleNodeSelect(id: string, position?: { x: number; y: number }) {
@@ -848,7 +840,6 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
       setPanelOpen(false);
     }
     setNodeMenu(null);
-    setPendingConnection(null);
 
     if (isAssistantErrorNode && activeTool !== "link" && activeTool !== "flow") {
       if (!assistantPanelIsOpen) setPanelOpen(true);
@@ -919,34 +910,6 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     createConnection(source, target, { x, y }, activeTool === "flow" ? "flow" : "link");
   }
 
-  function saveConnectionPolarity(polarity: GraphEdge["polarity"]) {
-    if (!pendingConnection || !polarity) return;
-    const { from, to } = pendingConnection;
-    if (isPhysicalFlowConnection(nodes.find((node) => node.id === from), nodes.find((node) => node.id === to))) {
-      addEdge({ id: `${from}-${to}`, from, to });
-      setPendingConnection(null);
-      setActiveTool("select");
-      announce("Physical flow connection added; direction controls inflow or outflow");
-      return;
-    }
-    if (edges.some((edge) => edge.from === from && edge.to === to)) {
-      setPendingConnection(null);
-      setActiveTool("select");
-      announce("Those nodes are already connected");
-      return;
-    }
-    addEdge({ id: `${from}-${to}`, from, to, polarity });
-    setPendingConnection(null);
-    setActiveTool("select");
-    announce(`Arrow added with ${polarity === "+" ? "positive" : "negative"} polarity`);
-  }
-
-  function cancelConnectionPolarity() {
-    setPendingConnection(null);
-    setPendingLinkId(null);
-    setActiveTool("select");
-    announce("Arrow creation cancelled");
-  }
 
   function handleDeleteNodes(nodeIds: string[]) {
     if (!nodeIds.length) return;
@@ -959,9 +922,6 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     setSelectedEdgeId("");
     setEdgeMenu(null);
     setNodeMenu(null);
-    if (pendingConnection && nodeIds.some((nodeId) => nodeId === pendingConnection.from || nodeId === pendingConnection.to)) {
-      setPendingConnection(null);
-    }
     if (pendingLinkId && nodeIds.includes(pendingLinkId)) {
       setPendingLinkId(null);
       setActiveTool("select");
@@ -1004,7 +964,6 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     setEditingNodeId(kind === "cloud" ? "" : node.id);
     setActiveTool("select");
     setPendingLinkId(null);
-    setPendingConnection(null);
     setNodeMenu(null);
     setEdgeMenu(null);
     setSelectedEdgeId("");
@@ -1016,7 +975,6 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   const handleSelectTool = useCallback(() => {
     setActiveTool("select");
     setPendingLinkId(null);
-    setPendingConnection(null);
   }, []);
 
   const handleFormatNodes = useCallback(() => {
@@ -1031,7 +989,6 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     setEdgeMenu(null);
     setSelectedEdgeId("");
     setPendingLinkId(null);
-    setPendingConnection(null);
     setActiveTool("select");
     announce("Nodes formatted into a tidy layout for everyone in this project");
   }, [announce, edges, formatSessionNodes, nodes]);
@@ -1068,14 +1025,13 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
         }
         setActiveTool("select");
         setPendingLinkId(null);
-        setPendingConnection(null);
         setNodeMenu(null);
         setEdgeMenu(null);
         setSelectedEdgeId("");
         return;
       }
 
-      if (helpOpen || shareOpen || simulationOpen || titleEditing || editingNodeId || nodeMenu || edgeMenu || pendingConnection) return;
+      if (helpOpen || shareOpen || simulationOpen || titleEditing || editingNodeId || nodeMenu || edgeMenu) return;
       if (!event.altKey && (event.metaKey || event.ctrlKey)) {
         if (event.key.toLowerCase() === "z") {
           event.preventDefault();
@@ -1127,7 +1083,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
 
     window.addEventListener("keydown", handleHotkey);
     return () => window.removeEventListener("keydown", handleHotkey);
-  }, [activeTool, edgeMenu, editingNodeId, exportModel, handleAddVariable, handleFormatNodes, handleRedo, handleUndo, helpOpen, nodeMenu, openImportPicker, pendingConnection, shareOpen, simulationOpen, titleEditing, toggleArrowTool]);
+  }, [activeTool, edgeMenu, editingNodeId, exportModel, handleAddVariable, handleFormatNodes, handleRedo, handleUndo, helpOpen, nodeMenu, openImportPicker, shareOpen, simulationOpen, titleEditing, toggleArrowTool]);
 
   function openEdgeEditor(edgeId: string, position: { x: number; y: number }, mode: EdgeMenu["mode"] = "edit") {
     const edge = edges.find((item) => item.id === edgeId);
@@ -1140,7 +1096,6 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     setSelectedId("");
     setSelectedEdgeId(edgeId);
     setNodeMenu(null);
-    setPendingConnection(null);
     setPendingLinkId(null);
     setActiveTool("select");
     if (isAssistantErrorEdge && edge.kind !== "flow" && !assistantPanelIsOpen) {
@@ -1184,7 +1139,6 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     setSelectedId(id);
     setSelectedEdgeId("");
     setEdgeMenu(null);
-    setPendingConnection(null);
     setPendingLinkId(null);
     setActiveTool("select");
     if (!assistantPanelIsOpen) setPanelOpen(false);
@@ -1208,7 +1162,6 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     setEdgeMenu(null);
     setSelectedEdgeId("");
     setPendingLinkId(null);
-    setPendingConnection(null);
     setActiveTool("select");
   }
 
@@ -1642,7 +1595,6 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
         />
       ) : null}
 
-      {pendingConnection ? <PolarityPopover position={{ x: pendingConnection.x, y: pendingConnection.y }} onChoose={saveConnectionPolarity} onCancel={cancelConnectionPolarity} /> : null}
 
       <ShareDialog open={shareOpen} shareUrl={shareUrl} linkCopied={linkCopied} privacy={privacy} onCopy={() => void copySessionLink()} onPrivacyChange={changePrivacy} onClose={() => setShareOpen(false)} />
       <Dialog open={clearCanvasOpen} onOpenChange={setClearCanvasOpen}>
@@ -1706,30 +1658,6 @@ function HotkeysDialog({ open, onClose }: { open: boolean; onClose: () => void }
   );
 }
 
-function PolarityPopover({ position, onChoose, onCancel }: { position: { x: number; y: number }; onChoose: (polarity: "+" | "-") => void; onCancel: () => void }) {
-  const left = Math.max(12, Math.min(position.x, window.innerWidth - 286));
-  const top = Math.max(12, Math.min(position.y, window.innerHeight - 220));
-
-  return (
-    <div className="polarity-popover" style={{ left, top }} role="dialog" aria-label="Choose arrow polarity" onPointerDown={(event) => event.stopPropagation()} onContextMenu={(event) => event.preventDefault()}>
-      <div className="polarity-popover-head">
-        <div><span className="eyebrow">Systems thinking</span><strong>Arrow polarity</strong></div>
-        <Button type="button" variant="ghost" size="sm" className="popover-close-button" aria-label="Cancel arrow creation" onClick={onCancel}>Close</Button>
-      </div>
-      <p>How does the source affect the target?</p>
-      <div className="polarity-options">
-        <Button type="button" variant="secondary" className="polarity-option polarity-option--positive" onClick={() => onChoose("+")}>
-          <span className="polarity-symbol">+</span>
-          <span><strong>Positive</strong><small>Moves in the same direction</small></span>
-        </Button>
-        <Button type="button" variant="secondary" className="polarity-option polarity-option--negative" onClick={() => onChoose("-")}>
-          <span className="polarity-symbol">−</span>
-          <span><strong>Negative</strong><small>Moves in the opposite direction</small></span>
-        </Button>
-      </div>
-    </div>
-  );
-}
 
 function EdgeEditPopover({ edge, position, isPhysicalConnection, isFlowConnection, timeUnit, nodes, edges, unitIssues, equationIssues, unitSuggestion, onChange, onDelete, onClose }: { edge: GraphEdge | null; position: { x: number; y: number }; isPhysicalConnection: boolean; isFlowConnection: boolean; timeUnit: string; nodes: GraphNode[]; edges: GraphEdge[]; unitIssues: string[]; equationIssues: string[]; unitSuggestion: { units: string; from: GraphNode } | null; onChange: (patch: Pick<GraphEdge, "kind" | "polarity" | "label" | "units" | "equation" | "connectionStyle">) => void; onDelete: () => void; onClose: () => void }) {
   const [flowLabel, setFlowLabel] = useState(() => edge?.label ?? "");
