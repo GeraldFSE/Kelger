@@ -93,8 +93,10 @@ export function checkModelDimensions(nodes: GraphNode[], edges: GraphEdge[], tim
   }
   const selectedTime = timeUnit?.trim() ? (aliases[timeUnit.trim().toLowerCase()] ?? timeUnit.trim().toLowerCase()) : [...usedTimes][0] ?? "time";
   if (!times.has(selectedTime)) issues.push({ severity: "error", message: "Time unit must be second, minute, hour, day, week, month, year or time.", nodeIds: [], linkIds: [] });
+  // Scaling happens in the engine only when the project chose its time unit; an inferred unit cannot scale anything.
+  const scalingActive = Boolean(normalizeTimeUnit(timeUnit)) && selectedTime !== "time";
   const offUnits = [...usedTimes].filter((t) => t !== selectedTime);
-  if (offUnits.length && times.has(selectedTime) && selectedTime !== "time") {
+  if (offUnits.length && scalingActive) {
     const factor = TIME_UNIT_SECONDS[selectedTime] / TIME_UNIT_SECONDS[offUnits[0]];
     issues.push({ severity: "warning", message: `Some elements use ${offUnits.join(" and ")} while the model runs in ${selectedTime}s: rates are scaled ×${Number(factor.toPrecision(4))} where they change a stock and delay times ÷${Number(factor.toPrecision(4))}. Equations must still use one time unit each.`, nodeIds: [], linkIds: [] });
   } else if (offUnits.length) {
@@ -129,7 +131,7 @@ export function checkModelDimensions(nodes: GraphNode[], edges: GraphEdge[], tim
     if (["IF", "IF_THEN_ELSE"].includes(tree.name)) { requireSame(a, {}); return requireSame(b, c); }
     // Level-based functions return the input's units; the delay time is a time and any initial value matches the input.
     // A delay time may be declared in any time unit; the engine scales it into the model's.
-    if (isStatefulFunction(tree.name)) { requireSame(b ? retime(b, selectedTime) : b, time); return requireSame(a, c ?? null); }
+    if (isStatefulFunction(tree.name)) { requireSame(b && scalingActive ? retime(b, selectedTime) : b, time); return requireSame(a, c ?? null); }
     if (tree.name === "ZIDZ") return a || b ? combine(a ?? {}, b ?? {}, -1) : null;
     if (tree.name === "XIDZ") return requireSame(a || b ? combine(a ?? {}, b ?? {}, -1) : null, c);
     if (tree.name === "POWER") {
@@ -162,7 +164,7 @@ export function checkModelDimensions(nodes: GraphNode[], edges: GraphEdge[], tim
       const declared = units.get(key(entity.id)) ?? null;
       // A stock's INTEG equation is a rate: its units are the stock's units per time (any declared time unit is accepted after scaling).
       const isStock = "kind" in entity && entity.kind === "stock";
-      requireSame(derived && isStock ? retime(derived, selectedTime) : derived, isStock && declared ? combine(declared, time, -1) : declared);
+      requireSame(derived && isStock && scalingActive ? retime(derived, selectedTime) : derived, isStock && declared ? combine(declared, time, -1) : declared);
     } catch (error) {
       // Units inside an equation are advisory: learners may mix units between variables; only the stock/flow rule below blocks a run.
       issues.push({ severity: "warning", message: `${entity.label}: ${error instanceof Error ? error.message : "Invalid equation units"} (checked, not enforced).`, ...target(entity.id) });
@@ -176,7 +178,7 @@ export function checkModelDimensions(nodes: GraphNode[], edges: GraphEdge[], tim
     for (const stock of [source, dest].filter((n) => n?.kind === "stock")) {
       const stockDim = units.get(key(stock!.id)), rateDim = units.get(key(flowId));
       // A rate declared per month still matches a stock in a yearly model: it is scaled when it changes the stock.
-      if (stockDim && rateDim && !same(combine(retime(rateDim, selectedTime), time), stockDim)) {
+      if (stockDim && rateDim && !same(combine(scalingActive ? retime(rateDim, selectedTime) : rateDim, time), stockDim)) {
         const flowLabel = flow?.label?.trim() || "Flow";
         issues.push({ severity: "error", message: `${flowLabel}: units “${flow?.units?.trim()}” do not match ${stock!.label} (“${stock!.units?.trim()}”). A flow into or out of ${stock!.label} needs ${stock!.units?.trim()}/${selectedTime}.`, nodeIds: [stock!.id], linkIds: [edge.id] });
       }

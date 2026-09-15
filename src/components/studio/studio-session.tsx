@@ -34,7 +34,7 @@ import { createSessionFile, parseSessionFile } from "@/lib/session-file";
 import { readLocalModelSettings, setLocalSessionPrivacy, updateLocalSessionParticipants, writeLocalModelSettings, type SessionPerson } from "@/lib/session-registry";
 import { flowQuantityOptions, inferModelTimeUnit, joinFlowUnits, mergeUnitOptions, projectQuantityOptions, projectUnitOptions, splitFlowUnits, stockUnitOptions, suggestFlowUnits, suggestStockUnits } from "@/lib/unit-suggestions";
 import { equationCauses, flowCauses, stockCauses, structuralNetFlow, variableCauses, type Cause } from "@/lib/equation-causes";
-import { initialOverrides, runSynthesim, sliderRange, type SliderRange, type SynthesimResult } from "@/lib/synthesim";
+import { initialOverrides, reconcileOverrides, runSynthesim, sliderRange, type SliderRange, type SynthesimResult } from "@/lib/synthesim";
 import { DEFAULT_MODEL_SETTINGS, fromSimulationSettings, parseModelSettings, TIME_STEP_OPTIONS, TIME_UNITS, toModelSettingsDraft, toSimulationSettings, validateModelSettings, type ModelSettingsDraft, type ModelSettingsField } from "@/lib/model-settings";
 import { TimeBoundsFields } from "@/components/studio/time-bounds-fields";
 import { listSimulationParameters, MAX_SAVED_POINTS, normalizeIdentifier, simulate, type SimulationResult, type SimulationSettings, type SimulationVariation } from "@/lib/simulation";
@@ -1262,12 +1262,26 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     if (synthesimFrameRef.current !== null) window.cancelAnimationFrame(synthesimFrameRef.current);
     synthesimFrameRef.current = window.requestAnimationFrame(() => {
       synthesimFrameRef.current = null;
-      const result = runSynthesim(nodes, edges, simulationSettings, synthesim.overrides);
-      setSynthesim((current) => current && current.overrides === synthesim.overrides ? { ...current, result } : current);
+      // The model may have gained or lost constants since the last run; sliders follow it.
+      const overrides = reconcileOverrides(synthesim.overrides, nodes, edges);
+      const result = runSynthesim(nodes, edges, simulationSettings, overrides);
+      setSynthesim((current) => {
+        if (!current || current.overrides !== synthesim.overrides) return current;
+        const ranges = { ...current.ranges };
+        for (const [id, value] of Object.entries(overrides)) if (!ranges[id]) ranges[id] = sliderRange(value);
+        const same = Object.keys(overrides).length === Object.keys(current.overrides).length && Object.keys(overrides).every((id) => current.overrides[id] === overrides[id]);
+        return { overrides: same ? current.overrides : overrides, ranges, result };
+      });
     });
     // Re-run whenever a slider or the model itself changes while the mode is on.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [synthesim?.overrides, nodes, edges, simulationSettings]);
+
+  // While live, a model edit that breaks the run is reported once, when the error first appears or changes.
+  const liveError = synthesim?.result.errors[0] ?? "";
+  useEffect(() => {
+    if (liveError) toast.error(`Live simulation paused on an error: ${liveError}`);
+  }, [liveError]);
 
   /** Single dispatch point for the header's run buttons. */
   function startSimulationRun(kind: SimulationRunKind) {
@@ -1281,8 +1295,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
       setNodeMenu(null);
       setEdgeMenu(null);
       if (!assistantPanelIsOpen) setPanelOpen(false);
-      announce(result.errors.length ? `Live simulation needs a fix: ${result.errors[0]}` : "Live simulation on: drag a slider to re-run the model");
-      if (result.errors.length) toast.error(result.errors[0]);
+      if (!result.errors.length) announce("Live simulation on: drag a slider to re-run the model");
       return;
     }
     if (kind === "sensitivity") {

@@ -40,6 +40,16 @@ export function initialOverrides(nodes: GraphNode[], edges: GraphEdge[]): Record
   return Object.fromEntries(listSimulationParameters(nodes, edges).parameters.filter((parameter) => !informed.has(parameter.id)).map((parameter) => [parameter.id, parameter.value]));
 }
 
+/**
+ * Keeps slider values for constants that still exist, drops sliders for
+ * removed ones and adds sliders (at their current value) for constants that
+ * appeared while the mode was on.
+ */
+export function reconcileOverrides(previous: Record<string, number>, nodes: GraphNode[], edges: GraphEdge[]): Record<string, number> {
+  const current = initialOverrides(nodes, edges);
+  return Object.fromEntries(Object.keys(current).map((id) => [id, previous[id] ?? current[id]]));
+}
+
 export function runSynthesim(nodes: GraphNode[], edges: GraphEdge[], settings: Partial<SimulationSettings>, overrides: Record<string, number>): SynthesimResult {
   const result = simulate(nodes, edges, settings, { parameterOverrides: overrides });
   if (result.errors.length || result.mode !== "sfd") return { series: {}, times: [], errors: result.errors.length ? result.errors : ["Add a stock and a flow before simulating."] };

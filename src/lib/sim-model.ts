@@ -157,6 +157,12 @@ export function parseNumeric(value: string | number | undefined) {
 /** A parameter named like a delay counts as one even when no delay function reads it. */
 const DELAY_NAME = /\bdelay\b|\blead time\b|\badjustment time\b/i;
 
+function hasStatefulCall(tree: Expression): boolean {
+  if (tree.kind === "binary") return hasStatefulCall(tree.left) || hasStatefulCall(tree.right);
+  if (tree.kind !== "call") return false;
+  return isStatefulFunction(tree.name) || tree.args.some(hasStatefulCall);
+}
+
 /** Names used as the delay-time argument of any level-based function. */
 function delayTimeReferences(tree: Expression): string[] {
   if (tree.kind === "number" || tree.kind === "name") return [];
@@ -318,6 +324,8 @@ export function compileSimulationModel(nodes: GraphNode[], edges: GraphEdge[], s
       const tree = parseExpression(expression);
       const unknown = expressionReferences(tree).filter((name) => !BUILTIN_IDENTIFIERS.has(name) && !aliases.has(name));
       if (unknown.length) issues.push(issue("unknown_variable", `${stock.label}: unknown variable “${unknown[0]}” in its INTEG equation.`, { nodeIds: [node.id], variableId: node.id, equation: expression }));
+      // The INTEG box sums rates; level functions keep state that only a flow or variable can carry.
+      if (hasStatefulCall(tree)) issues.push(issue("unsupported_function", `${stock.label}: put DELAY or SMOOTH in a flow or variable, not in the stock's INTEG equation.`, { nodeIds: [node.id], variableId: node.id, equation: expression }));
       stock.netEquation = { expression, tree };
     } catch (error) {
       const code: SimulationIssueCode = error instanceof EquationError && error.code === "unsupported_function" ? "unsupported_function" : "invalid_equation";

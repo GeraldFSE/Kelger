@@ -177,7 +177,12 @@ axis-free sparkline of its trajectory over the project's time bounds. Moving
 a slider re-runs the whole model (once per animation frame) with all slider
 values as `parameterOverrides`; model edits while the mode is on re-run too.
 The button becomes Pause; pressing it (or Esc) hides the overlays. Slider
-values are never written to the model.
+values are never written to the model. While the mode is on, constants that
+are deleted lose their slider, constants that are added gain one at their
+value, and an edit that breaks the run is reported once as a toast. A level
+function is not allowed inside a stock's INTEG box (put it in a flow or
+variable). `src/lib/simulation-integration.test.ts` pins these behaviours
+and checks that slider mode, comparison runs and the Simulate button agree.
 
 `simulate(nodes, edges, settings, variation)` runs one labelled variation:
 `{ parameterId, parameterValue }`, `{ delayId, delayValue }`, or `{ globalDelay }`.
@@ -262,8 +267,9 @@ Lengths: second, minute, hour, day, week = 7 d, month = 365.25/12 d, year =
 The stock/flow units rule compares after scaling, so `Sales` in `units/month`
 still matches `Inventory` in `units` for a yearly model, and the Issues panel
 shows a warning naming the factor. An equation that adds `units/month` to
-`units/year` is still an error, and a project with no time unit (created
-before time bounds existed) scales nothing. `STEP`/`PULSE`/`RAMP` times are
+`units/year` is a warning. A project with no chosen time unit scales nothing:
+the checker then infers a unit only for comparison, reports mixed time units
+as an error, and never claims a scaling factor. `STEP`/`PULSE`/`RAMP` times are
 always in model time.
 
 ## The frozen inventory task (`inventory-v1`)
