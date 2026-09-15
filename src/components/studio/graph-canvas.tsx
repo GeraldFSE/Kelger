@@ -260,8 +260,7 @@ function SystemNode({ data, selected }: NodeProps<FlowNode>) {
           }}
         />
       ) : <span className="graph-node-label">{graphNode.label}</span>}
-      {/* Stocks show only their name on the diagram, as in Vensim; the initial level lives in the inspector. */}
-      {graphNode.value && graphNode.kind !== "cloud" && graphNode.kind !== "stock" ? <span className="graph-node-value">{graphNode.value}</span> : null}
+      {/* Elements show only their name on the diagram, as in Vensim; values and equations live in the equation editor. */}
     </div>
   );
 }

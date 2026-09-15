@@ -14,7 +14,7 @@ export function getNodeLayout(node: GraphNode) {
   const contentWidth = longestLine * 7.4;
   const width = Math.min(330, Math.max(baseWidth, Math.round(contentWidth + 46)));
   const labelBlockHeight = labelLines.length * LABEL_LINE_HEIGHT;
-  const contentHeight = 10 + labelBlockHeight + (node.value ? 20 : 0);
+  const contentHeight = 10 + labelBlockHeight;
   const height = Math.max(baseHeight, contentHeight + 24);
 
   return { width, height };
