@@ -1,12 +1,12 @@
 # AGENTS.md
 
-This repository is the implementation space for the UTC2704 Simfella pilot. It contains one collaborative modelling product and one controlled comparison of three AI-access conditions.
+This repository is the implementation space for the UTC2704 Simfella user-experience pilot. It contains one collaborative modelling product, evaluated for usability and user experience rather than learning outcomes. There are no AI-access study groups.
 
 The application has distinct product and research surfaces:
 
 - `/`: the public UTC2704 landing site for the whole research programme.
 - `/studio`: the actual Simfella Learning Studio product for creating/opening projects and modelling.
-- `/admin`: the facilitator/researcher console for local study-condition assignment; it is not a participant-facing dashboard.
+- `/admin`: the facilitator/researcher console for cross-account project review and UX study operations; it is not a participant-facing dashboard.
 
 Do not mount the editor on `/` or turn the landing site into a second app dashboard.
 
@@ -36,7 +36,7 @@ The existing `client/` and `server/` tree is migration reference material until 
 ## Route boundaries
 
 - Keep programme-level content, project-track explanations, and research context on `/`.
-- Keep project creation, collaboration, modelling, simulation, and learner tutor interactions under `/studio`; keep facilitator condition assignment under `/admin`.
+- Keep project creation, collaboration, modelling, simulation, and assistant interactions under `/studio`; keep project review and UX study operations under `/admin`.
 - The landing site must be public and useful before sign-in. The studio may apply project permissions after a user creates or opens a project.
 - Use clear cross-links: `Open Studio` from `/` and `About UTC2704` from `/studio`.
 - Never present proposed hypotheses, expected contributions, or telemetry as completed research findings.
@@ -65,17 +65,17 @@ The existing `client/` and `server/` tree is migration reference material until 
 
 - The integrated guide is a single-prompt chat flow (`src/lib/guide.ts`, `guide-prompt.ts`, `guide-leak.ts`): question + newest six chat turns + live model JSON in, one message + highlight IDs out. There is no policy ladder in the MVP; the fixed system prompt asks for one useful step per reply and forbids the complete model or exact equation.
 - Keep the thin leak check (`checkLeak`) and the neutral `AI_UNAVAILABLE` error; do not add a retry that rephrases a rejected reply into learner-facing text.
-- Non-integrated conditions must still get no guide: the route returns 403 and the Guide tab is not mounted.
+- All authorised users have assistant eligibility by default. Keep the assistant temporarily hidden and its API disabled via `ASSISTANT_FEATURE_ENABLED = false` until an explicit release request. The admin global pause still applies after release; neither control is a participant group.
 - LLM output must be grounded in structured model/project context and must not generate a complete model or silently edit one.
 - Task answer keys live only in `src/lib/task-keys/` and are imported only by server code. Never import them from components, send them to the client, or paste them into a prompt.
 - Prompt text lives in `src/lib/guide-prompt.ts`; keep it pure (no I/O) so the message builder and `checkLeak` stay unit-testable. Any new leak rule needs a rejecting and an accepting test. The guard (`src/lib/guide-leak.ts`) receives the key only as resolved label pairs and regexes.
 - Model-changing suggestions must be scoped to diagnosed target IDs and require explicit user acceptance.
-- Keep `no_ai`, `external_ai`, and `integrated_ai` behavior behind explicit study-condition flags. There is no autonomous-timing condition in the revised study.
-- Treat the editor, collaboration, validation, sensitivity/delay analyses, and SFD simulation as the research instrument. The evaluation asks whether model-aware AI integration adds value beyond no AI and separate-window ChatGPT.
-- The proposal's primary three-condition evaluation is individual-use. Do not introduce collaboration as an uncontrolled second independent variable; hold it constant or specify a separate study design.
+- `no_ai`, `external_ai`, and `integrated_ai` are legacy schema/export values, not active study groups. Current sessions uniformly use the existing `integrated_ai` wire value for compatibility; historical assignments must not gate assistant access. Preserve historical records rather than relabelling them.
+- Evaluate the usability of editing, validation, simulation and, when released, the assistant. No pre/post learning tests, learning-gain claims or three-group comparisons in the current design. Keep simulation correctness and existing AI safety boundaries intact.
+- Elkan drafts the UX proposal; the team reviews it and seeks Prof Nav's approval before continuing the interim report. Proposed tasks, surveys, participants and two iterative rounds are not automatically approved data collection. Hold collaboration arrangements constant and report repeat-participant familiarity effects.
 - Log policy version, task version, model revision, selected action, target IDs, and learner response when consent and study protocol allow it. The local guide trace (`src/lib/guidance-trace.ts`) is the current shape of that record; keep it free of prompt bodies, names, and emails, and keep new fields additive so exported files stay comparable.
 - Do not include unnecessary personally identifying information in prompts, traces, fixtures, screenshots, or tests.
-- Never present telemetry as evidence of learning improvement without approved analysis.
+- Never present operational telemetry as learning improvement or as a measured usability score. UX outcomes require approved instruments; keep project-level counts distinct from participant-level observations. Admin UI has no group selectors or learning-score forms.
 
 ## Frontend implementation rules
 

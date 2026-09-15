@@ -5,8 +5,8 @@ import { AuthGate } from "@/components/auth/auth-gate";
 import { requireStudioAdmin } from "@/lib/admin-server";
 
 export const metadata: Metadata = {
-  title: "Study analytics | Nodal",
-  description: "Compare consented study outcomes and modelling activity.",
+  title: "UX analytics | Nodal",
+  description: "Review consented modelling activity for the user-experience pilot.",
 };
 
 export default async function AdminAnalyticsPage() {

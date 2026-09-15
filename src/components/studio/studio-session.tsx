@@ -1,5 +1,7 @@
 "use client";
 
+import { ASSISTANT_FEATURE_ENABLED } from "@/lib/product-features";
+
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type ReactNode } from "react";
 import { configureCloudProject, recordStudyEvent, loadCloudProject, watchCloud, type CloudProject } from "@/lib/cloud-projects";
 import Link from "next/link";
@@ -80,7 +82,9 @@ const HOTKEY_GROUPS = [
     items: [
       { keys: ["Space", "drag"], label: "Pan the canvas", detail: "Hold Space while dragging to move the view." },
       { keys: ["Middle mouse", "drag"], label: "Pan the canvas", detail: "Use the middle mouse button to move the view." },
-      { keys: ["Scroll"], label: "Zoom the canvas", detail: "Scroll up or down over the canvas." },
+      { keys: ["Scroll"], label: "Pan vertically", detail: "Scroll up or down over the canvas to move the view." },
+      { keys: ["Shift", "Scroll"], label: "Pan horizontally", detail: "Hold Shift and scroll to move left or right." },
+      { keys: ["⌘ / Ctrl", "Scroll"], label: "Zoom the canvas", detail: "Hold Command or Control and scroll to zoom around the pointer. Trackpad pinch also zooms." },
     ],
   },
   {
@@ -274,7 +278,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   const [titleDraft, setTitleDraft] = useState("");
   const [helpOpen, setHelpOpen] = useState(false);
   const [privacy, setPrivacy] = useState<SessionPrivacy>(() => cloudProject?.privacy ?? (sharedAccess ? "shared" : readSessionPrivacy(sessionId)));
-  const [studyCondition, setStudyCondition] = useState(() => cloudProject?.condition ?? getStudyCondition(sessionId, user?.id));
+  const [studyCondition, setStudyCondition] = useState(() => getStudyCondition(sessionId, user?.id));
   const [researchConsent, setResearchConsent] = useState(cloudProject?.researchConsent ?? false);
   const [guideThread, setGuideThread] = useState<GuideTurn[]>([]);
   const guidanceHistoryRef = useRef<GuideChatTurn[]>([]);
@@ -306,7 +310,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   // immediately and an empty result reads as no highlight at all.
   const liveHighlight = useMemo(() => {
     if (!highlight) return null;
-    if (highlight.source === "guide" && studyCondition !== "integrated_ai") return null;
+    if (highlight.source === "guide" && (!ASSISTANT_FEATURE_ENABLED || studyCondition !== "integrated_ai")) return null;
     const nodeIds = highlight.nodeIds.filter((id) => nodes.some((node) => node.id === id));
     const edgeIds = highlight.edgeIds.filter((id) => edges.some((edge) => edge.id === id));
     if (!nodeIds.length && !edgeIds.length) return null;
@@ -317,7 +321,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   const highlightedNodes = useMemo(() => nodes.filter((node) => highlightedNodeIds.includes(node.id)), [highlightedNodeIds, nodes]);
   const highlightedEdges = useMemo(() => edges.filter((edge) => highlightedEdgeIds.includes(edge.id)), [edges, highlightedEdgeIds]);
   const assistantErrorDiagnostics = useMemo(() => {
-    if (studyCondition !== "integrated_ai") return [];
+    if ((!ASSISTANT_FEATURE_ENABLED || studyCondition !== "integrated_ai")) return [];
     const seen = new Set<string>();
     const latestSimulationDiagnostics = simulationDiagnostics?.revision === revision ? simulationDiagnostics.diagnostics : [];
     return [...diagnostics.filter((diagnostic) => diagnostic.severity === "error"), ...latestSimulationDiagnostics].filter((diagnostic) => {
@@ -349,7 +353,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   // fresh conversation so one study treatment cannot inherit another's chat.
   useEffect(() => {
     assistantHistoryReadyRef.current = false;
-    if (studyCondition !== "integrated_ai") {
+    if ((!ASSISTANT_FEATURE_ENABLED || studyCondition !== "integrated_ai")) {
       guidanceHistoryRef.current = [];
       assistantHistoryReadyRef.current = true;
       return;
@@ -371,7 +375,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   }, [sessionId, studyCondition]);
 
   useEffect(() => {
-    if (!assistantHistoryReadyRef.current || studyCondition !== "integrated_ai") return;
+    if (!assistantHistoryReadyRef.current || (!ASSISTANT_FEATURE_ENABLED || studyCondition !== "integrated_ai")) return;
     let cancelled = false;
     void writeAssistantHistory(sessionId, studyCondition, guideThread, guidanceHistoryRef.current, conversationMemory).catch(() => {
       if (!cancelled) setInterventionError("Chat could not be saved on this device. Keep this tab open to retain the conversation.");
@@ -392,13 +396,13 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   }
 
   const errorCount = diagnostics.filter((diagnostic) => diagnostic.severity === "error").length;
-  const issuesAvailable = studyCondition === "external_ai";
-  const effectiveContextPanel = contextPanel === "assistant" && studyCondition !== "integrated_ai"
+  const issuesAvailable = true;
+  const effectiveContextPanel = contextPanel === "assistant" && (!ASSISTANT_FEATURE_ENABLED || studyCondition !== "integrated_ai")
     ? "inspector"
     : contextPanel === "issues" && !issuesAvailable
       ? "inspector"
       : contextPanel;
-  const assistantPanelIsOpen = assistantOpen && studyCondition === "integrated_ai";
+  const assistantPanelIsOpen = assistantOpen && (ASSISTANT_FEATURE_ENABLED && studyCondition === "integrated_ai");
   const handleSelectedNodePositionChange = useCallback((position: NodeScreenRect | null) => {
     setInspectorAnchor((current) => {
       if (!position && !current) return current;
@@ -447,7 +451,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   }, [sessionCreator, sessionId, sessionMembers]);
 
   const requestIntervention = useCallback(async ({ trigger, question, contextNodeIds, diagnostics, simulationRuns: requestedSimulationRuns }: { trigger: GuideTrigger; question?: string; contextNodeIds?: string[]; diagnostics?: Diagnostic[]; simulationRuns?: Array<Record<string, unknown>> }) => {
-    if (studyCondition !== "integrated_ai") return;
+    if ((!ASSISTANT_FEATURE_ENABLED || studyCondition !== "integrated_ai")) return;
     if (cloudProject && (saveState === "saving" || cloudError)) {
       setInterventionError("Wait for the model to finish saving before asking the assistant.");
       return;
@@ -604,7 +608,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     let active = true;
     const refresh = () => void loadCloudProject(sessionId).then((p) => {
       if (!active) return;
-      setStudyCondition(p.condition);
+      setStudyCondition(getStudyCondition(sessionId));
       setResearchConsent(p.researchConsent);
     }).catch(() => {});
     const stop = watchCloud(`studio:${sessionId}`, "project_changed", refresh, () => {});
@@ -789,7 +793,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   }
 
   function handleNodeSelect(id: string, position?: { x: number; y: number }) {
-    const isAssistantErrorNode = studyCondition === "integrated_ai" && assistantErrorNodeIds.includes(id);
+    const isAssistantErrorNode = (ASSISTANT_FEATURE_ENABLED && studyCondition === "integrated_ai") && assistantErrorNodeIds.includes(id);
     setEditingNodeId("");
     setSelectedId(id);
     setSelectedEdgeId("");
@@ -1077,7 +1081,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   function openEdgeEditor(edgeId: string, position: { x: number; y: number }) {
     const edge = edges.find((item) => item.id === edgeId);
     if (!edge) return;
-    const isAssistantErrorEdge = studyCondition === "integrated_ai" && assistantErrorEdgeIds.includes(edgeId);
+    const isAssistantErrorEdge = (ASSISTANT_FEATURE_ENABLED && studyCondition === "integrated_ai") && assistantErrorEdgeIds.includes(edgeId);
     setSelectedId("");
     setSelectedEdgeId(edgeId);
     setNodeMenu(null);
@@ -1277,7 +1281,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   }
 
   function openAssistant() {
-    if (studyCondition !== "integrated_ai") return;
+    if ((!ASSISTANT_FEATURE_ENABLED || studyCondition !== "integrated_ai")) return;
     setAssistantOpen(true);
     setPanelOpen(false);
     setNodeMenu(null);
@@ -1333,7 +1337,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
                 <span>Export JSON</span>
                 <DropdownMenuShortcut>⌘ E</DropdownMenuShortcut>
               </DropdownMenuItem>
-              {studyCondition === "integrated_ai" ? (
+              {(ASSISTANT_FEATURE_ENABLED && studyCondition === "integrated_ai") ? (
                 <DropdownMenuItem disabled={!traceCount} onSelect={exportGuidanceTrace}>
                   <span>Export assistant trace</span>
                   <DropdownMenuShortcut>{traceCount}</DropdownMenuShortcut>
@@ -1416,7 +1420,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
               <span className="t-tt" id="studio-tooltip-issues" role="tooltip"><span>{diagnostics.length ? `${errorCount} ${errorCount === 1 ? "error" : "errors"} · ${diagnostics.length - errorCount} ${diagnostics.length - errorCount === 1 ? "note" : "notes"}` : "No open issues"}</span></span>
             </span>
           ) : null}
-          {studyCondition === "integrated_ai" ? (
+          {(ASSISTANT_FEATURE_ENABLED && studyCondition === "integrated_ai") ? (
             <span className="t-tt-wrap">
               <Button type="button" variant="ghost" size="sm" className="studio-assistant-button t-tt-trigger" onClick={openAssistant} aria-label="Open assistant" aria-describedby="studio-tooltip-assistant" aria-pressed={assistantPanelIsOpen}>
                 <Sparkles aria-hidden="true" size={15} strokeWidth={1.7} />
@@ -1483,7 +1487,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
             anchorId={selectedNode?.id}
             onClose={() => setPanelOpen(false)}
           >
-            {effectiveContextPanel === "inspector" && selectedNode ? <InspectorPanel key={selectedNode.id} node={selectedNode} errors={errorMessagesByNode.get(selectedNode.id) ?? []} canOfferGuide={studyCondition === "integrated_ai"} onOpenGuide={openAssistant} onUpdateNode={updateNode} /> : null}
+            {effectiveContextPanel === "inspector" && selectedNode ? <InspectorPanel key={selectedNode.id} node={selectedNode} errors={errorMessagesByNode.get(selectedNode.id) ?? []} canOfferGuide={(ASSISTANT_FEATURE_ENABLED && studyCondition === "integrated_ai")} onOpenGuide={openAssistant} onUpdateNode={updateNode} /> : null}
             {effectiveContextPanel === "inspector" && selectedEdge && !selectedNode ? <EdgeInspectorPanel key={selectedEdge.id} edge={selectedEdge} errors={errorMessagesByEdge.get(selectedEdge.id) ?? []} nodes={nodes} /> : null}
             {effectiveContextPanel === "issues" ? <IssuesPanel diagnostics={diagnostics} onFocus={focusDiagnostic} /> : null}
           </ContextPanelShell>

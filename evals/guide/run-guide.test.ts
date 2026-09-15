@@ -6,6 +6,9 @@ import { fakeFetch } from "./fake-provider";
 import { runGuide, scenarioRequestBody } from "./run-guide";
 import { SCENARIOS } from "./scenarios";
 
+// Exercise the retained assistant pipeline; release-off behavior has its own route test.
+vi.mock("@/lib/product-features", () => ({ ASSISTANT_FEATURE_ENABLED: true }));
+
 /**
  * Drift guard: `runGuide` re-implements the route's steps so the eval can see
  * intermediate values. If the route changes (new step, different diagnostics
@@ -51,6 +54,13 @@ describe("runGuide mirrors POST /api/intervention", () => {
       model: result.model,
       context: result.context,
     }).toEqual(routeBody);
+  });
+
+  it.each(["no_ai", "external_ai"])("accepts retired %s assignments when the assistant is released", async (condition) => {
+    const scenario = SCENARIOS.find((item) => item.id === "a_next")!;
+    const body = { ...scenarioRequestBody(scenario), condition };
+    const response = await POST(new Request("http://localhost/api/intervention", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }));
+    expect(response.status).toBe(200);
   });
 
   it("reports the guard stage when the reply leaks", async () => {

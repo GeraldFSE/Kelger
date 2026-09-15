@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { ASSISTANT_FEATURE_ENABLED } from "@/lib/product-features";
 import { cookies } from "next/headers";
 import { createServerClient } from "@insforge/sdk/ssr";
 
@@ -30,6 +31,7 @@ function unavailable(stage: GuideErrorResponse["stage"], detail: string, provide
 }
 
 export async function POST(request: Request) {
+  if (!ASSISTANT_FEATURE_ENABLED) return NextResponse.json({ error: "The assistant is temporarily disabled." }, { status: 403 });
   let accessClient: ReturnType<typeof createServerClient> | null = null;
   let input: GuideRequest | null = null;
   try {
@@ -38,13 +40,14 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid guide request" }, { status: 400 });
   }
   if (!input) return NextResponse.json({ error: "Invalid guide request" }, { status: 400 });
-  if (input.condition !== "integrated_ai") return NextResponse.json({ error: "Integrated AI is not enabled for this condition" }, { status: 403 });
+  // Old clients may still send a retired condition; it no longer gates access.
+  input = { ...input, condition: "integrated_ai" };
 
   if (process.env.NEXT_PUBLIC_INSFORGE_URL) {
     const client = createServerClient({ cookies: await cookies() });
     accessClient = client;
     const { data, error } = await client.database.rpc("studio_load_project", { project_id: input.sessionId });
-    if (error || !data?.canEdit || data.condition !== "integrated_ai") return NextResponse.json({ error: "Integrated AI is not enabled for this project" }, { status: 403 });
+    if (error || !data?.canEdit) return NextResponse.json({ error: "Project access is required" }, { status: 403 });
     input.taskVersion = data.taskVersion;
     // Ground the assistant in the authoritative saved model, not forged client context.
     input.nodes = data.nodes;

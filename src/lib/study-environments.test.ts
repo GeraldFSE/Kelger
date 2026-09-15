@@ -16,19 +16,21 @@ describe("study condition provisioning", () => {
   beforeEach(() => vi.stubGlobal("window", { localStorage: memoryStorage(), dispatchEvent: () => true }));
   afterEach(() => vi.unstubAllGlobals());
 
-  it("starts every user in No AI when a project has no provision", () => {
-    expect(getStudyCondition("project-1", "user-1")).toBe("no_ai");
-    expect(getStudyCondition("project-1", "user-2")).toBe("no_ai");
-  });
-
-  it("uses the project provision for every user in that project", () => {
-    setStudyAssignment("project-1", "integrated_ai");
+  it("gives every user the same assistant eligibility by default", () => {
     expect(getStudyCondition("project-1", "user-1")).toBe("integrated_ai");
     expect(getStudyCondition("project-1", "user-2")).toBe("integrated_ai");
   });
 
+  it("ignores retired project provisions for every user", () => {
+    setStudyAssignment("project-1", "no_ai");
+    expect(getStudyCondition("project-1", "user-1")).toBe("integrated_ai");
+    expect(getStudyCondition("project-1", "user-2")).toBe("integrated_ai");
+    setStudyAssignment("project-1", "external_ai");
+    expect(getStudyCondition("project-1", "user-1")).toBe("integrated_ai");
+  });
+
   it("does not read legacy user-level assignments", () => {
     window.localStorage.setItem("utc2704:study-config", JSON.stringify({ userAssignments: { "user-1": { userId: "user-1", condition: "integrated_ai", updatedAt: "2026-09-14T00:00:00.000Z" } } }));
-    expect(getStudyCondition("project-1", "user-1")).toBe("no_ai");
+    expect(getStudyCondition("project-1", "user-1")).toBe("integrated_ai");
   });
 });

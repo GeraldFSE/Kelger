@@ -34,6 +34,7 @@ import { CANVAS_HEIGHT, CANVAS_WIDTH, GRID_SIZE, getCanvasBoundarySides, snapCan
 import { getPresenceTextColor, type RemoteCursor } from "@/lib/collaborative-session";
 import { getNodeLayout } from "@/lib/node-layout";
 import type { VisibleCanvasBounds } from "@/lib/node-placement";
+import { horizontalScrollDelta } from "@/lib/canvas-scroll";
 
 type GraphCanvasProps = {
   viewportBoundsRef?: RefObject<(() => VisibleCanvasBounds | null) | null>;
@@ -259,6 +260,25 @@ export function GraphCanvas(props: GraphCanvasProps) {
 function GraphCanvasInner({ viewportBoundsRef, nodes, edges, selectedId, onNodeDoubleClick, editingNodeId = "", onSelect, onNodeEditCancel, onNodeLabelSave, onNodeLabelDraftChange, onCanvasClick, onNodesMove, onNodeContextMenu, onConnect, selectedEdgeId, onEdgeSelect, onEdgeContextMenu, onNodesDelete, onEdgesDelete, cursors = {}, onCursorMove, highlightedNodeIds = [], highlightedEdgeIds = [], simulationNodeIds = [], simulationEdgeIds = [], errorNodeIds = [], errorEdgeIds = [], focusRequest = null, onSelectedNodePositionChange }: GraphCanvasProps) {
   const { fitView, getZoom, screenToFlowPosition, zoomIn, zoomOut } = useReactFlow();
   const canvasRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const normalizeShiftWheel = (event: WheelEvent) => {
+      const deltaX = horizontalScrollDelta(event);
+      const target = event.target;
+      if (deltaX === null || !(target instanceof Element) || target.closest(".nowheel, input, textarea, [contenteditable=true]")) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      // Keep React Flow's bounds/speed/viewport handling. Clear Shift on the
+      // forwarded wheel so Windows does not remap the normalized delta twice.
+      target.dispatchEvent(new WheelEvent("wheel", {
+        bubbles: true, cancelable: true, deltaX, deltaY: 0,
+        deltaMode: event.deltaMode, clientX: event.clientX, clientY: event.clientY,
+      }));
+    };
+    canvas.addEventListener("wheel", normalizeShiftWheel, { capture: true, passive: false });
+    return () => canvas.removeEventListener("wheel", normalizeShiftWheel, true);
+  }, []);
   useEffect(() => {
     if (!viewportBoundsRef) return;
     viewportBoundsRef.current = () => {
@@ -709,7 +729,9 @@ function GraphCanvasInner({ viewportBoundsRef, nodes, edges, selectedId, onNodeD
         maxZoom={MAX_ZOOM}
         defaultViewport={{ x: 0, y: 0, zoom: 1 }}
         translateExtent={[[0, 0], [CANVAS_WIDTH, CANVAS_HEIGHT]]}
-        zoomOnScroll
+        panOnScroll
+        zoomOnScroll={false}
+        zoomActivationKeyCode={["Meta", "Control"]}
         zoomOnPinch
         zoomOnDoubleClick={false}
         proOptions={{ hideAttribution: true }}

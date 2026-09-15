@@ -4,7 +4,7 @@ import { requireStudioAdmin } from "@/lib/admin-server";
 
 export const metadata = {
   title: "Admin | Nodal",
-  description: "Provision study conditions for modelling projects.",
+  description: "Manage projects and the user-experience pilot.",
 };
 
 export default async function AdminPage() {

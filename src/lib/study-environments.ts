@@ -34,7 +34,8 @@ type StudyConfig = {
 };
 
 const STUDY_CONFIG_KEY = "utc2704:study-config";
-const DEFAULT_CONDITION: StudyCondition = "no_ai";
+// Legacy wire value retained for existing chat storage and exports, not a group.
+const DEFAULT_CONDITION: StudyCondition = "integrated_ai";
 export const DEFAULT_TASK_VERSION = "inventory-v1";
 export const DEFAULT_TEAM_ID = "pilot-team";
 
@@ -169,8 +170,8 @@ export function listStudyUsers() {
     .sort((left, right) => Date.parse(right.lastSeenAt) - Date.parse(left.lastSeenAt) || left.name.localeCompare(right.name));
 }
 
-export function getStudyCondition(sessionId: string, _userId?: string): StudyCondition {
-  return getStudyAssignment(sessionId)?.condition ?? getDefaultStudyCondition();
+export function getStudyCondition(_sessionId: string, _userId?: string): StudyCondition {
+  return getDefaultStudyCondition();
 }
 
 export function getDefaultStudyCondition() {

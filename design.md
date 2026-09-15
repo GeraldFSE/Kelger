@@ -6,15 +6,15 @@ The Studio should feel like a quiet modelling tool. The graph is the work surfac
 
 The product has one public landing surface and one signed-in product:
 
-- `/` introduces UTC2704, the three study conditions, and what the project is testing.
+- `/` introduces UTC2704, the user-experience pilot, and what the project is testing.
 - `/studio` is the modelling product. A learner creates or opens a project, builds a causal loop diagram or stock-and-flow diagram, and runs a local simulation.
 - `/account/analytics` is a signed-in, local-only summary of the learner's available project activity.
-- `/admin` is a small operations console for provisioning an explicit study condition to a project; every user starts in the No AI baseline.
-- `/admin/analytics` is a compact local summary of study routing and model readiness.
+- `/admin` is an admin-only operations console for reviewing all projects, task versions, recording consent and global assistant availability.
+- `/admin/analytics` is a live operational overview supporting the UX pilot, without study-group comparisons.
 
 The product term is **project**. Use it in headings, buttons, helper text, empty states, toasts, admin copy, and documentation. Technical identifiers such as `sessionId` may remain in routes and compatibility storage keys where changing them would break existing projects.
 
-Research framing: the editor, collaboration, validation, parameter/delay analyses, and stock-and-flow simulation are the instrument. The study is exploring whether integrated model-aware AI adds value beyond no AI and external ChatGPT access. The interface must describe this as an investigation, never as a proven learning benefit.
+Research framing: the editor, collaboration, validation, parameter/delay analyses, and stock-and-flow simulation are the instrument. The study investigates usability, workflow friction and satisfaction; it does not measure learning gains or compare AI-access groups. The interface must describe this as an investigation, never as a proven learning benefit.
 
 ## Design principles
 
@@ -89,10 +89,10 @@ The landing page is a short project introduction, not a generic SaaS page.
 
 Structure:
 
-1. Header with the UTC2704 mark, `Research`, `Three conditions`, and `Open Studio`.
+1. Header with the UTC2704 mark, `Research`, `User experience`, and `Open Studio`.
 2. Hero with **Learn systems by making them visible**, one supporting sentence, and two clear links.
 3. Programme bridge explaining why tutoring and modelling belong together.
-4. Three short condition sections: no AI, external AI, and integrated AI.
+4. Describe modelling, simulation and the UX pilot; do not advertise AI-access groups.
 5. Combined vision showing the learner and model as linked ideas.
 6. Research posture explaining what is being built and what will be evaluated.
 7. Final `Open Studio` action.
@@ -137,14 +137,14 @@ Header:
 - Connected people in the top-right as small circular avatars. The current user is distinguished by a subtle outline only; do not add a `You` badge unless needed for accessibility.
 - The signed-in user's circular avatar is the final top-right control and opens the shared account menu with Projects, Account, Analytics, Admin, and Sign out.
 - An `Issues` control with a live count sits before Help; it opens the context panel on the Issues tab. Errors, notes, and tips are distinguished by text and shape (filled `!` disc, dashed rule, dotted rule with `i`), never by hue alone.
-- Help, a restrained overflow menu, Share, and the primary `Simulate` action sit immediately before the account avatar. In the integrated-AI condition the studio menu also offers `Export guide trace` with the current turn count; it is disabled when nothing has been recorded.
+- Help, a restrained overflow menu, Share, and the primary `Simulate` action sit immediately before the account avatar. When the assistant release switch is enabled the studio menu also offers `Export guide trace` with the current turn count; it is disabled when nothing has been recorded.
 - Do not add a row of unrelated controls above the header.
 
 Canvas:
 
 - Use visible neutral dots rather than a square grid.
 - Use a generous bounded working area. At the boundary, show a small `Canvas edge reached` indication only while the learner is trying to cross it.
-- Scrolling zooms the canvas. Space-drag and middle-mouse drag pan at any zoom level. Ordinary node dragging moves the node without panning the canvas.
+- Scrolling pans vertically; Shift + scroll pans horizontally. Command/Control + scroll zooms around the pointer, and trackpad pinch zooms. Native two-finger horizontal trackpad scrolling also pans horizontally. Space-drag and middle-mouse drag pan at any zoom level. Ordinary node dragging moves the node without panning the canvas.
 - Drag on empty canvas to draw a dotted selection rectangle by default. Hold Space while dragging to pan instead. Multi-select and delete must preserve all remaining arrows.
 - Snap node centers to the 24px grid.
 - Add new variables, stocks, clouds, and loops near the center of the current visible canvas, using nearby free space where available. Preserve the user's pan and zoom when adding an element.
@@ -188,9 +188,9 @@ The local SFD simulation is a small, honest result sheet:
 - Show errors before a result and never invent a trend for an invalid model.
 - Plot stock series in grayscale and provide readable labels plus a simple tabular fallback.
 
-Support is contextual rather than a floating chatbot. A message names the model element or issue it is about, cites the evidence, and offers one next action. Integrated AI receives structured model context and can highlight validated node or link targets; it never edits the model. The no-AI and external-AI conditions do not expose the integrated guide.
+Support is contextual rather than a floating chatbot. A message names the model element or issue it is about, cites the evidence, and offers one next action. Integrated AI receives structured model context and can highlight validated node or link targets; it never edits the model. All users have the same eligibility. The assistant is temporarily hidden for everyone through the release switch, not assigned by study group.
 
-The Guide panel (`src/components/studio/assistant-panel.tsx`) is a short thread, not a floating chatbot, and is composed from shadcn primitives themed to this palette: each turn is a `Card`, the thread is a `ScrollArea` whose viewport is the `role="log"` live region, loading is a `Skeleton` card, the unavailable state is an `Alert` with icon and title, highlight chips are `Badge`s, and the composer is `Label` + `Textarea` + `Button` + `Kbd`. Learner turns (a typed question, `Asked for the next step`, or `Ran a simulation`) sit on the right with a thin border; guide turns sit on the left with the black rule and a `Looking at …` line naming the highlighted elements. The panel fills the context body as a flex column: only the thread scrolls (the body itself does not), so `Next step` and the composer stay pinned below it. The thread keeps at most twelve turns and is cleared when the study condition changes. Below it: `Next step` and a two-line composer with `Send` and a `⌘ Enter` hint. Loading and the neutral unavailable error render inside the log.
+The Guide panel (`src/components/studio/assistant-panel.tsx`) is a short thread, not a floating chatbot, and is composed from shadcn primitives themed to this palette: each turn is a `Card`, the thread is a `ScrollArea` whose viewport is the `role="log"` live region, loading is a `Skeleton` card, the unavailable state is an `Alert` with icon and title, highlight chips are `Badge`s, and the composer is `Label` + `Textarea` + `Button` + `Kbd`. Learner turns (a typed question, `Asked for the next step`, or `Ran a simulation`) sit on the right with a thin border; guide turns sit on the left with the black rule and a `Looking at …` line naming the highlighted elements. The panel fills the context body as a flex column: only the thread scrolls (the body itself does not), so `Next step` and the composer stay pinned below it. The live view shows twelve turns; the full transcript remains in History. Release changes must not erase saved chats. Below it: a `Next step` badge and a composer with `Send`. Enter sends and Shift+Enter inserts a newline; no shortcut hint. Loading and the neutral unavailable error render inside the log.
 
 Highlighting is never colour-only. A highlighted node gains a black outline plus a small uppercase text tag (`Guide` or `Issue`, depending on what pointed at it); a highlighted arrow is drawn darker and thicker. The Guide panel repeats the highlighted elements as outlined chips under the thread, headed `Looking at` with two small text actions on the same line: `Focus`, which fits the viewport to those elements (instant under reduced motion), and `Clear`. Each chip carries a kind glyph — square for a stock, circle for a variable, cloud for a cloud, arrow for a link — and arrows are named by their endpoints with the sign (`Inventory → Order rate -`; a labelled flow shows its label), so the list reads without the canvas. Highlights are derived from the live model: an element deleted after the reply drops out immediately, and the highlight disappears when nothing remains. There is no pulse, glow animation, or other motion on the canvas.
 
@@ -198,23 +198,22 @@ Highlighting is never colour-only. A highlighted node gains a black outline plus
 
 The admin page is a quiet study-operations table. Use `project` everywhere in the interface.
 
-- Show the three study conditions in a simple comparison row.
-- Show the current default environment.
-- Assign one of the three AI-access conditions to each local project.
-- Make the environment assignment visible in the project header.
-- Explain that local assignments are stored on the current device until authenticated persistence is added.
-- Avoid a second dashboard, decorative icons, or colourful condition cards.
+- Show projects across accounts with task-version and recording-consent information.
+- Do not show study-group selectors or assessed learning-score forms.
+- State that assistant access is universal when released; keep the global pause separate from the temporary release hide.
+- Do not enable additional UX data collection until the protocol is approved.
+- Avoid decorative dashboards and preserve existing project permissions.
 
 The shared site navigation keeps the brand at left and the current user's avatar at right. The avatar menu is the single entry point for Projects, Account, Analytics, Admin, and Sign out; do not add duplicate Account or Back links beside it.
 
 ## Analytics at `/account/analytics` and `/admin/analytics`
 
-Analytics is intentionally operational rather than decorative. The account view summarizes projects, model elements, revisions, sharing, and element mix available on the current device. The admin view summarizes known signed-in users, explicit user/project routing, default fallback use, project privacy, revisions, and basic stock-and-flow readiness.
+Analytics is intentionally operational rather than decorative. The account view summarizes projects, model elements, revisions, sharing, and element mix available on the current device. The admin view pools operational activity into one column and identifies missing UX instruments honestly. Historical learning scores are not UX ratings.
 
 - Use the same quiet panel, metric, bar, and list language as the rest of the product.
 - Never imply cross-device or research-grade measurement while the data comes from browser storage.
 - Do not add charts that cannot be explained by the underlying local model state.
-- Keep analytics read-only; routing changes remain in `/admin` and account identity changes remain in `/account`.
+- Keep analytics read-only; project-management changes remain in `/admin` and account identity changes remain in `/account`.
 
 ## Motion
 

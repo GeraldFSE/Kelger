@@ -4,11 +4,11 @@ Start with `AGENTS.md`, then read the relevant sections of `PRD.md` and `design.
 
 ## Mission
 
-Build a clear UTC2704 experience: a public landing site at `/` that explains the pilot, a calm, dependable Studio at `/studio` where teams construct CLDs and SFDs, and a facilitator console at `/admin` for routing projects into explicit study conditions.
+Build a clear UTC2704 experience: a public landing site at `/` that explains the UX pilot, a calm, dependable Studio at `/studio` for constructing CLDs and SFDs, and an admin console at `/admin` for reviewing projects and UX study operations. There are no AI-access groups or learning-outcome comparisons.
 
 The landing site is narrative and public. The Studio is the learner product. Account analytics is a read-only learner summary, while the admin console and admin analytics are separate research-operations surfaces. Keep their layouts, loading behavior, and responsibilities distinct even though they share brand tokens and navigation. The signed-in avatar is the single global account menu; avoid duplicate top-level account links.
 
-The attached research proposal is evidence for the product direction. Treat its research questions, intervention ladder, study conditions, and measures as deliberate constraints where the PRD adopts them. Treat its proposed methodology as study context, not as permission to add unreviewed data collection or claims.
+The revised PRD supersedes the old three-condition proposal. Elkan drafts the UX research question, motivation, methodology and budget; the team reviews it for Prof Nav's approval before continuing the interim report. Proposed surveys, task timing, participants and two rounds are not permission to add unreviewed collection or claims.
 
 ## Claude task loop
 
@@ -39,9 +39,13 @@ The integrated guide is an MVP chat flow (`src/lib/guide.ts`, `src/lib/guide-pro
 
 The server-only `/api/intervention` route phrases through `src/lib/ai-provider.ts`: OpenAI when `OPENAI_API_KEY` is set (default `gpt-4o-mini`), else Gemini when `GEMINI_API_KEY` is set (default `gemini-3.6-flash`, minimal thinking), otherwise Ollama (`llama3.2:latest`) as the local fallback; `AI_PROVIDER` can pin any of the three. Keep the diagnostics ranking as the only "policy" (it decides which finding the guide is told to focus on), bound the graph context, keep provider keys out of client code, and return the neutral `AI_UNAVAILABLE` error when the provider is unreachable or its response fails validation.
 
-Diagnostics come from `src/lib/model-diagnostics.ts` (structured, with node/link IDs) and are recomputed server-side and included in the prompt JSON; task-specific checks and leak patterns in `src/lib/task-keys/` are server-only. Keep `no_ai`, `external_ai`, and `integrated_ai` study conditions explicit and testable. Do not collect or expose personal data beyond what the approved study workflow needs.
+Diagnostics come from `src/lib/model-diagnostics.ts` (structured, with node/link IDs) and are recomputed server-side and included in the prompt JSON; task-specific checks and leak patterns in `src/lib/task-keys/` are server-only. Diagnostics are available to everyone. Retain legacy condition values only for storage/export compatibility, never as current access groups. Do not collect or expose personal data beyond what the approved study workflow needs.
 
-The study question is whether model-aware AI integration adds value beyond no AI and separate-window ChatGPT during collaborative Systems Dynamics modelling. The primary unit is a team-created model; individual post-tests remain individual-level evidence.
+The study focuses on usability: can participants complete modelling workflows, where do they get stuck, and how do they describe the experience? No learning-gain tests or external-AI comparison. Project-level activity is not participant-level UX evidence. Record build/task versions and account for familiarity across repeated rounds.
+
+All authorised users get assistant eligibility by default, but `ASSISTANT_FEATURE_ENABLED` remains false until an explicit release request. Keep the code and saved chats. When enabled, the admin global pause and project permissions still apply. Do not silently release the assistant while removing group segregation.
+
+The admin console lists all authorised projects, keeps task-version and consent information, and removes group selectors and assessed learning-score forms. Analytics pools operational counts into one view and explicitly marks UX ratings/feedback as not yet collected. Historical learning scores and old assignments remain untouched; do not relabel them as UX measures. See `docs/ux-study-transition.md` for compatibility and test boundaries.
 
 ## Frontend and motion
 
