@@ -1095,6 +1095,8 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     setNodeMenu(null);
     setPendingLinkId(null);
     setActiveTool("select");
+    // A click on a causal arrow only selects it; its sign lives in the right-click menu and its bend on the midpoint circle.
+    if (edge.kind !== "flow" && mode === "edit") { setEdgeMenu(null); return; }
     if (isAssistantErrorEdge && edge.kind !== "flow" && !assistantPanelIsOpen) {
       setContextPanel("inspector");
       setPanelOpen(true);
@@ -1592,7 +1594,6 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
           edge={edges.find((edge) => edge.id === edgeMenu.edgeId) ?? null}
           position={{ x: edgeMenu.x, y: edgeMenu.y }}
           isPhysicalConnection={(() => { const edge = edges.find((item) => item.id === edgeMenu.edgeId); return isPhysicalFlowConnection(nodes.find((node) => node.id === edge?.from), nodes.find((node) => node.id === edge?.to)); })()}
-          onEdit={() => setEdgeMenu({ ...edgeMenu, mode: "edit" })}
           onChange={handleEdgeChange}
           onDelete={() => { handleDeleteEdges([edgeMenu.edgeId]); setEdgeMenu(null); }}
           onClose={() => setEdgeMenu(null)}
@@ -1825,7 +1826,7 @@ function EdgeEditPopover({ edge, position, isPhysicalConnection, isFlowConnectio
 }
 
 /** Right-click menu for an arrow: polarity and connector style live here; the click editor keeps name, units and equation. */
-function EdgeContextMenu({ edge, position, isPhysicalConnection, onEdit, onChange, onDelete, onClose }: { edge: GraphEdge | null; position: { x: number; y: number }; isPhysicalConnection: boolean; onEdit: () => void; onChange: (patch: Pick<GraphEdge, "polarity" | "connectionStyle">) => void; onDelete: () => void; onClose: () => void }) {
+function EdgeContextMenu({ edge, position, isPhysicalConnection, onChange, onDelete, onClose }: { edge: GraphEdge | null; position: { x: number; y: number }; isPhysicalConnection: boolean; onChange: (patch: Pick<GraphEdge, "polarity" | "connectionStyle">) => void; onDelete: () => void; onClose: () => void }) {
   if (!edge) return null;
   const isFlow = edge.kind === "flow";
   const check = (active: boolean) => <span className="edge-menu-check" aria-hidden="true">{active ? "✓" : ""}</span>;
@@ -1837,9 +1838,7 @@ function EdgeContextMenu({ edge, position, isPhysicalConnection, onEdit, onChang
       <DropdownMenuContent align="start" side="bottom" aria-label={`Actions for ${edge.label?.trim() || "arrow"}`}>
         <DropdownMenuLabel>{isFlow ? edge.label?.trim() || "Flow" : "Causal arrow"}</DropdownMenuLabel>
         <DropdownMenuSeparator />
-        {isFlow ? null : <DropdownMenuItem onSelect={onEdit}><span>Edit arrow</span><DropdownMenuShortcut>Click</DropdownMenuShortcut></DropdownMenuItem>}
         {isPhysicalConnection ? null : <>
-          {isFlow ? null : <DropdownMenuSeparator />}
           <DropdownMenuLabel className="edge-menu-group">Polarity{isFlow ? " (annotation)" : ""}</DropdownMenuLabel>
           <DropdownMenuItem onSelect={() => onChange({ polarity: "+" })} aria-checked={edge.polarity === "+"} role="menuitemradio">{check(edge.polarity === "+")}<span>+ Positive</span></DropdownMenuItem>
           <DropdownMenuItem onSelect={() => onChange({ polarity: "-" })} aria-checked={edge.polarity === "-"} role="menuitemradio">{check(edge.polarity === "-")}<span>− Negative</span></DropdownMenuItem>
