@@ -146,6 +146,7 @@ Canvas:
 - Use a generous bounded working area. At the boundary, show a small `Canvas edge reached` indication only while the learner is trying to cross it.
 - Scrolling pans vertically; Shift + scroll pans horizontally. Command/Control + scroll zooms around the pointer, and trackpad pinch zooms. Native two-finger horizontal trackpad scrolling also pans horizontally. Space-drag and middle-mouse drag pan at any zoom level. Ordinary node dragging moves the node without panning the canvas.
 - Drag on empty canvas to draw a dotted selection rectangle by default. Hold Space while dragging to pan instead. Multi-select and delete must preserve all remaining arrows.
+- Flows are drawn as Vensim pipes: a hollow double line leaving and entering on the sides that face each other, an upright valve (two triangles meeting at a point) at the midpoint with the rate name beneath it, and a filled arrowhead where the pipe enters the stock or cloud. Causal arrows keep the single line and polarity label.
 - Clouds are unnamed sources/sinks, as in Vensim: no label is drawn and they cannot be renamed inline. Their stored label is used only for accessibility and simulation names.
 - Snap node centers to the 24px grid.
 - Add new variables, stocks, clouds, and loops near the center of the current visible canvas, using nearby free space where available. Preserve the user's pan and zoom when adding an element.

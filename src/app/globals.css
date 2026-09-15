@@ -1332,6 +1332,11 @@ button {
 .studio-app .react-flow__edge-path { stroke-linecap: round; }
 .studio-app .react-flow__edge-text { fill: #111111; font-family: var(--font-utility), monospace; font-size: 20px; font-weight: 700; }
 .studio-app .react-flow__edge-textbg { fill: #fff; fill-opacity: .9; }
+/* Vensim-style flow: hollow pipe, upright valve, rate name beneath. */
+.studio-app .flow-valve { position: absolute; display: grid; justify-items: center; gap: 1px; pointer-events: none; }
+.studio-app .flow-valve svg { display: block; overflow: visible; }
+.studio-app .flow-valve-label { padding: 1px 6px; border-radius: 5px; background: rgba(255,255,255,.96); font-family: var(--font-utility), monospace; font-size: 12px; font-weight: 600; line-height: 1.3; white-space: nowrap; }
+.studio-app .react-flow__edge.is-flow-edge .react-flow__edge-path { stroke-linecap: butt; }
 
 .studio-app .graph-node { position: relative; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .28rem; border: 1.5px solid #878787; background: #f8f8f8; color: var(--ink); outline: none; padding: .65rem 1.35rem; user-select: none; transition: border-color 180ms ease, background 180ms ease, box-shadow 180ms ease; }
 .studio-app .graph-node--variable { border-radius: 50%; }

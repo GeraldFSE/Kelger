@@ -5,9 +5,14 @@ import {
   Background,
   BackgroundVariant,
   ConnectionLineType,
+  BaseEdge,
   ConnectionMode,
   Controls,
   ControlButton,
+  EdgeLabelRenderer,
+  getBezierPath,
+  getSmoothStepPath,
+  getStraightPath,
   Handle,
   MarkerType,
   MiniMap,
@@ -19,6 +24,7 @@ import {
   useReactFlow,
   type Connection,
   type Edge,
+  type EdgeProps,
   type Node,
   type NodeChange,
   type NodeProps,
@@ -248,6 +254,57 @@ function SystemNode({ data, selected }: NodeProps<FlowNode>) {
 }
 
 const nodeTypes = { system: SystemNode };
+
+type FlowPipeEdgeData = { connectionStyle?: GraphEdge["connectionStyle"]; label?: string; stroke?: string; strokeWidth?: number; errorHighlighted?: boolean };
+
+/**
+ * Vensim-style flow: a hollow double-line pipe, an upright valve at the
+ * midpoint with the rate name beneath it, and a filled arrowhead at the stock
+ * or cloud it feeds. The path shape follows the arrow's connection style.
+ */
+/** Filled arrowhead pointing into the target along the side its handle faces. */
+function flowArrowhead(x: number, y: number, side: Position, length = 18, width = 16) {
+  const half = width / 2;
+  switch (side) {
+    case Position.Top: return `${x},${y} ${x - half},${y - length} ${x + half},${y - length}`;
+    case Position.Bottom: return `${x},${y} ${x - half},${y + length} ${x + half},${y + length}`;
+    case Position.Left: return `${x},${y} ${x - length},${y - half} ${x - length},${y + half}`;
+    default: return `${x},${y} ${x + length},${y - half} ${x + length},${y + half}`;
+  }
+}
+
+function FlowPipeEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data, selected }: EdgeProps<Edge<FlowPipeEdgeData>>) {
+  const params = { sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition };
+  const [path, labelX, labelY] = data?.connectionStyle === "straight" ? getStraightPath(params) : data?.connectionStyle === "bezier" ? getBezierPath(params) : getSmoothStepPath({ ...params, borderRadius: 8 });
+  const stroke = data?.stroke ?? "#8a8a8a";
+  const outer = data?.strokeWidth ?? 2;
+  return (
+    <>
+      {/* Outer stroke is the pipe wall; the white inner stroke hollows it out. */}
+      <BaseEdge id={id} path={path} style={{ stroke, strokeWidth: outer + 6, strokeDasharray: data?.errorHighlighted ? "7 4" : undefined }} />
+      <path d={path} className="flow-pipe-inner" fill="none" stroke="#ffffff" strokeWidth={outer + 6 - 2 * outer} pointerEvents="none" />
+      <polygon points={flowArrowhead(targetX, targetY, targetPosition)} fill={stroke} stroke={stroke} strokeWidth={1} strokeLinejoin="round" pointerEvents="none" />
+      <EdgeLabelRenderer>
+        <div className={`flow-valve ${selected ? "is-selected" : ""}`} style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }} aria-hidden="true">
+          <svg width="30" height="22" viewBox="0 0 30 22" focusable="false">
+            <path d="M2 2 L15 11 L2 20 Z M28 2 L15 11 L28 20 Z" fill="#ffffff" stroke={stroke} strokeWidth={outer} strokeLinejoin="round" />
+          </svg>
+          {data?.label ? <span className="flow-valve-label" style={{ color: data.errorHighlighted ? "#b42318" : "#111111" }}>{data.label}</span> : null}
+        </div>
+      </EdgeLabelRenderer>
+    </>
+  );
+}
+
+const edgeTypes = { flow: FlowPipeEdge };
+
+function flowHandles(source: GraphNode | undefined, target: GraphNode | undefined): { sourceHandle?: string; targetHandle?: string } {
+  if (!source || !target) return {};
+  const dx = target.x - source.x;
+  const dy = target.y - source.y;
+  if (Math.abs(dx) >= Math.abs(dy)) return dx >= 0 ? { sourceHandle: "source-right", targetHandle: "target-left" } : { sourceHandle: "target-left", targetHandle: "source-right" };
+  return dy >= 0 ? { sourceHandle: "source-bottom", targetHandle: "target-top" } : { sourceHandle: "target-top", targetHandle: "source-bottom" };
+}
 
 export function GraphCanvas(props: GraphCanvasProps) {
   return (
@@ -518,17 +575,21 @@ function GraphCanvasInner({ viewportBoundsRef, nodes, edges, selectedId, onNodeD
     const showPolarity = edge.kind !== "flow" && !isPhysicalFlowConnection(nodeMap.get(edge.from), nodeMap.get(edge.to));
     const displayLabel = edge.kind === "flow" ? edge.label ?? "Flow" : showPolarity ? edge.polarity ?? "" : "";
     const visibleLabel = errorHighlighted ? `${displayLabel || "Arrow"} · Error` : displayLabel;
+    // A pipe leaves and enters on the sides that face each other, so it runs straight between stock and cloud
+    // like a Vensim flow; loose connection mode lets either handle type serve either end.
+    const handles = edge.kind === "flow" ? flowHandles(nodeMap.get(edge.from), nodeMap.get(edge.to)) : {};
     return {
       id: edge.id,
       source: edge.from,
       target: edge.to,
-      // React Flow's built-in `default` renderer is its Bezier edge.
-      type: edgeType,
-      label: visibleLabel,
-      data: { polarity: showPolarity ? edge.polarity : undefined, kind: edge.kind, connectionStyle: edge.connectionStyle },
+      ...handles,
+      // React Flow's built-in `default` renderer is its Bezier edge; flows use the pipe-and-valve renderer.
+      type: edge.kind === "flow" ? "flow" : edgeType,
+      label: edge.kind === "flow" ? undefined : visibleLabel,
+      data: { polarity: showPolarity ? edge.polarity : undefined, kind: edge.kind, connectionStyle: edge.connectionStyle, label: visibleLabel, stroke, strokeWidth: errorHighlighted ? 3.2 : simulationActive ? 3 : selected ? 2.8 : highlighted ? 2.9 : 2, errorHighlighted },
       className: [edge.kind === "flow" ? "is-flow-edge" : "", dragPositions.has(edge.from) || dragPositions.has(edge.to) ? "is-dragging" : "", highlightedEdgeIds.includes(edge.id) ? "is-ai-highlighted" : "", simulationActive ? "is-simulation-active" : "", errorHighlighted ? "is-error-highlighted" : ""].filter(Boolean).join(" ") || undefined,
       selected,
-      markerEnd: { type: MarkerType.ArrowClosed, color: stroke, width: 17, height: 17 },
+      markerEnd: edge.kind === "flow" ? undefined : { type: MarkerType.ArrowClosed, color: stroke, width: 17, height: 17 },
       style: { stroke, strokeWidth: errorHighlighted ? 3.2 : simulationActive ? 3 : edge.kind === "flow" ? (selected ? 2.8 : highlighted ? 2.9 : 2) : selected ? 2.2 : highlighted ? 2.4 : 1.6, strokeDasharray: errorHighlighted ? "7 4" : undefined },
       labelStyle: { fill: errorHighlighted ? "#b42318" : "#111111", fontSize: edge.kind === "flow" ? 12 : 20, fontWeight: edge.kind === "flow" ? 600 : 700, fontFamily: "var(--font-utility), monospace" },
       labelBgStyle: { fill: "#ffffff", fillOpacity: 0.96, stroke: "#ffffff" },
@@ -701,6 +762,7 @@ function GraphCanvasInner({ viewportBoundsRef, nodes, edges, selectedId, onNodeD
         nodes={flowNodes}
         edges={flowEdges}
         nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
         onNodesChange={handleNodesChange}
         onEdgesChange={handleEdgesChange}
         onNodeDragStart={handleNodeDragStart}
