@@ -1828,6 +1828,7 @@ function EdgeContextMenu({ edge, position, isPhysicalConnection, onEdit, onChang
 
 function NodeDropdownMenu({ node, position, onEdit, onOpenInspector, onStartLink, onDelete, onClose }: { node: GraphNode | null; position: { x: number; y: number }; onEdit: () => void; onOpenInspector: () => void; onStartLink: () => void; onDelete: () => void; onClose: () => void }) {
   if (!node) return null;
+  const deleteOnly = node.kind === "stock" || node.kind === "cloud";
 
   return (
     <DropdownMenu open onOpenChange={(open) => { if (!open) onClose(); }} modal={false}>
@@ -1837,18 +1838,20 @@ function NodeDropdownMenu({ node, position, onEdit, onOpenInspector, onStartLink
       <DropdownMenuContent align="start" side="bottom" aria-label={`Actions for ${node.label}`}>
         <DropdownMenuLabel>{node.kind === "cloud" ? "Cloud (source or sink)" : node.label.replace(/\s+/g, " ")}</DropdownMenuLabel>
         <DropdownMenuSeparator />
-        {/* A stock is edited by double-click and connected with the Flow tool, so its menu is delete only. */}
-        {node.kind === "cloud" || node.kind === "stock" ? null : <DropdownMenuItem onSelect={onEdit}>
-          <span>Edit name</span>
-          <DropdownMenuShortcut>Enter</DropdownMenuShortcut>
-        </DropdownMenuItem>}
-        {node.kind === "stock" ? null : <DropdownMenuItem onSelect={onStartLink}>
-          <span>Start connection</span>
-        </DropdownMenuItem>}
-        {node.kind === "stock" || node.kind === "cloud" ? null : <DropdownMenuItem onSelect={onOpenInspector}>
-          <span>Open inspector</span>
-        </DropdownMenuItem>}
-        {node.kind === "stock" ? null : <DropdownMenuSeparator />}
+        {/* Stocks and clouds are edited by double-click or connected with the Flow tool, so their menu is delete only. */}
+        {deleteOnly ? null : <>
+          <DropdownMenuItem onSelect={onEdit}>
+            <span>Edit name</span>
+            <DropdownMenuShortcut>Enter</DropdownMenuShortcut>
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={onStartLink}>
+            <span>Start connection</span>
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={onOpenInspector}>
+            <span>Open inspector</span>
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+        </>}
         <DropdownMenuItem className="is-danger" onSelect={onDelete}>
           <span>Delete node</span>
           <DropdownMenuShortcut>⌫</DropdownMenuShortcut>
