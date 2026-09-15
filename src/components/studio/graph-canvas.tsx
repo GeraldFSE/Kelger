@@ -293,11 +293,14 @@ function FlowPipeEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, 
       <path d={path} className="flow-pipe-inner" fill="none" stroke="#ffffff" strokeWidth={outer + 6 - 2 * outer} pointerEvents="none" />
       <polygon points={flowArrowhead(targetX, targetY, targetPosition)} fill={stroke} stroke={stroke} strokeWidth={1} strokeLinejoin="round" pointerEvents="none" />
       {data?.polarity ? (() => {
-        // The sign sits beside the arrowhead, offset to the side of the pipe, as on a causal arrow.
-        const sideways = targetPosition === Position.Top || targetPosition === Position.Bottom;
-        const back = targetPosition === Position.Top ? -1 : targetPosition === Position.Bottom ? 1 : targetPosition === Position.Left ? -1 : 1;
-        const x = sideways ? targetX + 16 : targetX - back * 14;
-        const y = sideways ? targetY - back * 14 : targetY - 16;
+        // The sign sits to the right of the arrowhead's midpoint (the head is 18 px long, tip at the target).
+        const vertical = targetPosition === Position.Top || targetPosition === Position.Bottom;
+        const back = targetPosition === Position.Top || targetPosition === Position.Left ? -1 : 1;
+        const midX = vertical ? targetX : targetX - back * 9;
+        const midY = vertical ? targetY - back * 9 : targetY;
+        // A horizontal pipe's right side is inside the target for a left-to-right flow, so lift the sign slightly there.
+        const x = midX + 15;
+        const y = vertical ? midY : midY - 12;
         return <text x={x} y={y} className="flow-polarity" textAnchor="middle" dominantBaseline="middle" fill={stroke} pointerEvents="none" aria-label={data.polarity === "+" ? "positive" : "negative"}>{data.polarity === "-" ? "−" : "+"}</text>;
       })() : null}
       <EdgeLabelRenderer>
