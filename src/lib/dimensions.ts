@@ -120,9 +120,13 @@ export function checkModelDimensions(nodes: GraphNode[], edges: GraphEdge[], tim
     const source = nodes.find((n) => n.id === edge.from), dest = nodes.find((n) => n.id === edge.to);
     const flowId = edge.kind === "flow" ? edge.id : source?.kind === "flow" ? source.id : dest?.kind === "flow" ? dest.id : null;
     if (!flowId) continue;
+    const flow = edge.kind === "flow" ? edge : nodes.find((n) => n.id === flowId);
     for (const stock of [source, dest].filter((n) => n?.kind === "stock")) {
       const stockDim = units.get(key(stock!.id)), rateDim = units.get(key(flowId));
-      if (stockDim && rateDim && !same(combine(rateDim, time), stockDim)) issues.push({ severity: "error", message: `${stock!.label}: connected flow must have stock units divided by ${selectedTime}.`, nodeIds: [stock!.id], linkIds: [edge.id] });
+      if (stockDim && rateDim && !same(combine(rateDim, time), stockDim)) {
+        const flowLabel = flow?.label?.trim() || "Flow";
+        issues.push({ severity: "error", message: `${flowLabel}: units “${flow?.units?.trim()}” do not match ${stock!.label} (“${stock!.units?.trim()}”). A flow into or out of ${stock!.label} needs ${stock!.units?.trim()}/${selectedTime}.`, nodeIds: [stock!.id], linkIds: [edge.id] });
+      }
     }
   }
   return issues;

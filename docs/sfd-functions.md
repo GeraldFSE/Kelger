@@ -196,6 +196,16 @@ identify the numerical semantics used to generate the output.
 
 ## Dimensional checks
 
+Stocks declare the quantity they count (`rabbit`); a flow declares that
+quantity per unit of time, entered as two fields — quantity and a time-unit
+dropdown — and stored as `rabbit/day`. When a flow is created on a stock that
+has units, its units are prefilled as `<stock units>/<model time unit>`; a
+stock with no units is offered the quantity part of a connected flow's units.
+A mismatch is a `units_invalid` error naming both elements and the expected
+units, shown in the flow editor, the stock inspector and the Issues panel,
+with a one-click "Use …" fix (`src/lib/unit-suggestions.ts`). Projects created
+before time bounds existed infer the model time unit from their own units.
+
 - Stock `kg` -> flow `kg/day`; stock `people` -> flow `people/year`.
 - Use `dmnl` for dimensionless values; `1/year` for a fractional annual rate.
 - Addition/subtraction require matching known dimensions. Products, quotients,

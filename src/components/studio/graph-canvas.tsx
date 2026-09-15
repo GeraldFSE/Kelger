@@ -588,6 +588,8 @@ function GraphCanvasInner({ viewportBoundsRef, nodes, edges, selectedId, onNodeD
       source: edge.from,
       target: edge.to,
       ...handles,
+      // A pipe is the primary element where it crosses a causal arrow, so it takes the click.
+      ...(edge.kind === "flow" ? { zIndex: 1 } : {}),
       // React Flow's built-in `default` renderer is its Bezier edge; flows use the pipe-and-valve renderer.
       type: edge.kind === "flow" ? "flow" : edgeType,
       label: edge.kind === "flow" ? undefined : visibleLabel,

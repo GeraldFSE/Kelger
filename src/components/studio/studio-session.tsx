@@ -32,6 +32,7 @@ import { normalizeGuideRequest, type GuideChatTurn, type GuideResponse, type Gui
 import { diagnoseModel, simulationIssueDiagnostics, type Diagnostic } from "@/lib/model-diagnostics";
 import { createSessionFile, parseSessionFile } from "@/lib/session-file";
 import { readLocalModelSettings, setLocalSessionPrivacy, updateLocalSessionParticipants, writeLocalModelSettings, type SessionPerson } from "@/lib/session-registry";
+import { inferModelTimeUnit, joinFlowUnits, splitFlowUnits, suggestFlowUnits, suggestStockUnits } from "@/lib/unit-suggestions";
 import { DEFAULT_MODEL_SETTINGS, fromSimulationSettings, parseModelSettings, TIME_STEP_OPTIONS, TIME_UNITS, toSimulationSettings } from "@/lib/model-settings";
 import { listSimulationParameters, MAX_SAVED_POINTS, simulate, type SimulationResult, type SimulationSettings, type SimulationVariation } from "@/lib/simulation";
 import { canCompareSimulationRun, createSimulationRun, createSimulationRunExport, toSimulationRunSummary, type SimulationRun } from "@/lib/simulation-runs";
@@ -257,7 +258,11 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   const [simulationRuns, setSimulationRuns] = useState<SimulationRun[]>([]);
   const [simulationDiagnostics, setSimulationDiagnostics] = useState<{ revision: number; diagnostics: Diagnostic[] } | null>(null);
   // Time bounds chosen at project creation: the cloud copy wins, then this device's copy, then the defaults.
-  const [simulationSettings, setSimulationSettings] = useState<SimulationSettings>(() => toSimulationSettings(parseModelSettings(cloudProject?.modelSettings) ?? readLocalModelSettings(sessionId) ?? DEFAULT_MODEL_SETTINGS));
+  const [simulationSettings, setSimulationSettings] = useState<SimulationSettings>(() => {
+    const chosen = parseModelSettings(cloudProject?.modelSettings) ?? readLocalModelSettings(sessionId);
+    // A project created before time bounds existed keeps inferring its time unit from the model's own units.
+    return chosen ? toSimulationSettings(chosen) : { ...toSimulationSettings(DEFAULT_MODEL_SETTINGS), timeUnit: undefined };
+  });
   const [learnerPrediction, setLearnerPrediction] = useState("");
   const [simulationExplanation, setSimulationExplanation] = useState("");
   const [simulationOpen, setSimulationOpen] = useState(false);
@@ -295,6 +300,8 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   const interventionAbortRef = useRef<AbortController | null>(null);
   const participantsSignatureRef = useRef("");
   const { nodes, edges, revision, title: sessionTitle, members, cursors, recentChanges, addNode, addEdge, moveNodes, formatNodes: formatSessionNodes, updateNode, updateEdge, updateTitle, updateCursor, deleteNodes, deleteEdges, saveState, cloudError, importSnapshot, canUndo, canRedo, undo, redo } = useCollaborativeSession(sessionId, emptyNodes, emptyEdges, privacy, cloudProject);
+  /** The unit of time for unit suggestions: chosen at creation, else whatever the model already uses. */
+  const modelTimeUnit = simulationSettings.timeUnit ?? inferModelTimeUnit(nodes, edges) ?? DEFAULT_MODEL_SETTINGS.timeUnit;
   const sessionCreator = useMemo<SessionPerson | undefined>(() => user ? { id: user.id, name: user.name, email: user.email, avatar: user.avatar, color: user.color } : undefined, [user]);
   const sessionMembers = useMemo<SessionPerson[]>(() => members.map((member) => ({ id: member.id, name: member.label, ...(member.email ? { email: member.email } : {}), avatar: member.avatar ?? "person", color: member.color })), [members]);
   const selectedNode = useMemo(() => nodes.find((node) => node.id === selectedId), [nodes, selectedId]);
@@ -332,6 +339,17 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   }, [diagnostics, revision, simulationDiagnostics, studyCondition]);
   const assistantErrorNodeIds = useMemo(() => [...new Set(assistantErrorDiagnostics.flatMap((diagnostic) => diagnostic.nodeIds))], [assistantErrorDiagnostics]);
   const assistantErrorEdgeIds = useMemo(() => [...new Set(assistantErrorDiagnostics.flatMap((diagnostic) => diagnostic.linkIds))], [assistantErrorDiagnostics]);
+  // Unit mismatches are shown where the learner edits units, independent of the assistant.
+  const unitIssuesByElement = useMemo(() => {
+    const messages = new Map<string, string[]>();
+    for (const diagnostic of diagnostics) {
+      if (diagnostic.code !== "units_invalid") continue;
+      for (const id of [...diagnostic.nodeIds, ...diagnostic.linkIds]) messages.set(id, [...(messages.get(id) ?? []), diagnostic.message]);
+    }
+    // The stock/flow mismatch names the fix; an equation-dimension error is usually its consequence.
+    for (const [id, list] of messages) messages.set(id, [...list].sort((left, right) => Number(right.includes("do not match")) - Number(left.includes("do not match"))));
+    return messages;
+  }, [diagnostics]);
   const errorMessagesByNode = useMemo(() => {
     const messages = new Map<string, string[]>();
     for (const diagnostic of assistantErrorDiagnostics) {
@@ -767,7 +785,10 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
         flowLabel = `New flow ${flowNumber}`;
         flowNumber += 1;
       }
-      addEdge({ id: `${from}-${to}`, from, to, kind: "flow", label: flowLabel, equation: "10" });
+      const flow: GraphEdge = { id: `${from}-${to}`, from, to, kind: "flow", label: flowLabel, equation: "10" };
+      // Suggest the stock's units per model time unit so the flow starts dimensionally consistent.
+      const suggestion = suggestFlowUnits(flow, nodes, modelTimeUnit);
+      addEdge(suggestion ? { ...flow, units: suggestion.units } : flow);
       setPendingConnection(null);
       setPendingLinkId(null);
       setActiveTool("select");
@@ -1496,7 +1517,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
             anchorId={selectedNode?.id}
             onClose={() => setPanelOpen(false)}
           >
-            {effectiveContextPanel === "inspector" && selectedNode ? <InspectorPanel key={selectedNode.id} node={selectedNode} errors={errorMessagesByNode.get(selectedNode.id) ?? []} canOfferGuide={(ASSISTANT_FEATURE_ENABLED && studyCondition === "integrated_ai")} onOpenGuide={openAssistant} onUpdateNode={updateNode} /> : null}
+            {effectiveContextPanel === "inspector" && selectedNode ? <InspectorPanel key={selectedNode.id} node={selectedNode} errors={errorMessagesByNode.get(selectedNode.id) ?? []} unitIssues={unitIssuesByElement.get(selectedNode.id) ?? []} unitSuggestion={selectedNode.kind === "stock" && !selectedNode.units?.trim() ? suggestStockUnits(selectedNode, nodes, edges) : null} canOfferGuide={(ASSISTANT_FEATURE_ENABLED && studyCondition === "integrated_ai")} onOpenGuide={openAssistant} onUpdateNode={updateNode} /> : null}
             {effectiveContextPanel === "inspector" && selectedEdge && !selectedNode ? <EdgeInspectorPanel key={selectedEdge.id} edge={selectedEdge} errors={errorMessagesByEdge.get(selectedEdge.id) ?? []} nodes={nodes} /> : null}
             {effectiveContextPanel === "issues" ? <IssuesPanel diagnostics={diagnostics} onFocus={focusDiagnostic} /> : null}
           </ContextPanelShell>
@@ -1530,6 +1551,9 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
             return isPhysicalFlowConnection(nodes.find((node) => node.id === edge?.from), nodes.find((node) => node.id === edge?.to));
           })()}
           isFlowConnection={edges.find((edge) => edge.id === edgeMenu.edgeId)?.kind === "flow"}
+          timeUnit={modelTimeUnit}
+          unitIssues={unitIssuesByElement.get(edgeMenu.edgeId) ?? []}
+          unitSuggestion={(() => { const edge = edges.find((item) => item.id === edgeMenu.edgeId); return edge?.kind === "flow" ? suggestFlowUnits(edge, nodes, modelTimeUnit) : null; })()}
           onChange={handleEdgeChange}
           onDelete={() => handleDeleteEdge(edgeMenu.edgeId)}
           onClose={() => { setEdgeMenu(null); setSelectedEdgeId(""); }}
@@ -1625,10 +1649,12 @@ function PolarityPopover({ position, onChoose, onCancel }: { position: { x: numb
   );
 }
 
-function EdgeEditPopover({ edge, position, isPhysicalConnection, isFlowConnection, onChange, onDelete, onClose }: { edge: GraphEdge | null; position: { x: number; y: number }; isPhysicalConnection: boolean; isFlowConnection: boolean; onChange: (patch: Pick<GraphEdge, "kind" | "polarity" | "label" | "units" | "equation" | "connectionStyle">) => void; onDelete: () => void; onClose: () => void }) {
+function EdgeEditPopover({ edge, position, isPhysicalConnection, isFlowConnection, timeUnit, unitIssues, unitSuggestion, onChange, onDelete, onClose }: { edge: GraphEdge | null; position: { x: number; y: number }; isPhysicalConnection: boolean; isFlowConnection: boolean; timeUnit: string; unitIssues: string[]; unitSuggestion: { units: string; from: GraphNode } | null; onChange: (patch: Pick<GraphEdge, "kind" | "polarity" | "label" | "units" | "equation" | "connectionStyle">) => void; onDelete: () => void; onClose: () => void }) {
   const [flowLabel, setFlowLabel] = useState(() => edge?.label ?? "");
   const [flowEquation, setFlowEquation] = useState(() => edge?.equation ?? "");
-  const [flowUnits, setFlowUnits] = useState(() => edge?.units ?? "");
+  // A flow's units are a quantity per unit of time: "rabbit" and "day" make "rabbit/day".
+  const [flowQuantity, setFlowQuantity] = useState(() => splitFlowUnits(edge?.units).quantity);
+  const [flowTime, setFlowTime] = useState(() => splitFlowUnits(edge?.units).time || (edge?.units?.trim() ? "" : timeUnit));
   const popoverRef = useRef<HTMLDivElement>(null);
   const [placement, setPlacement] = useState({ left: position.x, top: position.y });
   useLayoutEffect(() => {
@@ -1657,10 +1683,17 @@ function EdgeEditPopover({ edge, position, isPhysicalConnection, isFlowConnectio
     onChange({ equation: nextEquation });
   }
 
-  function commitFlowUnits() {
-    const nextUnits = flowUnits.trim().slice(0, 40);
-    setFlowUnits(nextUnits);
+  function commitFlowUnits(parts: { quantity: string; time: string } = { quantity: flowQuantity, time: flowTime }) {
+    const nextUnits = joinFlowUnits(parts).slice(0, 40);
     onChange({ units: nextUnits || undefined });
+  }
+
+  function applyUnitSuggestion() {
+    if (!unitSuggestion) return;
+    const parts = splitFlowUnits(unitSuggestion.units);
+    setFlowQuantity(parts.quantity);
+    setFlowTime(parts.time);
+    commitFlowUnits(parts);
   }
 
   if (!edge) return null;
@@ -1685,8 +1718,18 @@ function EdgeEditPopover({ edge, position, isPhysicalConnection, isFlowConnectio
             <p id={`flow-equation-help-${edge.id}`} className="edge-edit-note">Use names with underscores. STEP(10, 5) adds a rate of 10 from time 5. PULSE(5, 1) is 1 for one time unit. LOOKUP(TIME, 0, 5, 10, 0, 20, 10) interpolates three x values followed by three y values. Press Enter or leave the field to save.</p>
           </div>
           <div className="edge-flow-field">
-            <label htmlFor={`flow-units-${edge.id}`}>Units</label>
-            <Input id={`flow-units-${edge.id}`} value={flowUnits} maxLength={40} placeholder="e.g. people/day" onChange={(event) => setFlowUnits(event.target.value)} onBlur={commitFlowUnits} />
+            <span className="edge-flow-field-label" id={`flow-units-label-${edge.id}`}>Units</span>
+            <div className="edge-flow-units" role="group" aria-labelledby={`flow-units-label-${edge.id}`}>
+              <Input id={`flow-units-${edge.id}`} value={flowQuantity} maxLength={30} placeholder={unitSuggestion ? splitFlowUnits(unitSuggestion.units).quantity : "e.g. rabbit"} aria-label="Quantity units" onChange={(event) => setFlowQuantity(event.target.value)} onBlur={() => commitFlowUnits()} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } }} />
+              <span className="edge-flow-units-per" aria-hidden="true">per</span>
+              <select id={`flow-units-time-${edge.id}`} className="simulation-select" value={flowTime} aria-label="Time units" onChange={(event) => { setFlowTime(event.target.value); commitFlowUnits({ quantity: flowQuantity, time: event.target.value }); }}>
+                <option value="">—</option>
+                {[...TIME_UNITS, ...(flowTime && !(TIME_UNITS as readonly string[]).includes(flowTime) ? [flowTime] : [])].map((unit) => <option key={unit} value={unit}>{unit}</option>)}
+              </select>
+            </div>
+            {unitIssues.length ? <p className="edge-edit-error" role="alert">{unitIssues[0]}{unitSuggestion && joinFlowUnits({ quantity: flowQuantity, time: flowTime }) !== unitSuggestion.units ? <> <button type="button" className="edge-edit-link" onClick={applyUnitSuggestion}>Use {unitSuggestion.units}</button></> : null}</p>
+              : unitSuggestion && joinFlowUnits({ quantity: flowQuantity, time: flowTime }) !== unitSuggestion.units ? <p className="edge-edit-note">{unitSuggestion.from.label} is measured in “{unitSuggestion.from.units}”, so this flow is usually {unitSuggestion.units}. <button type="button" className="edge-edit-link" onClick={applyUnitSuggestion}>Use {unitSuggestion.units}</button></p>
+              : <p className="edge-edit-note">The flow’s units must be the stock’s units per {timeUnit}.</p>}
           </div>
           <p className="edge-edit-note">Direction controls whether the connected stock gains or loses its level. Polarity is for causal arrows.</p>
         </div>
@@ -2316,7 +2359,7 @@ function ContextPanelShell({ effectiveContextPanel, issueCount, anchored, anchor
   );
 }
 
-function InspectorPanel({ node, errors, canOfferGuide, onOpenGuide, onUpdateNode }: { node: GraphNode; errors: string[]; canOfferGuide: boolean; onOpenGuide: () => void; onUpdateNode: (nodeId: string, patch: Partial<Pick<GraphNode, "units" | "value" | "initialValue" | "equation">>) => void }) {
+function InspectorPanel({ node, errors, unitIssues = [], unitSuggestion = null, canOfferGuide, onOpenGuide, onUpdateNode }: { node: GraphNode; errors: string[]; unitIssues?: string[]; unitSuggestion?: { units: string; from: GraphEdge } | null; canOfferGuide: boolean; onOpenGuide: () => void; onUpdateNode: (nodeId: string, patch: Partial<Pick<GraphNode, "units" | "value" | "initialValue" | "equation">>) => void }) {
   const [initialValueDraft, setInitialValueDraft] = useState(() => node.initialValue !== undefined ? String(node.initialValue) : node.value ?? "");
   const [equationDraft, setEquationDraft] = useState(() => node.equation ?? node.value ?? "");
   const [unitsDraft, setUnitsDraft] = useState(() => node.units ?? "");
@@ -2333,8 +2376,9 @@ function InspectorPanel({ node, errors, canOfferGuide, onOpenGuide, onUpdateNode
     onUpdateNode(node.id, { equation: nextEquation, value: nextEquation });
   }
 
-  function commitUnits() {
-    const nextUnits = unitsDraft.trim().slice(0, 40);
+  function commitUnits(value = unitsDraft) {
+    const nextUnits = value.trim().slice(0, 40);
+    setUnitsDraft(nextUnits);
     onUpdateNode(node.id, { units: nextUnits || undefined });
   }
 
@@ -2354,7 +2398,10 @@ function InspectorPanel({ node, errors, canOfferGuide, onOpenGuide, onUpdateNode
       {node.kind === "variable" || node.kind === "stock" || node.kind === "flow" ? (
         <div className="inspector-equation-section">
           <label className="studio-modal-label" htmlFor={`units-${node.id}`}>Units</label>
-          <Input id={`units-${node.id}`} value={unitsDraft} maxLength={40} placeholder="e.g. people, dollars, people/day" onChange={(event) => setUnitsDraft(event.target.value)} onBlur={commitUnits} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); commitUnits(); event.currentTarget.blur(); } }} />
+          <Input id={`units-${node.id}`} value={unitsDraft} maxLength={40} placeholder={node.kind === "stock" ? (unitSuggestion?.units ?? "e.g. rabbit") : "e.g. people, dollars, people/day"} aria-describedby={`units-help-${node.id}`} aria-invalid={unitIssues.length > 0} onChange={(event) => setUnitsDraft(event.target.value)} onBlur={() => commitUnits()} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); commitUnits(); event.currentTarget.blur(); } }} />
+          {unitIssues.length ? <p className="inspector-field-error" id={`units-help-${node.id}`} role="alert">{unitIssues[0]}</p>
+            : unitSuggestion && !unitsDraft.trim() ? <p className="inspector-field-help" id={`units-help-${node.id}`}>{unitSuggestion.from.label?.trim() || "A connected flow"} is measured in “{unitSuggestion.from.units}”, so this stock is usually in {unitSuggestion.units}. <button type="button" className="edge-edit-link" onClick={() => commitUnits(unitSuggestion.units)}>Use {unitSuggestion.units}</button></p>
+            : node.kind === "stock" ? <p className="inspector-field-help" id={`units-help-${node.id}`}>What the stock counts, such as rabbit or dollars. Flows in and out use these units per time unit.</p> : null}
           <span className="inspector-field-hint">Checked before simulation. Use kg for a stock, kg/day for its flows, and dmnl for a dimensionless value. Use one time unit throughout.</span>
         </div>
       ) : null}

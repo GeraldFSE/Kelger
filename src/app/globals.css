@@ -1592,6 +1592,14 @@ button {
 .edge-flow-fields { display: grid; gap: .65rem; margin-top: .9rem; }
 .edge-flow-field label { display: block; margin-bottom: .3rem; color: #7a7a7a; font-size: .68rem; font-weight: 650; }
 .edge-flow-field .input { min-height: 2.1rem; padding: .4rem .55rem; font-size: .72rem; }
+.edge-flow-field-label { display: block; margin-bottom: .3rem; color: #7a7a7a; font-size: .68rem; font-weight: 650; }
+.edge-flow-units { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(5.5rem, auto); align-items: center; gap: .4rem; }
+.edge-flow-units .simulation-select { height: 2.1rem; font-size: .72rem; }
+.edge-flow-units-per { color: #7a7a7a; font-size: .68rem; }
+.edge-edit-error, .inspector-field-error { margin: .35rem 0 0; color: #b42318; font-size: .68rem; line-height: 1.4; font-weight: 600; }
+.inspector-field-help { margin: .35rem 0 0; color: #7a7a7a; font-size: .68rem; line-height: 1.4; }
+.edge-edit-link { padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-weight: 650; text-decoration: underline; cursor: pointer; }
+.edge-edit-link:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 2px; }
 .edge-edit-note { margin: .85rem 0 0; color: #5d5d5d; font-size: .72rem; line-height: 1.45; }
 .edge-edit-section-label { display: block; margin-bottom: .4rem; color: #7a7a7a; font-size: .68rem; font-weight: 650; }
 .edge-choice-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem; }
