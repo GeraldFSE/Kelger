@@ -96,6 +96,26 @@ export function variableCauses(node: GraphNode, nodes: GraphNode[], edges: Graph
   return [...inputs, ...extra];
 }
 
+/** Causes shown for a flow: the stocks and variables whose causal arrows point into it, then anything else its rate equation reads. */
+export function flowCauses(flow: GraphEdge, nodes: GraphNode[], edges: GraphEdge[]): Cause[] {
+  const seen = new Set<string>([flow.id]);
+  const inputs: Cause[] = [];
+  for (const edge of edges) {
+    if (edge.kind === "flow" || edge.to !== flow.id || seen.has(edge.from)) continue;
+    const source = nodes.find((candidate) => candidate.id === edge.from);
+    if (!source || source.kind === "cloud" || source.kind === "loop") continue;
+    seen.add(source.id);
+    inputs.push({ id: source.id, label: source.label.trim() || source.id, role: "input" });
+  }
+  const extra = equationCauses(flow.equation, nodes, edges).filter((cause) => {
+    const key = cause.id ?? cause.label;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return [...inputs, ...extra];
+}
+
 /** Causes shown for a stock: the stock itself, its diagram flows, then anything else its INTEG equation reads. */
 export function stockCauses(stock: GraphNode, nodes: GraphNode[], edges: GraphEdge[]): Cause[] {
   const { inflows, outflows } = stockFlows(stock, nodes, edges);

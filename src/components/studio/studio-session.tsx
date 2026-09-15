@@ -33,7 +33,7 @@ import { diagnoseModel, simulationIssueDiagnostics, type Diagnostic } from "@/li
 import { createSessionFile, parseSessionFile } from "@/lib/session-file";
 import { readLocalModelSettings, setLocalSessionPrivacy, updateLocalSessionParticipants, writeLocalModelSettings, type SessionPerson } from "@/lib/session-registry";
 import { flowQuantityOptions, inferModelTimeUnit, joinFlowUnits, mergeUnitOptions, projectQuantityOptions, projectUnitOptions, splitFlowUnits, stockUnitOptions, suggestFlowUnits, suggestStockUnits } from "@/lib/unit-suggestions";
-import { equationCauses, stockCauses, structuralNetFlow, variableCauses, type Cause } from "@/lib/equation-causes";
+import { equationCauses, flowCauses, stockCauses, structuralNetFlow, variableCauses, type Cause } from "@/lib/equation-causes";
 import { initialOverrides, runSynthesim, sliderRange, type SynthesimResult } from "@/lib/synthesim";
 import { DEFAULT_MODEL_SETTINGS, fromSimulationSettings, parseModelSettings, TIME_STEP_OPTIONS, TIME_UNITS, toModelSettingsDraft, toSimulationSettings, validateModelSettings, type ModelSettingsDraft, type ModelSettingsField } from "@/lib/model-settings";
 import { TimeBoundsFields } from "@/components/studio/time-bounds-fields";
@@ -1799,7 +1799,8 @@ function EdgeEditPopover({ edge, position, isPhysicalConnection, isFlowConnectio
           onEquationCommit={commitFlowEquation}
           equationHelp="Use names with underscores. STEP(10, 5) adds a rate of 10 from time 5. PULSE(5, 1) is 1 for one time unit. DELAY3(orders, delay) delays a rate. Press Enter or leave the field to save."
           equationIssues={equationIssues}
-          causes={equationCauses(flowEquation, nodes, edges)}
+          causes={flowCauses({ ...edge, equation: flowEquation }, nodes, edges)}
+          showCauses={flowCauses({ ...edge, equation: flowEquation }, nodes, edges).length > 0}
         >
           <p className="edge-edit-note">Direction controls whether the connected stock gains or loses its level. Right-click the flow to add a + or − sign.</p>
         </EquationEditor>

@@ -45,3 +45,14 @@ describe("variable causes", () => {
     expect(lonely).toEqual([]);
   });
 });
+
+describe("flow causes", () => {
+  it("lists the nodes pointing into the flow, then other rate-equation references", async () => {
+    const { flowCauses } = await import("@/lib/equation-causes");
+    const deliveries = inventoryTaskEdges.find((edge) => edge.id === "deliveries")!;
+    const edges = [...inventoryTaskEdges, { id: "delay-into-flow", from: "delivery-delay", to: "deliveries", polarity: "-" as const }];
+    const causes = flowCauses(deliveries, inventoryTaskNodes, edges);
+    expect(causes.map((cause) => [cause.id, cause.role])).toEqual([["delivery-delay", "input"], ["order-rate", "reference"]]);
+    expect(causes.some((cause) => cause.id === "deliveries")).toBe(false);
+  });
+});
