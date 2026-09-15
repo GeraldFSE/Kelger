@@ -1341,7 +1341,7 @@ button {
 .studio-app .graph-node { position: relative; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .28rem; border: 1.5px solid #878787; background: #f8f8f8; color: var(--ink); outline: none; padding: .65rem 1.35rem; user-select: none; transition: border-color 180ms ease, background 180ms ease, box-shadow 180ms ease; }
 .studio-app .graph-node--variable { border-radius: 50%; }
 .studio-app .graph-node--stock { border-radius: 12px; }
-.studio-app .graph-node--cloud { border: 0; border-radius: 0; background: transparent; padding: .65rem 1.35rem; }
+.studio-app .graph-node--cloud { border: 0; border-radius: 0; background: transparent; padding: 0; min-width: 0; min-height: 0; }
 .studio-app .graph-node--loop { border-radius: 50%; border-style: dashed; }
 .studio-app .graph-node--flow { clip-path: polygon(13% 0, 87% 0, 100% 50%, 87% 100%, 13% 100%, 0 50%); padding-inline: 1.7rem; }
 .studio-app .graph-node:hover { border-color: #626262; background: #fcfcfc; box-shadow: 0 4px 10px rgba(31,31,31,.1); }
