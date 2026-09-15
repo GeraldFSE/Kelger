@@ -335,3 +335,32 @@ describe("runs and variations", () => {
     expect(errorOf(result, "unknown_parameter")?.message).toContain("Inventory is not a variable");
   });
 });
+
+describe("stock INTEG equation", () => {
+  it("uses the stock's own equation as its net rate when present, else the diagram's flows", () => {
+    const births = variable("Births", "Rabbits * 0.1");
+    const deaths = variable("Deaths", "Rabbits * 0.05");
+    const structural = simulate([stock("Rabbits", 100), ...clouds], [inflow("in", "Rabbits", "Rabbits * 0.1"), outflow("out", "Rabbits", "Rabbits * 0.05")], { finalTime: 2, timeStep: 1 });
+    close(series(structural, "Rabbits"), [100, 105, 110.25]);
+    const withEquation = simulate([stock("Rabbits", 100, { equation: "Births - Deaths" }), births, deaths, ...clouds], [], { finalTime: 2, timeStep: 1 });
+    expect(withEquation.errors).toEqual([]);
+    close(series(withEquation, "Rabbits"), [100, 105, 110.25]);
+    // The INTEG equation wins over connected flows, so a stock can be defined either way.
+    const both = simulate([stock("Rabbits", 100, { equation: "0" }), ...clouds], [inflow("in", "Rabbits", "10")], { finalTime: 2, timeStep: 1 });
+    close(series(both, "Rabbits"), [100, 100, 100]);
+  });
+
+  it("reports an unknown name or bad syntax in the INTEG equation against the stock", () => {
+    const unknown = simulate([stock("Rabbits", 100, { equation: "Birth_rate - 1" }), ...clouds], [], { finalTime: 2 });
+    expect(errorOf(unknown, "unknown_variable")).toMatchObject({ nodeIds: ["Rabbits"], equation: "Birth_rate - 1" });
+    const broken = simulate([stock("Rabbits", 100, { equation: "1 +" }), ...clouds], [], { finalTime: 2 });
+    expect(errorOf(broken, "invalid_equation")?.nodeIds).toEqual(["Rabbits"]);
+  });
+
+  it("checks the INTEG equation's units as stock units per time", () => {
+    const rabbits = stock("Rabbits", 100, { units: "rabbit", equation: "Births" });
+    expect(simulate([rabbits, variable("Births", "5", { units: "rabbit/day" }), ...clouds], [], { finalTime: 2, timeUnit: "day" }).errors).toEqual([]);
+    const wrong = simulate([rabbits, variable("Births", "5", { units: "rabbit" }), ...clouds], [], { finalTime: 2, timeUnit: "day" });
+    expect(errorOf(wrong, "units_invalid")?.message).toContain("Rabbits");
+  });
+});

@@ -265,9 +265,17 @@ export function runSimulationModel(model: SimulationModel): EngineResult {
     if (step === totalSteps) break;
 
     for (const stock of stocks) {
-      const inflow = stock.inflowIds.reduce((sum, flowId) => sum + (applied[flowId] ?? 0), 0);
-      const outflow = stock.outflowIds.reduce((sum, flowId) => sum + (applied[flowId] ?? 0), 0);
-      const next = (levels.get(stock.id) ?? 0) + (inflow - outflow) * dt;
+      let netRate: number;
+      if (stock.netEquation) {
+        // INTEG(net rate, initial): the stock's own equation defines its derivative.
+        try { netRate = evaluateTree(stock.netEquation.tree, evaluated.values); }
+        catch (error) { return fail(codeFor(error), `${error instanceof Error ? error.message : "INTEG equation could not be evaluated"} in its INTEG equation`, time, { nodeIds: [stock.id] }); }
+      } else {
+        const inflow = stock.inflowIds.reduce((sum, flowId) => sum + (applied[flowId] ?? 0), 0);
+        const outflow = stock.outflowIds.reduce((sum, flowId) => sum + (applied[flowId] ?? 0), 0);
+        netRate = inflow - outflow;
+      }
+      const next = (levels.get(stock.id) ?? 0) + netRate * dt;
       if (!Number.isFinite(next)) return fail("nonfinite_result", `${stock.label} became non-finite`, time, { nodeIds: [stock.id] });
       if (settings.allowNegativeStocks === false && next < 0) return fail("negative_stock", `${stock.label} would become negative; constrain its outflow equation or use a smaller TIME STEP`, time, { nodeIds: [stock.id] });
       levels.set(stock.id, next);

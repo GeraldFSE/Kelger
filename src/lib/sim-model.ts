@@ -93,6 +93,8 @@ export type SimStock = {
   /** IDs of equations (flow nodes or flow edges) that add to / drain the stock. */
   inflowIds: string[];
   outflowIds: string[];
+  /** Optional INTEG net-rate equation; when present it replaces `Σ inflows − Σ outflows` for this stock. */
+  netEquation?: { expression: string; tree: Expression };
 };
 
 export type SimEquationRole = "flow" | "auxiliary" | "constant";
@@ -301,6 +303,22 @@ export function compileSimulationModel(nodes: GraphNode[], edges: GraphEdge[], s
   for (const stock of stocks) { aliases.set(normalizeIdentifier(stock.id), stock.id); aliases.set(normalizeIdentifier(stock.label), stock.id); }
   for (const source of sources) { aliases.set(normalizeIdentifier(source.id), source.id); aliases.set(normalizeIdentifier(source.label), source.id); }
 
+  // A stock's own INTEG equation (Vensim: Stock = INTEG(net rate, initial)) is evaluated after every rate each step.
+  for (const node of stockNodes) {
+    const expression = node.equation?.trim();
+    if (!expression) continue;
+    const stock = stockById.get(node.id)!;
+    try {
+      const tree = parseExpression(expression);
+      const unknown = expressionReferences(tree).filter((name) => !BUILTIN_IDENTIFIERS.has(name) && !aliases.has(name));
+      if (unknown.length) issues.push(issue("unknown_variable", `${stock.label}: unknown variable “${unknown[0]}” in its INTEG equation.`, { nodeIds: [node.id], variableId: node.id, equation: expression }));
+      stock.netEquation = { expression, tree };
+    } catch (error) {
+      const code: SimulationIssueCode = error instanceof EquationError && error.code === "unsupported_function" ? "unsupported_function" : "invalid_equation";
+      issues.push(issue(code, `${stock.label}: ${error instanceof Error ? error.message : "Invalid equation"} in its INTEG equation.`, { nodeIds: [node.id], variableId: node.id, equation: expression }));
+    }
+  }
+
   const equations: SimEquation[] = [];
   for (const source of sources) {
     let tree: Expression;
@@ -396,7 +414,7 @@ function structureWarnings(nodes: GraphNode[], stocks: SimStock[], equations: Si
     if (!connectedFlowIds.has(flow.id)) warnings.push(issue("invalid_stock_flow", `${flow.label} is not connected to a stock, so it will not change a level.`, { nodeIds: [flow.id] }, "warning"));
   }
   for (const stock of stocks) {
-    if (!stock.inflowIds.length && !stock.outflowIds.length) warnings.push(issue("invalid_stock_flow", `${stock.label} has no connected flow, so it will remain flat.`, { nodeIds: [stock.id] }, "warning"));
+    if (!stock.netEquation && !stock.inflowIds.length && !stock.outflowIds.length) warnings.push(issue("invalid_stock_flow", `${stock.label} has no connected flow, so it will remain flat.`, { nodeIds: [stock.id] }, "warning"));
   }
   return warnings;
 }

@@ -183,6 +183,11 @@ export function diagnoseModel(nodes: GraphNode[], edges: GraphEdge[]): Diagnosti
     }
   }
 
+  for (const stock of stocks) {
+    const expression = stock.equation?.trim();
+    if (expression) checkEquation(expression, { label: `${labelOf(stock, "This stock")} (INTEG)`, nodeIds: [stock.id], linkIds: [] });
+  }
+
   for (const node of nodes) {
     if (node.kind !== "variable" && node.kind !== "flow") continue;
     const expression = node.equation?.trim() || node.value?.trim() || "";
@@ -242,7 +247,7 @@ export function diagnoseModel(nodes: GraphNode[], edges: GraphEdge[]): Diagnosti
     }
   }
   for (const stock of stocks) {
-    if (stocksWithFlows.has(stock.id)) continue;
+    if (stocksWithFlows.has(stock.id) || stock.equation?.trim()) continue;
     diagnostics.push({ code: "stock_no_flows", severity: "warning", message: `${labelOf(stock, "This stock")} has no inflow or outflow, so its level will stay flat.`, nodeIds: [stock.id], linkIds: [] });
   }
   for (const flow of legacyFlowNodes) {

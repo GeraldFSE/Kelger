@@ -30,6 +30,13 @@ with explicit Euler (`INTEG`):
 stock(t + dt) = stock(t) + (Σ inflows(t) − Σ outflows(t)) × dt
 ```
 
+A stock may also carry its own **INTEG equation** (Vensim: `Stock =
+INTEG(net rate, initial)`), entered in the equation editor's `= INTEG (` box.
+When it is empty the net rate is the diagram's `Σ inflows − Σ outflows`; when
+it is set it defines the net rate itself and the connected flows are still
+drawn and evaluated but not summed. Its units are checked as the stock's units
+per time, and its names are validated like any other equation.
+
 Stocks follow ordinary Euler accounting, including negative levels. No stock
 is silently clamped, since clamping one end of a transfer creates material.
 `allowNegativeStocks: false` stops a run with a `negative_stock` diagnostic when

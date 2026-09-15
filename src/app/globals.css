@@ -1579,7 +1579,7 @@ button {
   overscroll-behavior: contain;
   position: fixed;
   z-index: 32;
-  width: 288px;
+  width: 360px;
   border: 1px solid #e4e4e4;
   border-radius: 12px;
   background: rgba(255, 255, 255, .98);
@@ -1600,6 +1600,28 @@ button {
 .inspector-field-help { margin: .35rem 0 0; color: #7a7a7a; font-size: .68rem; line-height: 1.4; }
 .edge-edit-link { padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-weight: 650; text-decoration: underline; cursor: pointer; }
 .edge-edit-link:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 2px; }
+/* Vensim-style equation editor shared by the inspector and the flow popover. */
+.equation-editor { display: grid; gap: .55rem; margin-top: .6rem; }
+.equation-editor-row { display: grid; grid-template-columns: 6.2rem minmax(0, 1fr); align-items: start; gap: .5rem; }
+.equation-editor-row > label, .equation-editor-row-label { padding-top: .5rem; color: #6f6f6f; font-size: .68rem; font-weight: 650; }
+.equation-editor-row .input, .equation-editor-row input { min-height: 2.1rem; padding: .4rem .55rem; font-size: .74rem; }
+.equation-editor-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(7rem, 38%); gap: .6rem; margin-top: .25rem; padding: .6rem; border: 1px solid var(--mist); border-radius: .6rem; background: #fafafa; }
+.equation-editor-main { display: grid; gap: .35rem; min-width: 0; }
+.equation-editor-prefix { color: var(--ink); font-family: var(--font-utility), monospace; font-size: .74rem; font-weight: 650; }
+.equation-editor-input { min-height: 4.2rem; padding: .45rem .55rem; border: 1px solid var(--mist); border-radius: .45rem; background: #fff; font-family: var(--font-utility), monospace; font-size: .74rem; line-height: 1.45; resize: vertical; }
+.equation-editor-suffix { color: var(--ink); font-family: var(--font-utility), monospace; font-size: .74rem; font-weight: 650; }
+.equation-editor-initial { display: grid; gap: .3rem; margin-top: .4rem; padding-top: .5rem; border-top: 1px solid var(--mist); }
+.equation-editor-initial label { color: #6f6f6f; font-size: .68rem; font-weight: 650; }
+.equation-editor-initial input { min-height: 2.1rem; font-family: var(--font-utility), monospace; font-size: .74rem; }
+.equation-editor-causes { display: grid; align-content: start; gap: .3rem; min-width: 0; padding: .45rem .5rem; border: 1px solid var(--mist); border-radius: .45rem; background: #fff; }
+.equation-editor-causes-title { color: #6f6f6f; font-size: .66rem; font-weight: 650; }
+.equation-editor-causes ul { display: grid; gap: .2rem; margin: 0; padding: 0; list-style: none; }
+.equation-editor-causes li { overflow-wrap: anywhere; color: var(--ink); font-family: var(--font-utility), monospace; font-size: .7rem; line-height: 1.35; }
+.equation-editor-causes li small { color: #8a8a8a; font-family: var(--font-interface), sans-serif; font-size: .62rem; }
+.equation-editor-causes li.is-unknown { color: #b42318; }
+.equation-editor .inspector-field-help code { font-family: var(--font-utility), monospace; }
+.edge-edit-popover .equation-editor-body { grid-template-columns: minmax(0, 1fr); }
+.edge-edit-popover .equation-editor-causes { grid-column: 1; }
 .edge-edit-note { margin: .85rem 0 0; color: #5d5d5d; font-size: .72rem; line-height: 1.45; }
 .edge-edit-section-label { display: block; margin-bottom: .4rem; color: #7a7a7a; font-size: .68rem; font-weight: 650; }
 .edge-choice-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem; }
@@ -1614,7 +1636,7 @@ button {
 .edge-delete-button:hover { background: #f6f6f6; color: #444444; }
 
 @media (max-width: 680px) {
-  .edge-edit-popover { width: min(288px, calc(100vw - 1.5rem)); }
+  .edge-edit-popover { width: min(340px, calc(100vw - 1.5rem)); }
 }
 
 @media (prefers-reduced-motion: reduce) {

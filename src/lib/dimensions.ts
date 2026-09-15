@@ -111,7 +111,10 @@ export function checkModelDimensions(nodes: GraphNode[], edges: GraphEdge[], tim
     if (!entity.equation?.trim()) continue;
     try {
       const derived = infer(parseExpression(entity.equation));
-      requireSame(derived, units.get(key(entity.id)) ?? null);
+      const declared = units.get(key(entity.id)) ?? null;
+      // A stock's INTEG equation is a rate: its units are the stock's units per time.
+      const isStock = "kind" in entity && entity.kind === "stock";
+      requireSame(derived, isStock && declared ? combine(declared, time, -1) : declared);
     } catch (error) {
       issues.push({ severity: "error", message: `${entity.label}: ${error instanceof Error ? error.message : "Invalid equation units"}.`, ...target(entity.id) });
     }

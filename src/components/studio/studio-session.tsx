@@ -33,6 +33,7 @@ import { diagnoseModel, simulationIssueDiagnostics, type Diagnostic } from "@/li
 import { createSessionFile, parseSessionFile } from "@/lib/session-file";
 import { readLocalModelSettings, setLocalSessionPrivacy, updateLocalSessionParticipants, writeLocalModelSettings, type SessionPerson } from "@/lib/session-registry";
 import { inferModelTimeUnit, joinFlowUnits, splitFlowUnits, suggestFlowUnits, suggestStockUnits } from "@/lib/unit-suggestions";
+import { equationCauses, stockCauses, structuralNetFlow, type Cause } from "@/lib/equation-causes";
 import { DEFAULT_MODEL_SETTINGS, fromSimulationSettings, parseModelSettings, TIME_STEP_OPTIONS, TIME_UNITS, toSimulationSettings } from "@/lib/model-settings";
 import { listSimulationParameters, MAX_SAVED_POINTS, simulate, type SimulationResult, type SimulationSettings, type SimulationVariation } from "@/lib/simulation";
 import { canCompareSimulationRun, createSimulationRun, createSimulationRunExport, toSimulationRunSummary, type SimulationRun } from "@/lib/simulation-runs";
@@ -1517,7 +1518,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
             anchorId={selectedNode?.id}
             onClose={() => setPanelOpen(false)}
           >
-            {effectiveContextPanel === "inspector" && selectedNode ? <InspectorPanel key={selectedNode.id} node={selectedNode} errors={errorMessagesByNode.get(selectedNode.id) ?? []} unitIssues={unitIssuesByElement.get(selectedNode.id) ?? []} unitSuggestion={selectedNode.kind === "stock" && !selectedNode.units?.trim() ? suggestStockUnits(selectedNode, nodes, edges) : null} canOfferGuide={(ASSISTANT_FEATURE_ENABLED && studyCondition === "integrated_ai")} onOpenGuide={openAssistant} onUpdateNode={updateNode} /> : null}
+            {effectiveContextPanel === "inspector" && selectedNode ? <InspectorPanel key={selectedNode.id} node={selectedNode} errors={errorMessagesByNode.get(selectedNode.id) ?? []} unitIssues={unitIssuesByElement.get(selectedNode.id) ?? []} unitSuggestion={selectedNode.kind === "stock" && !selectedNode.units?.trim() ? suggestStockUnits(selectedNode, nodes, edges) : null} nodes={nodes} edges={edges} canOfferGuide={(ASSISTANT_FEATURE_ENABLED && studyCondition === "integrated_ai")} onOpenGuide={openAssistant} onUpdateNode={updateNode} onRename={saveNodeLabel} /> : null}
             {effectiveContextPanel === "inspector" && selectedEdge && !selectedNode ? <EdgeInspectorPanel key={selectedEdge.id} edge={selectedEdge} errors={errorMessagesByEdge.get(selectedEdge.id) ?? []} nodes={nodes} /> : null}
             {effectiveContextPanel === "issues" ? <IssuesPanel diagnostics={diagnostics} onFocus={focusDiagnostic} /> : null}
           </ContextPanelShell>
@@ -1552,6 +1553,8 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
           })()}
           isFlowConnection={edges.find((edge) => edge.id === edgeMenu.edgeId)?.kind === "flow"}
           timeUnit={modelTimeUnit}
+          nodes={nodes}
+          edges={edges}
           unitIssues={unitIssuesByElement.get(edgeMenu.edgeId) ?? []}
           unitSuggestion={(() => { const edge = edges.find((item) => item.id === edgeMenu.edgeId); return edge?.kind === "flow" ? suggestFlowUnits(edge, nodes, modelTimeUnit) : null; })()}
           onChange={handleEdgeChange}
@@ -1649,7 +1652,7 @@ function PolarityPopover({ position, onChoose, onCancel }: { position: { x: numb
   );
 }
 
-function EdgeEditPopover({ edge, position, isPhysicalConnection, isFlowConnection, timeUnit, unitIssues, unitSuggestion, onChange, onDelete, onClose }: { edge: GraphEdge | null; position: { x: number; y: number }; isPhysicalConnection: boolean; isFlowConnection: boolean; timeUnit: string; unitIssues: string[]; unitSuggestion: { units: string; from: GraphNode } | null; onChange: (patch: Pick<GraphEdge, "kind" | "polarity" | "label" | "units" | "equation" | "connectionStyle">) => void; onDelete: () => void; onClose: () => void }) {
+function EdgeEditPopover({ edge, position, isPhysicalConnection, isFlowConnection, timeUnit, nodes, edges, unitIssues, unitSuggestion, onChange, onDelete, onClose }: { edge: GraphEdge | null; position: { x: number; y: number }; isPhysicalConnection: boolean; isFlowConnection: boolean; timeUnit: string; nodes: GraphNode[]; edges: GraphEdge[]; unitIssues: string[]; unitSuggestion: { units: string; from: GraphNode } | null; onChange: (patch: Pick<GraphEdge, "kind" | "polarity" | "label" | "units" | "equation" | "connectionStyle">) => void; onDelete: () => void; onClose: () => void }) {
   const [flowLabel, setFlowLabel] = useState(() => edge?.label ?? "");
   const [flowEquation, setFlowEquation] = useState(() => edge?.equation ?? "");
   // A flow's units are a quantity per unit of time: "rabbit" and "day" make "rabbit/day".
@@ -1670,12 +1673,6 @@ function EdgeEditPopover({ edge, position, isPhysicalConnection, isFlowConnectio
     window.addEventListener("resize", place);
     return () => { observer.disconnect(); window.removeEventListener("resize", place); };
   }, [position.x, position.y]);
-
-  function commitFlowLabel() {
-    const nextLabel = flowLabel.trim() || "New flow";
-    setFlowLabel(nextLabel);
-    onChange({ label: nextLabel });
-  }
 
   function commitFlowEquation() {
     const nextEquation = flowEquation.trim();
@@ -1707,19 +1704,12 @@ function EdgeEditPopover({ edge, position, isPhysicalConnection, isFlowConnectio
       </div>
 
       {isFlowConnection ? (
-        <div className="edge-flow-fields">
-          <div className="edge-flow-field">
-            <label htmlFor={`flow-label-${edge.id}`}>Flow name</label>
-            <Input id={`flow-label-${edge.id}`} value={flowLabel} maxLength={80} placeholder="e.g. deliveries" onChange={(event) => setFlowLabel(event.target.value)} onBlur={commitFlowLabel} />
-          </div>
-          <div className="edge-flow-field">
-            <label htmlFor={`flow-equation-${edge.id}`}>Rate equation</label>
-            <Input id={`flow-equation-${edge.id}`} value={flowEquation} placeholder="e.g. 10 or orders / delay" onChange={(event) => setFlowEquation(event.target.value)} onBlur={commitFlowEquation} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } }} aria-describedby={`flow-equation-help-${edge.id}`} />
-            <p id={`flow-equation-help-${edge.id}`} className="edge-edit-note">Use names with underscores. STEP(10, 5) adds a rate of 10 from time 5. PULSE(5, 1) is 1 for one time unit. LOOKUP(TIME, 0, 5, 10, 0, 20, 10) interpolates three x values followed by three y values. Press Enter or leave the field to save.</p>
-          </div>
-          <div className="edge-flow-field">
-            <span className="edge-flow-field-label" id={`flow-units-label-${edge.id}`}>Units</span>
-            <div className="edge-flow-units" role="group" aria-labelledby={`flow-units-label-${edge.id}`}>
+        <EquationEditor
+          idPrefix={`flow-${edge.id}`}
+          name={flowLabel}
+          onNameChange={(label) => { setFlowLabel(label); onChange({ label }); }}
+          unitsField={<>
+            <div className="edge-flow-units" role="group" aria-label="Units">
               <Input id={`flow-units-${edge.id}`} value={flowQuantity} maxLength={30} placeholder={unitSuggestion ? splitFlowUnits(unitSuggestion.units).quantity : "e.g. rabbit"} aria-label="Quantity units" onChange={(event) => setFlowQuantity(event.target.value)} onBlur={() => commitFlowUnits()} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } }} />
               <span className="edge-flow-units-per" aria-hidden="true">per</span>
               <select id={`flow-units-time-${edge.id}`} className="simulation-select" value={flowTime} aria-label="Time units" onChange={(event) => { setFlowTime(event.target.value); commitFlowUnits({ quantity: flowQuantity, time: event.target.value }); }}>
@@ -1730,9 +1720,17 @@ function EdgeEditPopover({ edge, position, isPhysicalConnection, isFlowConnectio
             {unitIssues.length ? <p className="edge-edit-error" role="alert">{unitIssues[0]}{unitSuggestion && joinFlowUnits({ quantity: flowQuantity, time: flowTime }) !== unitSuggestion.units ? <> <button type="button" className="edge-edit-link" onClick={applyUnitSuggestion}>Use {unitSuggestion.units}</button></> : null}</p>
               : unitSuggestion && joinFlowUnits({ quantity: flowQuantity, time: flowTime }) !== unitSuggestion.units ? <p className="edge-edit-note">{unitSuggestion.from.label} is measured in “{unitSuggestion.from.units}”, so this flow is usually {unitSuggestion.units}. <button type="button" className="edge-edit-link" onClick={applyUnitSuggestion}>Use {unitSuggestion.units}</button></p>
               : <p className="edge-edit-note">The flow’s units must be the stock’s units per {timeUnit}.</p>}
-          </div>
+          </>}
+          prefix="="
+          equation={flowEquation}
+          placeholder="e.g. 10 or orders / delay"
+          onEquationChange={setFlowEquation}
+          onEquationCommit={commitFlowEquation}
+          equationHelp="Use names with underscores. STEP(10, 5) adds a rate of 10 from time 5. PULSE(5, 1) is 1 for one time unit. DELAY3(orders, delay) delays a rate. Press Enter or leave the field to save."
+          causes={equationCauses(flowEquation, nodes, edges)}
+        >
           <p className="edge-edit-note">Direction controls whether the connected stock gains or loses its level. Polarity is for causal arrows.</p>
-        </div>
+        </EquationEditor>
       ) : isPhysicalConnection ? (
         <p className="edge-edit-note">Direction controls whether the connected stock gains or loses its level. Polarity is for causal arrows.</p>
       ) : (
@@ -2359,10 +2357,42 @@ function ContextPanelShell({ effectiveContextPanel, issueCount, anchored, anchor
   );
 }
 
-function InspectorPanel({ node, errors, unitIssues = [], unitSuggestion = null, canOfferGuide, onOpenGuide, onUpdateNode }: { node: GraphNode; errors: string[]; unitIssues?: string[]; unitSuggestion?: { units: string; from: GraphEdge } | null; canOfferGuide: boolean; onOpenGuide: () => void; onUpdateNode: (nodeId: string, patch: Partial<Pick<GraphNode, "units" | "value" | "initialValue" | "equation">>) => void }) {
+/** Vensim-style equation editor chrome: name and units rows, an "=" equation block and a Causes column. */
+function EquationEditor({ idPrefix, name, onNameChange, unitsField, prefix, equation, placeholder, onEquationChange, onEquationCommit, equationHelp, causes, showCauses = true, children }: { idPrefix: string; name: string; onNameChange: (label: string) => void; unitsField: ReactNode; prefix: string; equation: string; placeholder?: string; onEquationChange: (value: string) => void; onEquationCommit: () => void; equationHelp?: ReactNode; causes: Cause[]; showCauses?: boolean; children?: ReactNode }) {
+  const [nameDraft, setNameDraft] = useState(name);
+  const roleLabel: Record<Cause["role"], string> = { stock: "this stock", inflow: "inflow", outflow: "outflow", reference: "", unknown: "not in the model" };
+  return (
+    <div className="equation-editor">
+      <div className="equation-editor-row">
+        <label htmlFor={`${idPrefix}-name`}>Variable name</label>
+        <Input id={`${idPrefix}-name`} value={nameDraft} maxLength={80} onChange={(event) => setNameDraft(event.target.value)} onBlur={() => { const next = nameDraft.trim(); if (next && next !== name) onNameChange(next); else setNameDraft(name); }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } }} />
+      </div>
+      <div className="equation-editor-row">
+        <span className="equation-editor-row-label">Units</span>
+        <div>{unitsField}</div>
+      </div>
+      <div className="equation-editor-body">
+        <div className="equation-editor-main">
+          <label className="equation-editor-prefix" htmlFor={`${idPrefix}-equation`}>{prefix}</label>
+          <Textarea id={`${idPrefix}-equation`} className="equation-editor-input" value={equation} placeholder={placeholder} rows={3} spellCheck={false} onChange={(event) => onEquationChange(event.target.value)} onBlur={onEquationCommit} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.blur(); } }} aria-describedby={`${idPrefix}-equation-help`} />
+          {prefix.endsWith("(") ? <span className="equation-editor-suffix" aria-hidden="true">)</span> : null}
+          <div id={`${idPrefix}-equation-help`} className="inspector-field-help">{equationHelp}</div>
+          {children}
+        </div>
+        {showCauses ? <div className="equation-editor-causes" aria-label="Causes">
+          <span className="equation-editor-causes-title">Causes</span>
+          {causes.length ? <ul>{causes.map((cause) => <li key={`${cause.role}:${cause.id ?? cause.label}`} className={cause.role === "unknown" ? "is-unknown" : undefined}>{cause.label}{roleLabel[cause.role] ? <small> · {roleLabel[cause.role]}</small> : null}</li>)}</ul> : <p className="inspector-field-help">Nothing yet. Names used in the equation appear here.</p>}
+        </div> : null}
+      </div>
+    </div>
+  );
+}
+
+function InspectorPanel({ node, errors, unitIssues = [], unitSuggestion = null, nodes, edges, canOfferGuide, onOpenGuide, onUpdateNode, onRename }: { node: GraphNode; errors: string[]; unitIssues?: string[]; unitSuggestion?: { units: string; from: GraphEdge } | null; nodes: GraphNode[]; edges: GraphEdge[]; canOfferGuide: boolean; onOpenGuide: () => void; onUpdateNode: (nodeId: string, patch: Partial<Pick<GraphNode, "units" | "value" | "initialValue" | "equation">>) => void; onRename: (nodeId: string, label: string) => void }) {
   const [initialValueDraft, setInitialValueDraft] = useState(() => node.initialValue !== undefined ? String(node.initialValue) : node.value ?? "");
-  const [equationDraft, setEquationDraft] = useState(() => node.equation ?? node.value ?? "");
+  const [equationDraft, setEquationDraft] = useState(() => node.equation ?? (node.kind === "stock" ? "" : node.value ?? ""));
   const [unitsDraft, setUnitsDraft] = useState(() => node.units ?? "");
+  const structuralFlow = node.kind === "stock" ? structuralNetFlow(node, nodes, edges) : "";
 
   function commitInitialValue() {
     const nextValue = Number(initialValueDraft);
@@ -2372,6 +2402,8 @@ function InspectorPanel({ node, errors, unitIssues = [], unitSuggestion = null, 
 
   function commitEquation() {
     const nextEquation = equationDraft.trim();
+    // A stock's INTEG equation is optional: clearing it returns to the diagram's inflows − outflows.
+    if (node.kind === "stock") { setEquationDraft(nextEquation); onUpdateNode(node.id, { equation: nextEquation || undefined }); return; }
     if (!nextEquation) return;
     onUpdateNode(node.id, { equation: nextEquation, value: nextEquation });
   }
@@ -2388,45 +2420,36 @@ function InspectorPanel({ node, errors, unitIssues = [], unitSuggestion = null, 
         <div><h2>{node.label}</h2></div>
       </div>
       {errors.length ? <div className="inspector-error" role="alert"><div className="inspector-error-heading"><span className="inspector-error-icon" aria-hidden="true">!</span><strong>Simulation error</strong></div>{errors.map((error) => <p key={error}>{error}</p>)}</div> : null}
-      <p className="inspector-detail">{node.detail}</p>
-      <dl className="field-list">
-        <div className="field-row"><dt>Type</dt><dd>{node.kind}</dd></div>
-        {node.kind === "stock" ? <div className="field-row"><dt>Connected rates</dt><dd>Euler integrated</dd></div> : null}
-        {node.kind === "flow" ? <div className="field-row"><dt>Rate</dt><dd className="field-value-muted">Evaluated each step</dd></div> : null}
-        {node.kind !== "stock" && node.kind !== "flow" ? <div className="field-row"><dt>Value</dt><dd className="field-value-muted">Optional numeric input</dd></div> : null}
-      </dl>
       {node.kind === "variable" || node.kind === "stock" || node.kind === "flow" ? (
-        <div className="inspector-equation-section">
-          <label className="studio-modal-label" htmlFor={`units-${node.id}`}>Units</label>
-          <Input id={`units-${node.id}`} value={unitsDraft} maxLength={40} placeholder={node.kind === "stock" ? (unitSuggestion?.units ?? "e.g. rabbit") : "e.g. people, dollars, people/day"} aria-describedby={`units-help-${node.id}`} aria-invalid={unitIssues.length > 0} onChange={(event) => setUnitsDraft(event.target.value)} onBlur={() => commitUnits()} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); commitUnits(); event.currentTarget.blur(); } }} />
-          {unitIssues.length ? <p className="inspector-field-error" id={`units-help-${node.id}`} role="alert">{unitIssues[0]}</p>
-            : unitSuggestion && !unitsDraft.trim() ? <p className="inspector-field-help" id={`units-help-${node.id}`}>{unitSuggestion.from.label?.trim() || "A connected flow"} is measured in “{unitSuggestion.from.units}”, so this stock is usually in {unitSuggestion.units}. <button type="button" className="edge-edit-link" onClick={() => commitUnits(unitSuggestion.units)}>Use {unitSuggestion.units}</button></p>
-            : node.kind === "stock" ? <p className="inspector-field-help" id={`units-help-${node.id}`}>What the stock counts, such as rabbit or dollars. Flows in and out use these units per time unit.</p> : null}
-          <span className="inspector-field-hint">Checked before simulation. Use kg for a stock, kg/day for its flows, and dmnl for a dimensionless value. Use one time unit throughout.</span>
-        </div>
-      ) : null}
-      {node.kind === "stock" ? (
-        <div className="inspector-equation-section">
-          <label className="studio-modal-label" htmlFor={`initial-value-${node.id}`}>Initial level</label>
-          <Input id={`initial-value-${node.id}`} type="number" inputMode="decimal" step="any" value={initialValueDraft} onChange={(event) => setInitialValueDraft(event.target.value)} onBlur={commitInitialValue} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); commitInitialValue(); event.currentTarget.blur(); } }} />
-          <span className="inspector-field-hint">The stock starts here at time 0.</span>
-        </div>
-      ) : null}
-      {node.kind === "flow" ? (
-        <div className="inspector-equation-section">
-          <label className="studio-modal-label" htmlFor={`flow-equation-${node.id}`}>Flow equation</label>
-          <Input id={`flow-equation-${node.id}`} value={equationDraft} placeholder="10 or Demand * 0.2" onChange={(event) => setEquationDraft(event.target.value)} onBlur={commitEquation} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); commitEquation(); event.currentTarget.blur(); } }} />
-          <span className="inspector-field-hint">Reference other elements by name with underscores for spaces (order_rate), plus TIME, + − × ÷, and functions such as MIN or IF.</span>
-        </div>
-      ) : null}
-      {node.kind === "variable" ? (
-        <div className="inspector-equation-section">
-          <label className="studio-modal-label" htmlFor={`variable-equation-${node.id}`}>Variable equation</label>
-          <Input id={`variable-equation-${node.id}`} value={equationDraft} placeholder="10 or Demand * 0.2" onChange={(event) => setEquationDraft(event.target.value)} onBlur={commitEquation} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); commitEquation(); event.currentTarget.blur(); } }} />
-          <span className="inspector-field-hint">Use a number or names_with_underscores. Functions include STEP(height, start), PULSE(start, duration), RAMP(slope, start, end), IF(condition, yes, no), and WITH LOOKUP(TIME, ((0, 0), (5, 20), (10, 10))).</span>
-        </div>
-      ) : null}
-      {node.kind === "stock" || node.kind === "flow" ? <p className="inspector-sfd-hint"><strong>SFD behavior</strong> Flow → stock adds to the level. Stock → flow subtracts from the level.</p> : null}
+        <EquationEditor
+          idPrefix={`inspector-${node.id}`}
+          name={node.label}
+          onNameChange={(label) => onRename(node.id, label)}
+          unitsField={<>
+            <Input id={`units-${node.id}`} value={unitsDraft} maxLength={40} placeholder={node.kind === "stock" ? (unitSuggestion?.units ?? "e.g. rabbit") : "e.g. people, dollars, people/day"} aria-label="Units" aria-describedby={`units-help-${node.id}`} aria-invalid={unitIssues.length > 0} onChange={(event) => setUnitsDraft(event.target.value)} onBlur={() => commitUnits()} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); commitUnits(); event.currentTarget.blur(); } }} />
+            {unitIssues.length ? <p className="inspector-field-error" id={`units-help-${node.id}`} role="alert">{unitIssues[0]}</p>
+              : unitSuggestion && !unitsDraft.trim() ? <p className="inspector-field-help" id={`units-help-${node.id}`}>{unitSuggestion.from.label?.trim() || "A connected flow"} is measured in “{unitSuggestion.from.units}”, so this stock is usually in {unitSuggestion.units}. <button type="button" className="edge-edit-link" onClick={() => commitUnits(unitSuggestion.units)}>Use {unitSuggestion.units}</button></p>
+              : <p className="inspector-field-help" id={`units-help-${node.id}`}>{node.kind === "stock" ? "What the stock counts, such as rabbit or dollars. Flows in and out use these units per time unit." : "Use kg/day for a rate, dmnl for a dimensionless value, and one time unit throughout."}</p>}
+          </>}
+          prefix={node.kind === "stock" ? "= INTEG (" : "="}
+          equation={equationDraft}
+          placeholder={node.kind === "stock" ? (structuralFlow || "inflow - outflow") : "10 or Demand * 0.2"}
+          onEquationChange={setEquationDraft}
+          onEquationCommit={commitEquation}
+          equationHelp={node.kind === "stock"
+            ? (structuralFlow ? <>Leave empty to use the diagram’s flows: <code>{structuralFlow}</code>. Type an equation to define the net rate yourself.</> : "Connect flows to this stock, or type the net rate, such as births - deaths.")
+            : "Reference other elements by name with underscores for spaces (order_rate), plus TIME, + − × ÷, and functions such as MIN, IF THEN ELSE, STEP, PULSE, DELAY3 or WITH LOOKUP."}
+          causes={node.kind === "stock" ? stockCauses(node, nodes, edges) : equationCauses(equationDraft, nodes, edges)}
+          showCauses={node.kind === "stock" || equationCauses(equationDraft, nodes, edges).length > 0}
+        >
+          {node.kind === "stock" ? (
+            <div className="equation-editor-initial">
+              <label htmlFor={`initial-value-${node.id}`}>Initial Value</label>
+              <Input id={`initial-value-${node.id}`} type="number" inputMode="decimal" step="any" value={initialValueDraft} onChange={(event) => setInitialValueDraft(event.target.value)} onBlur={commitInitialValue} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); commitInitialValue(); event.currentTarget.blur(); } }} />
+            </div>
+          ) : null}
+        </EquationEditor>
+      ) : <p className="inspector-detail">{node.detail}</p>}
       {canOfferGuide ? (
         <>
           <div className="inspector-divider" />
