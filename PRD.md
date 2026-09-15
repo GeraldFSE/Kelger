@@ -236,8 +236,8 @@ Suggested values are 1, 3 and 5 time units, subject to pilot testing.
 - **P0 `MOD-03`:** Equations, parameters and initial values are editable.
 - **P0 `MOD-04`:** The tool validates missing equations, invalid links and incomplete stock-flow structures.
 - **P0 `MOD-04a`:** Validation produces structured diagnostics (`code`, `severity`, `message`, `nodeIds`, `linkIds`) so each issue can be selected and highlighted on the canvas from the Issues panel; the same diagnostics ground integrated AI targets.
-- **P0 `MOD-05`:** Users can run simulations over a configured time range.
-- **P0 `MOD-06`:** Simulation errors identify the relevant model element.
+- **P0 `MOD-05`:** Users can run simulations over a configured time range (`INITIAL TIME`, `FINAL TIME`, `TIME STEP`, `SAVEPER`) with deterministic Euler integration; the supported function and delay set is documented in `docs/sfd-functions.md`.
+- **P0 `MOD-06`:** Simulation errors identify the relevant model element as structured `SimulationIssue`s (code, severity, node/link IDs, variable, equation, time).
 - **P0 `COL-01`:** Connected collaborators receive accepted graph edits in near real time.
 - **P0 `COL-02`:** The interface displays collaborator presence.
 - **P0 `COL-03`:** Reconnection restores all confirmed edits.
@@ -320,13 +320,26 @@ type ModelContext = {
   simulationRuns: SimulationRunSummary[];
 };
 
+// src/lib/simulation-runs.ts; normalised again by the route (src/lib/guide.ts) so only these fields reach the prompt.
 type SimulationRunSummary = {
   runId: string;
-  changedVariable: string;
-  value: number;
+  kind: "base" | "parameter" | "delay";
+  changedVariable: string;   // label of the varied parameter/delay, or "Baseline"
+  value: number;             // the tested value (0 for the base run)
   modelRevision: number;
-  summaryMetrics: Record<string, number>;
   occurredAt: string;
+  stock: string;             // the primary stock the metrics describe
+  summaryMetrics: Record<string, number>; // initial, final, min, max, peakTime, minTime, netChange, overshoot, turningPoints, oscillating
+  errors?: string[];
+};
+
+// Vensim-style run settings (src/lib/sim-model.ts). Integration uses timeStep; output is saved every savePer.
+type SimulationSettings = { initialTime: number; finalTime: number; timeStep: number; savePer: number; timeUnit?: string };
+
+// Structured simulation problem tied to model elements (MOD-06).
+type SimulationIssue = {
+  code: string; severity: "error" | "warning"; message: string;
+  nodeIds: string[]; linkIds: string[]; variableId?: string; equation?: string; time?: number;
 };
 ~~~
 

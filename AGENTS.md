@@ -50,6 +50,7 @@ The existing `client/` and `server/` tree is migration reference material until 
 - Name selected columns and bound list reads. Prefer realtime subscriptions over unbounded polling.
 - Version persisted event and model schemas. Never silently change the meaning of an old operation.
 - Any migration from Go to TypeScript must retain or extend existing tests for graph operations and simulation behavior.
+- Simulation is layered: `src/lib/equation.ts` (parser, pure functions, coded `EquationError`s) → `src/lib/sim-model.ts` (compile the graph into a UI-independent model with structured `SimulationIssue`s) → `src/lib/sim-engine.ts` (Euler loop with Vensim time semantics and level-function state) → `src/lib/simulation.ts` (`simulate()` facade; `simulateModel()` kept for older callers) → `src/lib/simulation-runs.ts` (run metadata, summary metrics, guide summary). Keep new functions pure in `equation.ts`, keep state in the engine, and document every supported function and delay in `docs/sfd-functions.md`. The frozen `inventory-v1` task (`src/lib/inventory-task-model.ts`, `inventory-task.json`) is the study instrument: change its equations or approved values only with a new task version.
 
 ## InsForge rules
 

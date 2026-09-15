@@ -14,7 +14,7 @@ The attached research proposal is evidence for the product direction. Treat its 
 
 1. Inspect the current tree and identify whether the task belongs to `/`, `/studio`, or the legacy Vite/Go reference.
 2. Read the applicable PRD requirements and design tokens before choosing an implementation.
-3. Preserve existing graph semantics and simulation behavior unless the task explicitly changes them.
+3. Preserve existing graph semantics and simulation behavior unless the task explicitly changes them. Simulation semantics (time controls, INTEG, functions, delays, issue codes, run metrics) are specified in `docs/sfd-functions.md`; extend that page with any engine change and keep `src/lib/inventory-task-model.ts` frozen unless a new task version is requested.
 4. Keep UI, domain logic, persistence, and AI policy boundaries separate.
 5. Implement the smallest coherent change with accessible states and useful errors.
 6. Add or update focused tests, then run the relevant lint, type, test, and build checks.
