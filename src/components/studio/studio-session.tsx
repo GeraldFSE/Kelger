@@ -27,10 +27,11 @@ import { canCreateFlowConnection, isFlowConnectionEndpoint, isPhysicalFlowConnec
 import { getPresenceTextColor, useCollaborativeSession, type Collaborator, type SessionPrivacy } from "@/lib/collaborative-session";
 import { createGuidanceTraceExport, listGuidanceTrace, recordGuidanceResponse, recordGuidanceUnavailable } from "@/lib/guidance-trace";
 import { normalizeGuideRequest, type GuideChatTurn, type GuideResponse, type GuideTrigger } from "@/lib/guide";
-import { diagnoseModel, simulationErrorDiagnostics, type Diagnostic } from "@/lib/model-diagnostics";
+import { diagnoseModel, simulationIssueDiagnostics, type Diagnostic } from "@/lib/model-diagnostics";
 import { createSessionFile, parseSessionFile } from "@/lib/session-file";
 import { updateLocalSessionParticipants, type SessionPerson } from "@/lib/session-registry";
-import { simulateModel, type SimulationOptions, type SimulationResult } from "@/lib/simulation";
+import { DEFAULT_SIMULATION_SETTINGS, listSimulationParameters, simulate, type SimulationResult, type SimulationSettings, type SimulationVariation } from "@/lib/simulation";
+import { createSimulationRun, toSimulationRunSummary, type SimulationRun } from "@/lib/simulation-runs";
 import { playbackIndexAtTime } from "@/lib/simulation-playback";
 import { anchoredPopoverPosition } from "@/lib/popover-position";
 import { DEFAULT_TASK_VERSION, getStudyAssignment, getStudyCondition } from "@/lib/study-environments";
@@ -50,19 +51,9 @@ type NodeScreenRect = { x: number; y: number; width: number; height: number };
 type NodeMenu = { nodeId: string; x: number; y: number };
 type EdgeMenu = { edgeId: string; x: number; y: number };
 type PendingConnection = { from: string; to: string; x: number; y: number };
-type SimulationRun = SimulationResult & {
-  runId: string;
-  changedVariable: string;
-  variantLabel: string;
-  parameterValue?: number;
-  delay: number;
-  modelRevision: number;
-  occurredAt: string;
-};
-type SimulationSettings = { startTime: number; endTime: number; timeStep: number; timeUnit?: string };
-
-const DEFAULT_SIMULATION_SETTINGS: SimulationSettings = { startTime: 0, endTime: 24, timeStep: 1 };
-const MAX_SIMULATION_STEPS = 240;
+/** The window may not exceed this many time units, and the saved points stay small enough to animate. */
+const MAX_SIMULATION_WINDOW = 240;
+const MAX_SIMULATION_POINTS = 480;
 
 const HOTKEY_GROUPS = [
   {
@@ -130,17 +121,6 @@ function readSessionPrivacy(sessionId: string): SessionPrivacy {
   }
 }
 
-function resolveSimulationSettings(settings: SimulationSettings) {
-  const startTime = Number.isFinite(settings.startTime) ? settings.startTime : DEFAULT_SIMULATION_SETTINGS.startTime;
-  const requestedEndTime = Number.isFinite(settings.endTime) && settings.endTime > startTime
-    ? settings.endTime
-    : startTime + (DEFAULT_SIMULATION_SETTINGS.endTime - DEFAULT_SIMULATION_SETTINGS.startTime);
-  const timeStep = Number.isFinite(settings.timeStep) && settings.timeStep > 0 ? settings.timeStep : DEFAULT_SIMULATION_SETTINGS.timeStep;
-  const requestedDuration = requestedEndTime - startTime;
-  const requestedSteps = Math.round(requestedDuration / timeStep);
-  const steps = Math.min(MAX_SIMULATION_STEPS, Math.max(1, requestedSteps));
-  return { steps, timeStep, startTime, endTime: startTime + steps * timeStep, duration: steps * timeStep };
-}
 
 const MODEL_NODE_COPY: Record<GraphNode["kind"], { label: string; detail: string }> = {
   variable: { label: "New variable", detail: "Describe the role this variable plays in the system." },
@@ -505,19 +485,15 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
             const value = Number(node.value?.replace(/,/g, ""));
             return node.kind === "variable" && Number.isFinite(value) ? [[node.id, value]] : [];
           })),
-          delays: Object.fromEntries((requestedSimulationRuns ?? []).flatMap((run) => {
+          delays: Object.fromEntries((requestedSimulationRuns ?? simulationRuns.slice(-6).map(toSimulationRunSummary)).flatMap((run) => {
             const name = typeof run.changedVariable === "string" ? run.changedVariable : "";
-            return name.toLowerCase().includes("delay") && typeof run.value === "number" && Number.isFinite(run.value) ? [[name, run.value]] : [];
+            return (run.kind === "delay" || name.toLowerCase().includes("delay")) && typeof run.value === "number" && Number.isFinite(run.value) ? [[name, run.value]] : [];
           })),
           recentChanges,
           history: guidanceHistoryRef.current,
           summary: conversationMemory.summary,
           compactions: conversationMemory.compactions,
-          simulationRuns: requestedSimulationRuns ?? simulationRuns.slice(-6).map((run) => ({
-            runId: run.runId, changedVariable: run.changedVariable, value: run.parameterValue ?? run.delay,
-            modelRevision: run.modelRevision, occurredAt: run.occurredAt,
-            summaryMetrics: { start: run.initialUsers, end: run.finalUsers, peak: run.peakUsers, netChange: run.netChange },
-          })),
+          simulationRuns: requestedSimulationRuns ?? simulationRuns.slice(-6).map(toSimulationRunSummary),
           nodes,
           edges,
           diagnostics,
@@ -1208,37 +1184,16 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     announce(`Now choose a second variable to connect to ${nodes.find((node) => node.id === nodeId)?.label ?? "this variable"}`);
   }
 
-  function createSimulationRun(result: SimulationResult, options: SimulationOptions = {}): SimulationRun {
-    const parameter = options.parameterId ? nodes.find((node) => node.id === options.parameterId) : undefined;
-    const delay = typeof options.delay === "number" && Number.isFinite(options.delay) ? options.delay : 0;
-    const changedVariable = parameter?.label ?? (delay > 0 ? "Delivery delay" : "Baseline");
-    const variantLabel = parameter && typeof options.parameterValue === "number"
-      ? `${parameter.label} = ${options.parameterValue}`
-      : delay > 0
-        ? `Delay = ${delay}`
-        : "Baseline";
-    return {
-      ...result,
-      runId: typeof window !== "undefined" && window.crypto?.randomUUID ? window.crypto.randomUUID() : `run-${Date.now()}`,
-      changedVariable,
-      variantLabel,
-      parameterValue: options.parameterValue,
-      delay,
-      modelRevision: revision,
-      occurredAt: new Date().toISOString(),
-    };
-  }
-
   function runSimulationWithSettings(settings: SimulationSettings) {
     if (cloudProject && (saveState === "saving" || cloudError)) { toast.error("Finish saving the model before running a simulation."); return; }
-    const resolved = resolveSimulationSettings(settings);
-    setSimulationSettings({ startTime: resolved.startTime, endTime: resolved.endTime, timeStep: resolved.timeStep, timeUnit: settings.timeUnit });
-    const run = createSimulationRun(simulateModel(nodes, edges, resolved.steps, resolved.timeStep, { startTime: resolved.startTime, timeUnit: settings.timeUnit }), {});
+    const result = simulate(nodes, edges, settings);
+    setSimulationSettings(result.settings);
+    const run = createSimulationRun(result, {}, { modelRevision: revision, nodes });
     if (cloudProject?.canEdit) void recordStudyEvent(sessionId, "simulation", run.errors.length).catch(() => toast.error("Study run could not be recorded."));
     setSimulationPlaybackFrame({ nodeIds: [], edgeIds: [] });
     setSimulation(run);
     setSimulationRuns([run]);
-    setSimulationDiagnostics({ revision, diagnostics: simulationErrorDiagnostics(run.errors, nodes, edges) });
+    setSimulationDiagnostics({ revision, diagnostics: simulationIssueDiagnostics(run.issues) });
     setSimulationOpen(true);
     const stockCount = run.series.filter((series) => series.kind === "stock").length;
     announce(run.errors.length
@@ -1248,15 +1203,14 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
         : `Simulation complete · ${stockCount} stock${stockCount === 1 ? "" : "s"} projected`);
   }
 
-  function runSimulationVariant(options: SimulationOptions) {
+  function runSimulationVariant(variation: SimulationVariation) {
     if (cloudProject && (saveState === "saving" || cloudError)) { toast.error("Finish saving the model before running a simulation."); return; }
-    const resolved = resolveSimulationSettings(simulationSettings);
-    const run = createSimulationRun(simulateModel(nodes, edges, resolved.steps, resolved.timeStep, { ...options, startTime: resolved.startTime, timeUnit: simulationSettings.timeUnit }), options);
+    const run = createSimulationRun(simulate(nodes, edges, simulationSettings, variation), variation, { modelRevision: revision, nodes });
     if (cloudProject?.canEdit) void recordStudyEvent(sessionId, "simulation", run.errors.length).catch(() => toast.error("Study run could not be recorded."));
     setSimulationPlaybackFrame({ nodeIds: [], edgeIds: [] });
     setSimulation(run);
     setSimulationRuns((current) => [...current, run].slice(-6));
-    setSimulationDiagnostics({ revision, diagnostics: simulationErrorDiagnostics(run.errors, nodes, edges) });
+    setSimulationDiagnostics({ revision, diagnostics: simulationIssueDiagnostics(run.issues) });
     setSimulationOpen(true);
   }
 
@@ -1535,7 +1489,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
         ) : null}
         {assistantPanelIsOpen ? (
           <ContextPanelShell effectiveContextPanel="assistant" issueCount={0} anchored={false} anchor={null} onClose={() => setAssistantOpen(false)}>
-            <AssistantPanel onDeleteChat={deleteChat} thread={guideThread} contextRequest={{ sessionId, condition: studyCondition, trigger: "request", modelRevision: revision, taskStage: "modelling", learnerPrediction, history: workingHistory, ...conversationMemory, nodes, edges, simulationRuns: simulationRuns.slice(-6).map(run => ({ runId: run.runId, changedVariable: run.changedVariable, value: run.parameterValue ?? run.delay, modelRevision: run.modelRevision, occurredAt: run.occurredAt, summaryMetrics: { start: run.initialUsers, end: run.finalUsers, peak: run.peakUsers, netChange: run.netChange } })) }} historyReady={loadedHistoryKey === `${sessionId}:${studyCondition}`} loading={interventionLoading} compacting={compacting} error={interventionError} onRequest={requestIntervention} nodes={nodes} highlightedNodes={liveHighlight?.source === "guide" ? highlightedNodes : emptyNodes} highlightedEdges={liveHighlight?.source === "guide" ? highlightedEdges : emptyEdges} onFocusHighlight={focusHighlight} onClearHighlight={clearHighlight} onRemoveHighlight={removeHighlight} />
+            <AssistantPanel onDeleteChat={deleteChat} thread={guideThread} contextRequest={{ sessionId, condition: studyCondition, trigger: "request", modelRevision: revision, taskStage: "modelling", learnerPrediction, history: workingHistory, ...conversationMemory, nodes, edges, simulationRuns: simulationRuns.slice(-6).map(toSimulationRunSummary) }} historyReady={loadedHistoryKey === `${sessionId}:${studyCondition}`} loading={interventionLoading} compacting={compacting} error={interventionError} onRequest={requestIntervention} nodes={nodes} highlightedNodes={liveHighlight?.source === "guide" ? highlightedNodes : emptyNodes} highlightedEdges={liveHighlight?.source === "guide" ? highlightedEdges : emptyEdges} onFocusHighlight={focusHighlight} onClearHighlight={clearHighlight} onRemoveHighlight={removeHighlight} />
           </ContextPanelShell>
         ) : null}
       </main>
@@ -1833,13 +1787,18 @@ function ShareDialog({ open, shareUrl, linkCopied, privacy, onCopy, onPrivacyCha
   );
 }
 
-function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, simulationSettings, onRunSimulation, open, onClose, onPlaybackChange, onRunVariant }: { result: SimulationResult | null; runs: SimulationRun[]; parameters: GraphNode[]; modelNodes: GraphNode[]; modelEdges: GraphEdge[]; simulationSettings: SimulationSettings; learnerPrediction: string; explanation: string; onPredictionChange: (value: string) => void; onExplanationChange: (value: string) => void; onRunSimulation: (settings: SimulationSettings) => void; open: boolean; onClose: () => void; onPlaybackChange: (frame: SimulationPlaybackFrame) => void; onRunVariant: (options: SimulationOptions) => void }) {
-  const [parameterId, setParameterId] = useState(parameters[0]?.id ?? "");
-  const [parameterValue, setParameterValue] = useState(() => parameters[0]?.value?.replace(/,/g, "") ?? "10");
-  const [delayValue, setDelayValue] = useState("1");
-  const [startTimeDraft, setStartTimeDraft] = useState(() => String(simulationSettings.startTime));
-  const [endTimeDraft, setEndTimeDraft] = useState(() => String(simulationSettings.endTime));
+function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, simulationSettings, onRunSimulation, open, onClose, onPlaybackChange, onRunVariant }: { result: SimulationResult | null; runs: SimulationRun[]; parameters: GraphNode[]; modelNodes: GraphNode[]; modelEdges: GraphEdge[]; simulationSettings: SimulationSettings; learnerPrediction: string; explanation: string; onPredictionChange: (value: string) => void; onExplanationChange: (value: string) => void; onRunSimulation: (settings: SimulationSettings) => void; open: boolean; onClose: () => void; onPlaybackChange: (frame: SimulationPlaybackFrame) => void; onRunVariant: (variation: SimulationVariation) => void }) {
+  const runControls = useMemo(() => listSimulationParameters(modelNodes, modelEdges), [modelNodes, modelEdges]);
+  // Sensitivity runs vary constants; a model with no constants falls back to every variable.
+  const parameterChoices = useMemo(() => runControls.parameters.length ? parameters.filter((node) => runControls.parameters.some((parameter) => parameter.id === node.id)) : parameters, [parameters, runControls.parameters]);
+  const [parameterId, setParameterId] = useState(parameterChoices[0]?.id ?? "");
+  const [parameterValue, setParameterValue] = useState(() => parameterChoices[0]?.equation?.trim() || parameterChoices[0]?.value?.replace(/,/g, "") || "10");
+  const [delayId, setDelayId] = useState(runControls.delays[0]?.id ?? "");
+  const [delayValue, setDelayValue] = useState(() => runControls.delays[0] ? String(runControls.delays[0].value) : "1");
+  const [startTimeDraft, setStartTimeDraft] = useState(() => String(simulationSettings.initialTime));
+  const [endTimeDraft, setEndTimeDraft] = useState(() => String(simulationSettings.finalTime));
   const [timeStepDraft, setTimeStepDraft] = useState(() => String(simulationSettings.timeStep));
+  const [savePerDraft, setSavePerDraft] = useState(() => String(simulationSettings.savePer));
   const [timeUnitDraft, setTimeUnitDraft] = useState(simulationSettings.timeUnit ?? "");
   const [settingsError, setSettingsError] = useState("");
   const [playbackIndex, setPlaybackIndex] = useState(0);
@@ -1889,12 +1848,15 @@ function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, sim
   const simulationResult = result;
   const isCausalLoop = simulationResult.mode === "cld";
   const chartRuns: Array<SimulationResult & { variantLabel: string; runId?: string }> = runs.length ? runs : [{ ...result, variantLabel: "Current run" }];
+  const currentRun = runs.at(-1);
   const stockSeries = result.series.filter((series) => series.kind === "stock");
   const primaryStockSeries = stockSeries[0];
   const canCompare = !result.errors.length && !isCausalLoop && stockSeries.length > 0;
   const canAnimate = !result.errors.length && result.points.length > 1;
-  const activeParameterId = parameters.some((parameter) => parameter.id === parameterId) ? parameterId : parameters[0]?.id ?? "";
-  const activeParameter = parameters.find((parameter) => parameter.id === activeParameterId);
+  const activeParameterId = parameterChoices.some((parameter) => parameter.id === parameterId) ? parameterId : parameterChoices[0]?.id ?? "";
+  const activeParameter = parameterChoices.find((parameter) => parameter.id === activeParameterId);
+  const activeDelayId = runControls.delays.some((delay) => delay.id === delayId) ? delayId : runControls.delays[0]?.id ?? "";
+  const activeDelay = runControls.delays.find((delay) => delay.id === activeDelayId);
   const formatter = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
   const lastPlaybackIndex = Math.max(result.points.length - 1, 0);
   const activePlaybackIndex = Math.min(playbackIndex, lastPlaybackIndex);
@@ -1939,13 +1901,15 @@ function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, sim
   function runDelayVariant() {
     const value = Number(delayValue);
     if (!Number.isFinite(value) || value < 0) return;
-    onRunVariant({ delay: value });
+    // A named delay parameter is varied in the model; without one, the legacy global flow delay applies.
+    onRunVariant(activeDelay ? { delayId: activeDelay.id, delayValue: value } : { globalDelay: value });
   }
 
   function runWithSettings() {
     const startTime = Number(startTimeDraft);
     const endTime = Number(endTimeDraft);
     const timeStep = Number(timeStepDraft);
+    const savePer = Number(savePerDraft);
     if (!Number.isFinite(startTime)) {
       setSettingsError("Initial time must be a valid number.");
       return;
@@ -1955,20 +1919,24 @@ function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, sim
       return;
     }
     const duration = endTime - startTime;
-    if (duration > 240) {
-      setSettingsError("The simulation window cannot exceed 240 time units.");
+    if (duration > MAX_SIMULATION_WINDOW) {
+      setSettingsError(`The simulation window cannot exceed ${MAX_SIMULATION_WINDOW} time units.`);
       return;
     }
-    if (!Number.isFinite(timeStep) || timeStep < 0.1 || timeStep > duration) {
-      setSettingsError("Time step must be between 0.1 and the simulation window.");
+    if (!Number.isFinite(timeStep) || timeStep <= 0 || timeStep > duration) {
+      setSettingsError("Time step must be greater than zero and no longer than the simulation window.");
       return;
     }
-    if (Math.round(duration / timeStep) > MAX_SIMULATION_STEPS) {
-      setSettingsError("Use a larger time step so the run stays within 240 steps.");
+    if (!Number.isFinite(savePer) || savePer < timeStep || Math.abs(Math.round(savePer / timeStep) * timeStep - savePer) > 1e-9) {
+      setSettingsError("Save every must be a whole multiple of the time step.");
+      return;
+    }
+    if (Math.round(duration / savePer) > MAX_SIMULATION_POINTS) {
+      setSettingsError(`Use a larger save interval so the run keeps at most ${MAX_SIMULATION_POINTS} points.`);
       return;
     }
     setSettingsError("");
-    onRunSimulation({ startTime, endTime, timeStep, timeUnit: timeUnitDraft || undefined });
+    onRunSimulation({ initialTime: startTime, finalTime: endTime, timeStep, savePer, timeUnit: timeUnitDraft || undefined });
   }
 
   return (
@@ -2000,7 +1968,7 @@ function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, sim
           ) : null}
 
           <div className="simulation-settings">
-            <div className="simulation-variation-heading"><span className="eyebrow">Global run settings</span><span>Up to 240 steps</span></div>
+            <div className="simulation-variation-heading"><span className="eyebrow">Global run settings</span><span>Up to {MAX_SIMULATION_WINDOW} time units</span></div>
             <p className="simulation-section-copy">Set the {isCausalLoop ? "replay window and interval" : "simulation window and update interval"} before you run. Comparisons use these same settings.</p>
             <div className="simulation-settings-grid">
               <div className="simulation-settings-field">
@@ -2013,7 +1981,11 @@ function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, sim
               </div>
               <div className="simulation-settings-field">
                 <label htmlFor="simulation-time-step">Time step</label>
-                <Input id="simulation-time-step" type="number" min="0.1" step="0.1" inputMode="decimal" value={timeStepDraft} onChange={(event) => setTimeStepDraft(event.target.value)} aria-describedby="simulation-settings-help" />
+                <Input id="simulation-time-step" type="number" min="0.01" step="0.05" inputMode="decimal" value={timeStepDraft} onChange={(event) => setTimeStepDraft(event.target.value)} aria-describedby="simulation-settings-help" />
+              </div>
+              <div className="simulation-settings-field">
+                <label htmlFor="simulation-save-per">Save every</label>
+                <Input id="simulation-save-per" type="number" min="0.01" step="0.05" inputMode="decimal" value={savePerDraft} onChange={(event) => setSavePerDraft(event.target.value)} aria-describedby="simulation-settings-help" />
               </div>
               <Button type="button" size="sm" variant="dark" className="simulation-settings-button" onClick={runWithSettings}>{isCausalLoop ? "Run replay" : "Run simulation"}</Button>
             </div>
@@ -2021,10 +1993,10 @@ function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, sim
               <label htmlFor="simulation-time-unit">Time unit</label>
               <select id="simulation-time-unit" className="h-10 rounded-lg border border-mist bg-white px-3 text-sm" value={timeUnitDraft} onChange={(event) => setTimeUnitDraft(event.target.value)}>
                 <option value="">Infer from model units</option>
-                {["second", "minute", "hour", "day", "month", "year", "time"].map((unit) => <option key={unit} value={unit}>{unit}</option>)}
+                {["second", "minute", "hour", "day", "week", "month", "year", "time"].map((unit) => <option key={unit} value={unit}>{unit}</option>)}
               </select>
             </div>
-            {settingsError ? <p className="simulation-settings-error" id="simulation-settings-help" role="alert">{settingsError}</p> : <p className="simulation-settings-help" id="simulation-settings-help">The current run covers {formatter.format(result.points[0]?.time ?? 0)} to {formatter.format(result.points.at(-1)?.time ?? result.duration)} with a Δt of {formatter.format(result.timeStep)}.{isCausalLoop ? " This controls the replay pace." : " Integration method: Euler."}</p>}
+            {settingsError ? <p className="simulation-settings-error" id="simulation-settings-help" role="alert">{settingsError}</p> : <p className="simulation-settings-help" id="simulation-settings-help">The current run covers {formatter.format(result.points[0]?.time ?? 0)} to {formatter.format(result.points.at(-1)?.time ?? result.duration)} with a Δt of {formatter.format(result.timeStep)}{result.settings.savePer !== result.timeStep ? `, saved every ${formatter.format(result.settings.savePer)}` : ""}.{isCausalLoop ? " This controls the replay pace." : " Integration method: Euler."}</p>}
           </div>
 
           {canCompare ? <div className="simulation-variation-panel">
@@ -2033,8 +2005,8 @@ function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, sim
         <div className="simulation-variation-row">
           <div className="simulation-variation-control">
             <label htmlFor="simulation-parameter">Variable to test</label>
-            <select id="simulation-parameter" className="simulation-select" value={activeParameterId} onChange={(event) => setParameterId(event.target.value)} disabled={!canCompare || !parameters.length}>
-              {parameters.length ? parameters.map((parameter) => <option key={parameter.id} value={parameter.id}>{parameter.label}{parameter.units ? ` · ${parameter.units}` : ""}</option>) : <option value="">No variables available</option>}
+            <select id="simulation-parameter" className="simulation-select" value={activeParameterId} onChange={(event) => { setParameterId(event.target.value); const next = parameterChoices.find((parameter) => parameter.id === event.target.value); if (next) setParameterValue(next.equation?.trim() || next.value?.replace(/,/g, "") || ""); }} disabled={!canCompare || !parameterChoices.length}>
+              {parameterChoices.length ? parameterChoices.map((parameter) => <option key={parameter.id} value={parameter.id}>{parameter.label}{parameter.units ? ` · ${parameter.units}` : ""}</option>) : <option value="">No variables available</option>}
             </select>
           </div>
           <div className="simulation-variation-control simulation-variation-control--compact">
@@ -2043,11 +2015,28 @@ function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, sim
             <Button type="button" size="sm" variant="dark" onClick={runParameterVariant} disabled={!canCompare || !activeParameterId || !parameterValue.trim()}>Run comparison</Button>
           </div>
         </div>
+        {runControls.delays.length ? <>
+        <div className="simulation-variation-row">
+          <div className="simulation-variation-control">
+            <label htmlFor="simulation-delay">Delay to test</label>
+            <select id="simulation-delay" className="simulation-select" value={activeDelayId} onChange={(event) => { setDelayId(event.target.value); const next = runControls.delays.find((delay) => delay.id === event.target.value); if (next) setDelayValue(String(next.value)); }} disabled={!canCompare}>
+              {runControls.delays.map((delay) => <option key={delay.id} value={delay.id}>{delay.label}{delay.units ? ` · ${delay.units}` : ""}</option>)}
+            </select>
+          </div>
+          <div className="simulation-variation-control simulation-variation-control--compact">
+            <label htmlFor="simulation-delay-value">Delay value{activeDelay?.units ? ` (${activeDelay.units})` : ""}</label>
+            <Input id="simulation-delay-value" inputMode="decimal" value={delayValue} onChange={(event) => setDelayValue(event.target.value)} aria-label="Delay value" />
+            <Button type="button" size="sm" variant="dark" onClick={runDelayVariant} disabled={!canCompare || !delayValue.trim()}>Run delay test</Button>
+          </div>
+        </div>
+        <p className="simulation-control-note">Changes the delay time the model uses{activeDelay ? ` (currently ${formatter.format(activeDelay.value)}${activeDelay.units ? ` ${activeDelay.units}` : ""})` : ""}. Try a shorter and a longer value and compare the overlay.</p>
+        </> : <>
         <div className="simulation-variation-row simulation-variation-row--delay">
           <div className="simulation-variation-control"><label id="simulation-delay-label">Global flow delay</label><div className="simulation-option-list" role="group" aria-labelledby="simulation-delay-label">{["1", "3", "5"].map((value) => <Button key={value} type="button" size="sm" variant={delayValue === value ? "dark" : "secondary"} aria-pressed={delayValue === value} onClick={() => setDelayValue(value)} disabled={!canCompare}>{value} {value === "1" ? "unit" : "units"}</Button>)}</div></div>
           <Button type="button" size="sm" variant="dark" onClick={runDelayVariant} disabled={!canCompare}>Run delay test</Button>
         </div>
-        <p className="simulation-control-note">Postpones all flow effects by the selected time units. This is an exploratory comparison, not a model-specific treatment or disease delay.</p>
+        <p className="simulation-control-note">Postpones all flow effects by the selected time units. Add a delay parameter (for example “Delivery delay” used by DELAY3) to vary a delay inside the model instead.</p>
+        </>}
           </div> : null}
 
 
@@ -2059,6 +2048,11 @@ function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, sim
             <div><span>Starting level{primaryStockSeries?.units ? ` (${primaryStockSeries.units})` : ""}</span><strong>{formatter.format(result.initialUsers)}</strong></div>
             <div><span>Final level{primaryStockSeries?.units ? ` (${primaryStockSeries.units})` : ""}</span><strong>{formatter.format(result.finalUsers)}</strong></div>
             <div><span>Change{primaryStockSeries?.units ? ` (${primaryStockSeries.units})` : ""}</span><strong className={result.netChange >= 0 ? "stat-positive" : "stat-negative"}>{result.netChange >= 0 ? "+" : ""}{formatter.format(result.netChange)}</strong></div>
+            {currentRun ? <>
+              <div><span>Lowest · time</span><strong>{formatter.format(currentRun.summaryMetrics.min)} · {formatter.format(currentRun.summaryMetrics.minTime)}</strong></div>
+              <div><span>Highest · time</span><strong>{formatter.format(currentRun.summaryMetrics.max)} · {formatter.format(currentRun.summaryMetrics.peakTime)}</strong></div>
+              <div><span>Overshoot</span><strong>{currentRun.summaryMetrics.overshoot > 0 ? formatter.format(currentRun.summaryMetrics.overshoot) : "None"}{currentRun.summaryMetrics.oscillating ? " · oscillates" : ""}</strong></div>
+            </> : null}
           </div>
           </> : null}
           <div className="simulation-playback" aria-label="Simulation playback">

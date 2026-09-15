@@ -85,7 +85,7 @@ describe("buildGuideMessages", () => {
   });
 
   it("asks for a prediction comparison only when a prediction and a run are both present", () => {
-    const run = [{ runId: "r1", changedVariable: "Baseline", value: 0 }];
+    const run = [{ runId: "r1", changedVariable: "Baseline", value: 0, modelRevision: 1, occurredAt: "", summaryMetrics: {} }];
     expect(buildGuideMessages(request({ learnerPrediction: "it settles", simulationRuns: run }), diagnostics).at(-1)!.content).toContain("Compare the most recent run with the learner's prediction");
     expect(buildGuideMessages(request({ learnerPrediction: "it settles" }), diagnostics).at(-1)!.content).not.toContain("Compare the most recent run");
   });
@@ -110,7 +110,7 @@ describe("buildGuideMessages", () => {
 
   it("bounds the graph and simulation runs in the context", () => {
     const many = Array.from({ length: 100 }, (_, index) => node(`n${index}`, `N${index}`, "variable"));
-    const runs = Array.from({ length: 10 }, (_, index) => ({ runId: `r${index}` }));
+    const runs = Array.from({ length: 10 }, (_, index) => ({ runId: `r${index}`, changedVariable: "Baseline", value: 0, modelRevision: 1, occurredAt: "", summaryMetrics: {} }));
     const context = guideContext(request({ nodes: many, edges: [], simulationRuns: runs }), []);
     expect(context.nodes).toHaveLength(80);
     expect(context.simulationRuns).toHaveLength(6);

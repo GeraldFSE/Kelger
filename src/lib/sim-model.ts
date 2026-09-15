@@ -424,6 +424,8 @@ export function listSimulationParameters(nodes: GraphNode[], edges: GraphEdge[])
     try { for (const name of delayTimeReferences(parseExpression(expression))) { const id = aliases.get(name); if (id) delayTimeIds.add(id); } }
     catch { /* an invalid equation is reported by diagnostics, not here */ }
   }
-  const delays = parameters.filter((parameter) => delayTimeIds.has(parameter.id) || DELAY_NAME.test(parameter.label));
+  // Delays read by a delay function come first so the run control defaults to the one that shapes the dynamics.
+  const delays = parameters.filter((parameter) => delayTimeIds.has(parameter.id) || DELAY_NAME.test(parameter.label))
+    .sort((left, right) => Number(delayTimeIds.has(right.id)) - Number(delayTimeIds.has(left.id)));
   return { parameters, delays };
 }

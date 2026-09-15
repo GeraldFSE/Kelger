@@ -63,11 +63,11 @@ describe("normalizeGuideRequest", () => {
     const result = normalizeGuideRequest({
       ...valid,
       diagnostics: [{ code: "simulation_error", severity: "error", message: "boom", nodeIds: [], linkIds: [] }, { bad: true }],
-      simulationRuns: Array.from({ length: 9 }, (_, index) => ({ runId: `r${index}` })),
+      simulationRuns: Array.from({ length: 9 }, (_, index) => ({ runId: `r${index}`, changedVariable: "Baseline", value: 0, modelRevision: 1, occurredAt: "", summaryMetrics: {} })),
     });
     expect(result?.diagnostics).toEqual([{ code: "simulation_error", severity: "error", message: "boom", nodeIds: [], linkIds: [] }]);
     expect(result?.simulationRuns).toHaveLength(6);
-    expect(result?.simulationRuns?.[0]).toEqual({ runId: "r3" });
+    expect(result?.simulationRuns?.[0]).toMatchObject({ runId: "r3" });
   });
 });
 
@@ -84,5 +84,18 @@ describe("isDirectAnswerRequest", () => {
     expect(isDirectAnswerRequest("show the correct model")).toBe(true);
     expect(isDirectAnswerRequest("what should I look at next?")).toBe(false);
     expect(isDirectAnswerRequest(undefined)).toBe(false);
+  });
+});
+
+describe("normalizeSimulationRuns", () => {
+  it("keeps only summary fields and finite numeric metrics", async () => {
+    const { normalizeSimulationRuns } = await import("@/lib/guide");
+    const runs = normalizeSimulationRuns([
+      { runId: "r1", kind: "delay", changedVariable: "Delivery delay", value: 6, modelRevision: 3, occurredAt: "2026-09-15T00:00:00.000Z", stock: "Inventory", summaryMetrics: { final: 104.3, overshoot: 9.2, oscillating: 1, bogus: "x", nan: Number.NaN }, series: [{ values: [1, 2, 3] }], errors: ["boom", 5] },
+      { runId: 7 },
+      "nope",
+    ]);
+    expect(runs).toEqual([{ runId: "r1", kind: "delay", changedVariable: "Delivery delay", value: 6, modelRevision: 3, occurredAt: "2026-09-15T00:00:00.000Z", stock: "Inventory", summaryMetrics: { final: 104.3, overshoot: 9.2, oscillating: 1 }, errors: ["boom"] }]);
+    expect(Object.keys(runs[0])).not.toContain("series");
   });
 });

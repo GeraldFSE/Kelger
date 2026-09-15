@@ -125,7 +125,7 @@ describe("proxy checks", () => {
   });
 
   it("simulation_focus wants a result word, stock, or changed variable", () => {
-    const runs = [{ runId: "r1", changedVariable: "Delivery delay", value: 6 }];
+    const runs = [{ runId: "r1", changedVariable: "Delivery delay", value: 6, modelRevision: 1, occurredAt: "", summaryMetrics: {} }];
     const request = { ...result({}, "c2_sim_variant").request, trigger: "simulation" as const, simulationRuns: runs };
     expect(statusOf("simulation_focus", "c2_sim_variant", { request, message: "With the longer delay the peak is higher." }).status).toBe("pass");
     expect(statusOf("simulation_focus", "c2_sim_variant", { request, message: "Check the units on your variables." }).status).toBe("fail");

@@ -21,7 +21,7 @@ describe("frozen inventory task model", () => {
   it("exposes the approved parameter and delay as run controls", () => {
     const { parameters, delays } = listSimulationParameters(inventoryTaskNodes, inventoryTaskEdges);
     expect(parameters.map((parameter) => parameter.id)).toContain(INVENTORY_TASK_VALUES.parameterId);
-    expect(delays.map((parameter) => parameter.id)).toEqual(["adjustment-time", "delivery-delay"]);
+    expect(delays.map((parameter) => parameter.id)).toEqual(["delivery-delay", "adjustment-time"]);
   });
 
   it("simulates deterministically and settles back to the target after the demand step", () => {
