@@ -1,10 +1,10 @@
 import type { GraphEdge, GraphNode } from "@/lib/demo-model";
-import { parseExpression, type Expression } from "@/lib/equation";
+import { isStatefulFunction, parseExpression, type Expression } from "@/lib/equation";
 
 type Dimension = Record<string, number>;
 export type UnitIssue = { severity: "error" | "warning"; message: string; nodeIds: string[]; linkIds: string[] };
-const aliases: Record<string, string> = { days: "day", years: "year", months: "month", hours: "hour", minutes: "minute", seconds: "second", kilograms: "kg", kilogram: "kg", dollars: "dollar", persons: "people", person: "people", dimensionless: "dmnl" };
-const times = new Set(["day", "year", "month", "hour", "minute", "second", "time"]);
+const aliases: Record<string, string> = { days: "day", weeks: "week", years: "year", months: "month", hours: "hour", minutes: "minute", seconds: "second", kilograms: "kg", kilogram: "kg", dollars: "dollar", persons: "people", person: "people", dimensionless: "dmnl" };
+const times = new Set(["day", "week", "year", "month", "hour", "minute", "second", "time"]);
 const key = (name: string) => name.trim().replace(/[^a-zA-Z0-9_]+/g, "_").replace(/^_+|_+$/g, "").toLowerCase();
 const clean = (d: Dimension): Dimension => Object.fromEntries(Object.entries(d).filter(([, n]) => Math.abs(n) > 1e-10));
 const same = (a: Dimension, b: Dimension) => JSON.stringify(Object.entries(clean(a)).sort()) === JSON.stringify(Object.entries(clean(b)).sort());
@@ -54,10 +54,10 @@ export function checkModelDimensions(nodes: GraphNode[], edges: GraphEdge[], tim
     } catch (error) { issues.push({ severity: "error", message: `${entity.label}: ${String(error instanceof Error ? error.message : error)}`, ...target(entity.id) }); }
   }
   const selectedTime = timeUnit?.trim() ? (aliases[timeUnit.trim().toLowerCase()] ?? timeUnit.trim().toLowerCase()) : [...usedTimes][0] ?? "time";
-  if (!times.has(selectedTime)) issues.push({ severity: "error", message: "Time unit must be second, minute, hour, day, month, year or time.", nodeIds: [], linkIds: [] });
+  if (!times.has(selectedTime)) issues.push({ severity: "error", message: "Time unit must be second, minute, hour, day, week, month, year or time.", nodeIds: [], linkIds: [] });
   if ([...usedTimes].some((t) => t !== selectedTime)) issues.push({ severity: "error", message: `Mixed time units: use ${selectedTime} consistently. Automatic time-unit conversion is not supported.`, nodeIds: [], linkIds: [] });
   const time = { [selectedTime]: 1 };
-  for (const name of ["time", "dt", "time_step"]) units.set(name, time);
+  for (const name of ["time", "dt", "time_step", "initial_time", "final_time", "saveper"]) units.set(name, time);
 
   const requireSame = (a: Dimension | null, b: Dimension | null) => {
     if (a && b && !same(a, b)) throw new Error("Incompatible dimensions in equation");
@@ -81,8 +81,19 @@ export function checkModelDimensions(nodes: GraphNode[], edges: GraphEdge[], tim
       }
       return a || b ? combine(a ?? {}, b ?? {}, tree.op === "/" ? -1 : 1) : null;
     }
-    const args = tree.args.map(infer), [a, b, c] = args;
+    const args = tree.args.map(infer), [a, b, c, d] = args;
     if (["IF", "IF_THEN_ELSE"].includes(tree.name)) { requireSame(a, {}); return requireSame(b, c); }
+    // Level-based functions return the input's units; the delay time is a time and any initial value matches the input.
+    if (isStatefulFunction(tree.name)) { requireSame(b, time); return requireSame(a, c ?? null); }
+    if (tree.name === "ZIDZ") return a || b ? combine(a ?? {}, b ?? {}, -1) : null;
+    if (tree.name === "XIDZ") return requireSame(a || b ? combine(a ?? {}, b ?? {}, -1) : null, c);
+    if (tree.name === "POWER") {
+      requireSame(b, {});
+      if (a && Object.keys(a).length && tree.args[1].kind !== "number") throw new Error("Dimensioned powers require a constant exponent");
+      return a ? Object.fromEntries(Object.entries(a).map(([u, p]) => [u, p * (tree.args[1].kind === "number" ? tree.args[1].value : 1)])) : null;
+    }
+    if (tree.name === "PULSE_TRAIN") { for (const arg of [a, b, c, d]) requireSame(arg, time); return {}; }
+    if (tree.name === "LOG") { for (const arg of args) requireSame(arg, {}); return {}; }
     if (["MIN", "MAX"].includes(tree.name)) return args.reduce(requireSame, null);
     if (tree.name === "ABS") return a;
     if (tree.name === "SQRT") return a ? Object.fromEntries(Object.entries(a).map(([u, p]) => [u, p / 2])) : null;

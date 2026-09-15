@@ -25,6 +25,16 @@ describe("SFD functions", () => {
     expect(at("2^3^2", 0)).toBe(512);
     expect(checkExpression("IF(1, 3, UNKNOWN_FUNCTION(2))", []).ok).toBe(false);
   });
+  it("supports PULSE TRAIN, ZIDZ/XIDZ, POWER, LOG with a base and rejects stateful functions outside a run", () => {
+    expect([0, 1, 2, 3, 4, 5, 6].map((t) => at("PULSE TRAIN(1, 1, 2, 5)", t))).toEqual([0, 1, 0, 1, 0, 1, 0]);
+    expect(at("ZIDZ(4, 0) + XIDZ(4, 0, 9) + ZIDZ(4, 2)", 0)).toBe(11);
+    expect(at("POWER(3, 2) + LOG(100, 10) + LOG(EXP(1))", 0)).toBeCloseTo(12);
+    expect(() => at("4 / 0", 0)).toThrow(expect.objectContaining({ code: "division_by_zero" }));
+    expect(() => at("nope", 0)).toThrow(expect.objectContaining({ code: "unknown_variable" }));
+    expect(() => at("DELAY FIXED(1, 2, 3)", 0)).toThrow("can only be used inside a simulation run");
+    expect(checkExpression("DELAY1(a, b) + SMOOTH3(a, 2)", ["a", "b"]).ok).toBe(true);
+    expect(checkExpression("PULSE TRAIN(1, 2)", []).ok).toBe(false);
+  });
   it("imports the example and produces the documented stock levels", () => {
     const parsed = parseSessionFile(sample);
     if (!parsed.ok) throw new Error(parsed.error);

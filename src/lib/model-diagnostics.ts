@@ -1,5 +1,5 @@
 import { canCreateFlowConnection, isPhysicalFlowConnection, type GraphEdge, type GraphNode } from "@/lib/demo-model";
-import { checkExpression, normalizeIdentifier } from "@/lib/simulation";
+import { checkExpression, normalizeIdentifier, type SimulationIssue } from "@/lib/simulation";
 import { checkModelDimensions } from "@/lib/dimensions";
 
 /**
@@ -294,7 +294,18 @@ export function diagnoseModel(nodes: GraphNode[], edges: GraphEdge[]): Diagnosti
   return sortDiagnostics(diagnostics).slice(0, MAX_DIAGNOSTICS);
 }
 
-/** Converts simulation-run error strings into diagnostics so they share one channel. */
+/** Converts structured simulation issues into diagnostics; the element IDs come from the engine, not from label matching. */
+export function simulationIssueDiagnostics(issues: SimulationIssue[]): Diagnostic[] {
+  return issues.filter((issue) => issue.severity === "error").slice(0, 8).map((issue) => ({
+    code: "simulation_error",
+    severity: "error",
+    message: issue.message,
+    nodeIds: [...new Set(issue.nodeIds)].slice(0, 8),
+    linkIds: [...new Set(issue.linkIds)].slice(0, 8),
+  }));
+}
+
+/** Converts simulation-run error strings into diagnostics so they share one channel (legacy string path). */
 export function simulationErrorDiagnostics(errors: string[], nodes: GraphNode[] = [], edges: GraphEdge[] = []): Diagnostic[] {
   const elements = [
     ...nodes.map((node) => ({ id: node.id, label: node.label.trim(), kind: "node" as const })),
