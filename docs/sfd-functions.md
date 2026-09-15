@@ -166,6 +166,11 @@ as model notes. Codes: `missing_stock`, `missing_name`, `duplicate_name`,
 
 ## Runs, variations and summary metrics
 
+The Studio header offers three run kinds — `simulate`, `slider` (re-run on
+every parameter slider change) and `sensitivity` (a batch across a parameter
+range). Only `simulate` runs today; the other two are wired to the same
+dispatcher and report "not available yet".
+
 `simulate(nodes, edges, settings, variation)` runs one labelled variation:
 `{ parameterId, parameterValue }`, `{ delayId, delayValue }`, or `{ globalDelay }`.
 `createSimulationRun` wraps a result with `runId`, `kind` (`base` /

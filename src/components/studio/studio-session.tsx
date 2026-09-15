@@ -6,7 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { configureCloudProject, recordStudyEvent, loadCloudProject, watchCloud, type CloudProject } from "@/lib/cloud-projects";
 import Link from "next/link";
 import type { Connection } from "@xyflow/react";
-import { ArrowRightLeft, ArrowUpRight, Circle, CircleAlert, CircleHelp, Cloud, LoaderCircle, Maximize2, Menu, MousePointer2, Pause, Play, Redo2, RotateCcw, Sparkles, Square, Undo2, X } from "lucide-react";
+import { ArrowRightLeft, ArrowUpRight, ChartNoAxesColumn, Circle, CircleAlert, CircleHelp, Cloud, LoaderCircle, Maximize2, Menu, MousePointer2, Pause, Play, Redo2, RotateCcw, Sparkles, Square, StepForward, Undo2, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { useAuth } from "@/app/providers";
@@ -57,6 +57,13 @@ function createTurnId() {
 type NodeScreenRect = { x: number; y: number; width: number; height: number };
 type NodeMenu = { nodeId: string; x: number; y: number };
 type EdgeMenu = { edgeId: string; x: number; y: number; mode: "edit" | "context" };
+/** The three run buttons in the header, after Vensim's Simulate / SyntheSim / Sensitivity toolbar. */
+type SimulationRunKind = "simulate" | "slider" | "sensitivity";
+const SIMULATION_RUN_COPY: Record<SimulationRunKind, { label: string; hint: string }> = {
+  simulate: { label: "Simulate", hint: "Run the model once with the current settings." },
+  slider: { label: "Simulate on each slider change", hint: "Re-run automatically whenever a parameter slider changes." },
+  sensitivity: { label: "Simulate on sensitivity", hint: "Run many simulations across a parameter range." },
+};
 type PendingConnection = { from: string; to: string; x: number; y: number };
 
 const HOTKEY_GROUPS = [
@@ -1273,7 +1280,20 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     setSimulationOpen(true);
   }
 
-  function runSimulation() {
+  /** Single dispatch point for the header's run buttons. */
+  function startSimulationRun(kind: SimulationRunKind) {
+    if (kind === "slider") {
+      // TODO: re-run the model on every parameter slider change (SyntheSim).
+      announce(`${SIMULATION_RUN_COPY.slider.label} is not available yet`);
+      toast.info(`${SIMULATION_RUN_COPY.slider.label} is not available yet.`);
+      return;
+    }
+    if (kind === "sensitivity") {
+      // TODO: run a batch of simulations across a parameter range and overlay them.
+      announce(`${SIMULATION_RUN_COPY.sensitivity.label} is not available yet`);
+      toast.info(`${SIMULATION_RUN_COPY.sensitivity.label} is not available yet.`);
+      return;
+    }
     if (isSimulating) return;
     setIsSimulating(true);
     simulationTimerRef.current = window.setTimeout(() => {
@@ -1488,7 +1508,20 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
             <span className="t-tt" id="studio-tooltip-shortcuts" role="tooltip"><span>Keyboard shortcuts</span><Kbd className="tooltip-kbd">?</Kbd></span>
           </span>
           <Button size="sm" variant="secondary" onClick={openShareDialog}>Share</Button>
-          <Button className="studio-simulate-button" size="sm" variant="dark" onClick={runSimulation} disabled={isSimulating}> {isSimulating ? <LoaderCircle className="spin-icon" size={14} /> : null} {isSimulating ? "Running" : "Simulate"}</Button>
+          <div className="studio-run-group" role="group" aria-label="Simulation runs">
+            {(["simulate", "slider", "sensitivity"] as const).map((kind) => {
+              const copy = SIMULATION_RUN_COPY[kind];
+              const running = kind === "simulate" && isSimulating;
+              return (
+                <span key={kind} className="t-tt-wrap">
+                  <Button type="button" variant={kind === "simulate" ? "dark" : "ghost"} size="icon" className={`studio-run-button t-tt-trigger${kind === "simulate" ? " studio-run-button--primary" : ""}`} onClick={() => startSimulationRun(kind)} disabled={running} aria-label={running ? "Running simulation" : copy.label} aria-describedby={`studio-tooltip-run-${kind}`}>
+                    {running ? <LoaderCircle className="spin-icon" size={15} aria-hidden="true" /> : kind === "simulate" ? <Play aria-hidden="true" size={15} strokeWidth={2} /> : kind === "slider" ? <StepForward aria-hidden="true" size={15} strokeWidth={2} /> : <ChartNoAxesColumn aria-hidden="true" size={15} strokeWidth={2} />}
+                  </Button>
+                  <span className="t-tt" id={`studio-tooltip-run-${kind}`} role="tooltip"><span>{copy.label}</span><span className="tooltip-hint">{copy.hint}</span></span>
+                </span>
+              );
+            })}
+          </div>
           <UserMenu />
         </div>
       </header>

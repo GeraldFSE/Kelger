@@ -1776,12 +1776,19 @@ button {
   from { opacity: 0; transform: translate(-50%, -3px) scale(.98); }
   to { opacity: 1; transform: translate(-50%, 0) scale(1); }
 }
-.studio-header-actions .studio-simulate-button,
-.studio-header-actions .studio-simulate-button:hover {
+/* Three run buttons after Vensim's toolbar: Simulate, Simulate on each slider change, Simulate on sensitivity. */
+.studio-header-actions .studio-run-group { display: inline-flex; align-items: center; gap: .25rem; }
+.studio-header-actions .studio-run-button { width: 2.1rem; height: 2.1rem; border: 1px solid var(--mist); border-radius: .55rem; background: var(--panel); color: var(--ink); }
+.studio-header-actions .studio-run-button:hover { background: #f3f3f3; }
+.studio-header-actions .studio-run-button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.studio-header-actions .studio-run-button--primary,
+.studio-header-actions .studio-run-button--primary:hover {
   border-color: #1f1f1f;
   background: #1f1f1f;
   color: #fff;
 }
+.studio-header-actions .studio-run-button[disabled] { opacity: .7; }
+.t-tt .tooltip-hint { display: block; margin-top: .15rem; color: rgba(255,255,255,.75); font-weight: 500; }
 
 @media (max-width: 680px) {
   .studio-app .react-flow__controls {
@@ -1803,14 +1810,8 @@ button {
     max-width: calc(100vw - 2rem);
     text-align: left;
   }
-  .studio-header-actions .studio-simulate-button {
-    display: inline-flex !important;
-    width: auto;
-    min-width: 5.8rem;
-    padding-right: .7rem;
-    padding-left: .7rem;
-    font-size: .68rem;
-  }
+  .studio-header-actions .studio-run-group { display: inline-flex !important; }
+  .studio-header-actions .studio-run-button { width: 2rem; height: 2rem; }
 }
 
 /* Presence avatars stay circular even when the compact header applies icon-button sizing. */
