@@ -86,7 +86,9 @@ export function parseSessionFile(input: unknown): { ok: true; value: ParsedSessi
     const { id, from, to, kind, polarity, label, units, equation, connectionStyle } = rawEdge;
     if (typeof id !== "string" || !id.trim()) return invalid(`arrow ${index + 1} needs an ID.`);
     if (edgeIds.has(id)) return invalid(`arrow ID "${id}" is repeated.`);
-    if (typeof from !== "string" || !nodeIds.has(from) || typeof to !== "string" || !nodeIds.has(to)) return invalid(`arrow "${id}" points to a missing node.`);
+    // A causal arrow may end on a flow (by the flow's id); flows themselves must join nodes.
+    const targetOk = typeof to === "string" && (nodeIds.has(to) || (kind !== "flow" && input.edges.some((candidate) => isRecord(candidate) && candidate.id === to && candidate.kind === "flow")));
+    if (typeof from !== "string" || !nodeIds.has(from) || !targetOk) return invalid(`arrow "${id}" points to a missing node.`);
     if (from === to) return invalid(`arrow "${id}" cannot point to itself.`);
     const pair = `${from}→${to}`;
     if (kind !== undefined && (typeof kind !== "string" || !EDGE_KINDS.has(kind as GraphEdgeKind))) return invalid(`arrow "${id}" has an unsupported type.`);

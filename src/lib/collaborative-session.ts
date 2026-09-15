@@ -646,9 +646,10 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
     const ids = new Set(nodeIds);
     if (!ids.size) return;
     const nextNodes = nodes.filter((node) => !ids.has(node.id));
+    const removedFlowIds = new Set(edges.filter((edge) => ids.has(edge.from) || ids.has(edge.to)).map((edge) => edge.id));
     if (nextNodes.length === nodes.length) return;
     recordLocalHistory();
-    const nextEdges = edges.filter((edge) => !ids.has(edge.from) && !ids.has(edge.to));
+    const nextEdges = edges.filter((edge) => !ids.has(edge.from) && !ids.has(edge.to) && !removedFlowIds.has(edge.to));
     const operation = createOperation({
       id: createId("op"),
       sessionId,
@@ -667,7 +668,8 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
     const { nodes, edges } = snapshotRef.current ?? fallbackSnapshot;
     const ids = new Set(edgeIds);
     if (!ids.size) return;
-    const nextEdges = edges.filter((edge) => !ids.has(edge.id));
+    // An arrow that ends on a deleted flow goes with it.
+    const nextEdges = edges.filter((edge) => !ids.has(edge.id) && !ids.has(edge.to));
     if (nextEdges.length === edges.length) return;
     recordLocalHistory();
     const operation = createOperation({

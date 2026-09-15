@@ -13,7 +13,7 @@ import { useAuth } from "@/app/providers";
 import { PresenceAvatarGlyph } from "@/components/presence-avatar";
 import { UserMenu } from "@/components/site-nav";
 import { AssistantPanel, type GuideTurn } from "@/components/studio/assistant-panel";
-import { GraphCanvas } from "@/components/studio/graph-canvas";
+import { flowIdFromValve, GraphCanvas } from "@/components/studio/graph-canvas";
 import { SimulationChart } from "@/components/studio/simulation-chart";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -783,7 +783,13 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   function createConnection(from: string, to: string, position: { x: number; y: number }, mode: "link" | "flow") {
     const sourceNode = nodes.find((node) => node.id === from);
     const targetNode = nodes.find((node) => node.id === to);
-    if (!sourceNode || !targetNode) return;
+    // A causal arrow may end on a flow's valve: an information link into the rate.
+    const targetFlow = !targetNode && mode === "link" ? edges.find((edge) => edge.id === to && edge.kind === "flow") : undefined;
+    if (!sourceNode || (!targetNode && !targetFlow)) return;
+    if (targetFlow && (sourceNode.kind === "cloud" || targetFlow.from === from || targetFlow.to === from)) {
+      announce("Connect a variable to the flow, not the stock or cloud it already joins");
+      return;
+    }
     if (edges.some((edge) => edge.from === from && edge.to === to)) {
       setPendingConnection(null);
       setPendingLinkId(null);
@@ -815,7 +821,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
       return;
     }
 
-    if (isPhysicalFlowConnection(sourceNode, targetNode)) {
+    if (targetNode && isPhysicalFlowConnection(sourceNode, targetNode)) {
       addEdge({ id: `${from}-${to}`, from, to });
       setPendingConnection(null);
       setPendingLinkId(null);
@@ -904,7 +910,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
 
   function handleConnect(connection: Connection) {
     const source = connection.source;
-    const target = connection.target;
+    const target = connection.target ? (flowIdFromValve(connection.target) ?? connection.target) : null;
     if (!source || !target || source === target) return;
     const targetElement = document.querySelector<HTMLElement>(`.react-flow__node[data-id="${target}"]`);
     const targetBounds = targetElement?.getBoundingClientRect();
@@ -1126,6 +1132,10 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   function openEdgeEditor(edgeId: string, position: { x: number; y: number }, mode: EdgeMenu["mode"] = "edit") {
     const edge = edges.find((item) => item.id === edgeId);
     if (!edge) return;
+    if (activeTool === "link" && pendingLinkId && edge.kind === "flow" && mode === "edit") {
+      createConnection(pendingLinkId, edge.id, { x: position.x + 16, y: position.y + 16 }, "link");
+      return;
+    }
     const isAssistantErrorEdge = (ASSISTANT_FEATURE_ENABLED && studyCondition === "integrated_ai") && assistantErrorEdgeIds.includes(edgeId);
     setSelectedId("");
     setSelectedEdgeId(edgeId);
@@ -1575,7 +1585,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
             onClose={() => setPanelOpen(false)}
           >
             {effectiveContextPanel === "inspector" && inspectableNode ? <InspectorPanel key={inspectableNode.id} node={inspectableNode} errors={errorMessagesByNode.get(inspectableNode.id) ?? []} unitIssues={unitIssuesByElement.get(inspectableNode.id) ?? []} equationIssues={equationIssuesByElement.get(inspectableNode.id) ?? []} unitSuggestion={inspectableNode.kind === "stock" && !inspectableNode.units?.trim() ? suggestStockUnits(inspectableNode, nodes, edges) : null} nodes={nodes} edges={edges} canOfferGuide={(ASSISTANT_FEATURE_ENABLED && studyCondition === "integrated_ai")} onOpenGuide={openAssistant} onUpdateNode={updateNode} onRename={saveNodeLabel} /> : null}
-            {effectiveContextPanel === "inspector" && selectedEdge && !inspectableNode ? <EdgeInspectorPanel key={selectedEdge.id} edge={selectedEdge} errors={errorMessagesByEdge.get(selectedEdge.id) ?? []} nodes={nodes} /> : null}
+            {effectiveContextPanel === "inspector" && selectedEdge && !inspectableNode ? <EdgeInspectorPanel key={selectedEdge.id} edge={selectedEdge} errors={errorMessagesByEdge.get(selectedEdge.id) ?? []} nodes={nodes} edges={edges} /> : null}
             {effectiveContextPanel === "issues" ? <IssuesPanel diagnostics={diagnostics} onFocus={focusDiagnostic} /> : null}
           </ContextPanelShell>
         ) : null}
@@ -2630,9 +2640,10 @@ function InspectorPanel({ node, errors, unitIssues = [], equationIssues = [], un
   );
 }
 
-function EdgeInspectorPanel({ edge, errors, nodes }: { edge: GraphEdge; errors: string[]; nodes: GraphNode[] }) {
+function EdgeInspectorPanel({ edge, errors, nodes, edges = [] }: { edge: GraphEdge; errors: string[]; nodes: GraphNode[]; edges?: GraphEdge[] }) {
   const source = nodes.find((node) => node.id === edge.from)?.label ?? edge.from;
-  const target = nodes.find((node) => node.id === edge.to)?.label ?? edge.to;
+  const targetFlow = edges.find((candidate) => candidate.id === edge.to && candidate.kind === "flow");
+  const target = nodes.find((node) => node.id === edge.to)?.label ?? (targetFlow ? `${targetFlow.label?.trim() || "Flow"} (flow)` : edge.to);
   return (
     <div className="inspector-panel">
       <div className="inspector-head">
