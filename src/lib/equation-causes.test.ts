@@ -31,3 +31,17 @@ describe("equation causes", () => {
     expect(structuralNetFlow({ ...inventory, id: "lonely" }, inventoryTaskNodes, inventoryTaskEdges)).toBe("");
   });
 });
+
+describe("variable causes", () => {
+  it("lists the variable itself, the nodes pointing into it, then other equation references", async () => {
+    const { variableCauses } = await import("@/lib/equation-causes");
+    const orderRate = inventoryTaskNodes.find((node) => node.id === "order-rate")!;
+    const causes = variableCauses(orderRate, inventoryTaskNodes, inventoryTaskEdges);
+    expect(causes[0]).toEqual({ id: "order-rate", label: "Order rate", role: "self" });
+    expect(causes.filter((cause) => cause.role === "input").map((cause) => cause.id)).toEqual(["customer-demand", "target-inventory", "inventory", "adjustment-time"]);
+    // Everything the equation reads is already pointed in by an arrow, so nothing is added as a plain reference.
+    expect(causes.filter((cause) => cause.role === "reference")).toEqual([]);
+    const lonely = variableCauses(inventoryTaskNodes.find((node) => node.id === "base-demand")!, inventoryTaskNodes, inventoryTaskEdges);
+    expect(lonely).toEqual([{ id: "base-demand", label: "Base demand", role: "self" }]);
+  });
+});

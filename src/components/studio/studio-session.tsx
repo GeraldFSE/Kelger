@@ -33,7 +33,7 @@ import { diagnoseModel, simulationIssueDiagnostics, type Diagnostic } from "@/li
 import { createSessionFile, parseSessionFile } from "@/lib/session-file";
 import { readLocalModelSettings, setLocalSessionPrivacy, updateLocalSessionParticipants, writeLocalModelSettings, type SessionPerson } from "@/lib/session-registry";
 import { flowQuantityOptions, inferModelTimeUnit, joinFlowUnits, splitFlowUnits, stockUnitOptions, suggestFlowUnits, suggestStockUnits } from "@/lib/unit-suggestions";
-import { equationCauses, stockCauses, structuralNetFlow, type Cause } from "@/lib/equation-causes";
+import { equationCauses, stockCauses, structuralNetFlow, variableCauses, type Cause } from "@/lib/equation-causes";
 import { initialOverrides, runSynthesim, sliderRange, type SynthesimResult } from "@/lib/synthesim";
 import { DEFAULT_MODEL_SETTINGS, fromSimulationSettings, parseModelSettings, TIME_STEP_OPTIONS, TIME_UNITS, toModelSettingsDraft, toSimulationSettings, validateModelSettings, type ModelSettingsDraft, type ModelSettingsField } from "@/lib/model-settings";
 import { TimeBoundsFields } from "@/components/studio/time-bounds-fields";
@@ -2473,7 +2473,7 @@ function UnitChoice({ id, value, options, placeholder, ariaLabel, invalid, descr
 function EquationEditor({ idPrefix, name, onNameChange, unitsField, prefix, equation, placeholder, onEquationChange, onEquationCommit, equationHelp, equationIssues = [], causes, showCauses = true, children }: { idPrefix: string; name: string; onNameChange: (label: string) => void; unitsField: ReactNode; prefix: string; equation: string; placeholder?: string; onEquationChange: (value: string) => void; onEquationCommit: () => void; equationHelp?: ReactNode; equationIssues?: string[]; causes: Cause[]; showCauses?: boolean; children?: ReactNode }) {
   const [nameDraft, setNameDraft] = useState(name);
   const equationRef = useRef<HTMLTextAreaElement>(null);
-  const roleLabel: Record<Cause["role"], string> = { stock: "this stock", inflow: "inflow", outflow: "outflow", reference: "", unknown: "not in the model" };
+  const roleLabel: Record<Cause["role"], string> = { self: "this variable", stock: "this stock", inflow: "inflow", outflow: "outflow", input: "points here", reference: "", unknown: "not in the model" };
 
   /** Inserts the cause's identifier (underscore form) at the caret, padded with spaces where needed. */
   function insertCause(cause: Cause) {
@@ -2579,8 +2579,8 @@ function InspectorPanel({ node, errors, unitIssues = [], equationIssues = [], un
             ? (structuralFlow ? <>Leave empty to use the diagram’s flows: <code>{structuralFlow}</code>. Type an equation to define the net rate yourself.</> : "Connect flows to this stock, or type the net rate, such as births - deaths.")
             : "Reference other elements by name with underscores for spaces (order_rate), plus TIME, + − × ÷, and functions such as MIN, IF THEN ELSE, STEP, PULSE, DELAY3 or WITH LOOKUP."}
           equationIssues={equationIssues}
-          causes={node.kind === "stock" ? stockCauses(node, nodes, edges) : equationCauses(equationDraft, nodes, edges)}
-          showCauses={node.kind === "stock" || equationCauses(equationDraft, nodes, edges).length > 0}
+          causes={node.kind === "stock" ? stockCauses(node, nodes, edges) : node.kind === "variable" ? variableCauses({ ...node, equation: equationDraft }, nodes, edges) : equationCauses(equationDraft, nodes, edges)}
+          showCauses={node.kind === "stock" || node.kind === "variable" || equationCauses(equationDraft, nodes, edges).length > 0}
         >
           {node.kind === "stock" ? (
             <div className="equation-editor-initial">

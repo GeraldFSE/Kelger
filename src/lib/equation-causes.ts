@@ -8,7 +8,7 @@ import { BUILTIN_IDENTIFIERS, normalizeIdentifier } from "@/lib/sim-model";
  * lookups over the graph so the panels stay presentational.
  */
 
-export type Cause = { id: string | null; label: string; role: "stock" | "inflow" | "outflow" | "reference" | "unknown" };
+export type Cause = { id: string | null; label: string; role: "self" | "stock" | "inflow" | "outflow" | "input" | "reference" | "unknown" };
 
 function aliases(nodes: GraphNode[], edges: GraphEdge[]) {
   const map = new Map<string, { id: string; label: string }>();
@@ -74,6 +74,26 @@ export function structuralNetFlow(stock: GraphNode, nodes: GraphNode[], edges: G
   const outflowText = outflows.map(term).join(" - ");
   if (!inflowText && !outflowText) return "";
   return outflowText ? `${inflowText || "0"} - ${outflowText}` : inflowText;
+}
+
+/** Causes shown for a variable: itself, the nodes whose causal arrows point into it, then anything else its equation reads. */
+export function variableCauses(node: GraphNode, nodes: GraphNode[], edges: GraphEdge[]): Cause[] {
+  const seen = new Set<string>([node.id]);
+  const inputs: Cause[] = [];
+  for (const edge of edges) {
+    if (edge.kind === "flow" || edge.to !== node.id || seen.has(edge.from)) continue;
+    const source = nodes.find((candidate) => candidate.id === edge.from);
+    if (!source || source.kind === "cloud" || source.kind === "loop") continue;
+    seen.add(source.id);
+    inputs.push({ id: source.id, label: source.label.trim() || source.id, role: "input" });
+  }
+  const extra = equationCauses(node.equation ?? node.value, nodes, edges).filter((cause) => {
+    const key = cause.id ?? cause.label;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return [{ id: node.id, label: node.label.trim() || node.id, role: "self" }, ...inputs, ...extra];
 }
 
 /** Causes shown for a stock: the stock itself, its diagram flows, then anything else its INTEG equation reads. */
