@@ -383,9 +383,16 @@ function FlowPipeEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, 
       })() : null}
       <EdgeLabelRenderer>
         <div className={`flow-valve ${selected ? "is-selected" : ""}`} style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }} aria-hidden="true">
-          <svg width="30" height="22" viewBox="0 0 30 22" focusable="false">
-            <path d="M2 2 L15 11 L2 20 Z M28 2 L15 11 L28 20 Z" fill="#ffffff" stroke={stroke} strokeWidth={outer} strokeLinejoin="round" />
-          </svg>
+          {/* The valve's pinch is perpendicular to the pipe: an hourglass on a horizontal pipe, a bowtie on a vertical one. */}
+          {Math.abs(targetX - sourceX) >= Math.abs(targetY - sourceY) ? (
+            <svg width="22" height="30" viewBox="0 0 22 30" focusable="false">
+              <path d="M2 2 L11 15 L20 2 Z M2 28 L11 15 L20 28 Z" fill="#ffffff" stroke={stroke} strokeWidth={outer} strokeLinejoin="round" />
+            </svg>
+          ) : (
+            <svg width="30" height="22" viewBox="0 0 30 22" focusable="false">
+              <path d="M2 2 L15 11 L2 20 Z M28 2 L15 11 L28 20 Z" fill="#ffffff" stroke={stroke} strokeWidth={outer} strokeLinejoin="round" />
+            </svg>
+          )}
           {data?.label ? <span className="flow-valve-label" style={{ color: data.errorHighlighted ? "#b42318" : "#111111" }}>{data.label}</span> : null}
         </div>
       </EdgeLabelRenderer>
