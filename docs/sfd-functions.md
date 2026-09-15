@@ -166,10 +166,18 @@ as model notes. Codes: `missing_stock`, `missing_name`, `duplicate_name`,
 
 ## Runs, variations and summary metrics
 
-The Studio header offers three run kinds — `simulate`, `slider` (re-run on
-every parameter slider change) and `sensitivity` (a batch across a parameter
-range). Only `simulate` runs today; the other two are wired to the same
-dispatcher and report "not available yet".
+The Studio header offers three run kinds — `simulate`, `slider` and
+`sensitivity` (a batch across a parameter range; not built yet).
+
+**Simulate on each slider change** (`src/lib/synthesim.ts`, Vensim's
+SyntheSim): pressing the button turns the canvas live. Every constant gets a
+slider beneath it, seeded with its `=` value and ranging −2·|v| … 4·|v| (0 →
+±10) in 1-2-5 steps; every stock, flow and computed variable shows a small
+axis-free sparkline of its trajectory over the project's time bounds. Moving
+a slider re-runs the whole model (once per animation frame) with all slider
+values as `parameterOverrides`; model edits while the mode is on re-run too.
+The button becomes Pause; pressing it (or Esc) hides the overlays. Slider
+values are never written to the model.
 
 `simulate(nodes, edges, settings, variation)` runs one labelled variation:
 `{ parameterId, parameterValue }`, `{ delayId, delayValue }`, or `{ globalDelay }`.

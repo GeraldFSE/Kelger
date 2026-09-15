@@ -39,6 +39,7 @@ import { isPhysicalFlowConnection, type GraphEdge, type GraphNode } from "@/lib/
 import { CANVAS_HEIGHT, CANVAS_WIDTH, GRID_SIZE, getCanvasBoundarySides, snapCanvasPoint, type CanvasBoundarySide } from "@/lib/canvas";
 import { getPresenceTextColor, type RemoteCursor } from "@/lib/collaborative-session";
 import { getNodeLayout } from "@/lib/node-layout";
+import { sparklinePoints, type SliderRange } from "@/lib/synthesim";
 import type { VisibleCanvasBounds } from "@/lib/node-placement";
 import { horizontalScrollDelta } from "@/lib/canvas-scroll";
 
@@ -73,6 +74,8 @@ type GraphCanvasProps = {
   /** Changing `token` pans/zooms the viewport to fit the listed nodes. */
   focusRequest?: { nodeIds: string[]; token: number } | null;
   onSelectedNodePositionChange?: (position: { x: number; y: number; width: number; height: number } | null) => void;
+  /** Live slider simulation: sliders under constants, sparklines on every computed element. */
+  synthesim?: { overrides: Record<string, number>; series: Record<string, number[]>; onSlide: (id: string, value: number) => void; range: (value: number) => SliderRange };
 };
 
 type SystemNodeData = {
@@ -261,6 +264,54 @@ function SystemNode({ data, selected }: NodeProps<FlowNode>) {
   );
 }
 
+const SPARK_W = 64;
+const SPARK_H = 24;
+
+/**
+ * "Simulate on each slider change" overlay: a slider under every constant and
+ * an axis-free sparkline on every stock, flow and computed variable, all in
+ * canvas coordinates so they pan and zoom with the graph.
+ */
+function SynthesimOverlay({ nodes, edges, valveCenters, synthesim }: { nodes: GraphNode[]; edges: GraphEdge[]; valveCenters: Map<string, { x: number; y: number }>; synthesim: NonNullable<GraphCanvasProps["synthesim"]> }) {
+  const format = (value: number) => new Intl.NumberFormat("en-US", { maximumFractionDigits: 3 }).format(value);
+  return (
+    <>
+      {nodes.map((node) => {
+        const value = synthesim.overrides[node.id];
+        if (value === undefined) return null;
+        const { width, height } = getNodeLayout(node);
+        const range = synthesim.range(value);
+        return (
+          <div key={`slider-${node.id}`} className="synthesim-slider" style={{ left: node.x - width / 2, top: node.y + height / 2 + 6, width }} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}>
+            <input type="range" min={range.min} max={range.max} step={range.step} value={value} aria-label={`${node.label} slider`} aria-valuetext={`${format(value)}${node.units ? ` ${node.units}` : ""}`} onChange={(event) => synthesim.onSlide(node.id, Number(event.target.value))} onKeyDown={(event) => event.stopPropagation()} />
+            <span className="synthesim-slider-value"><strong>{format(value)}</strong>{node.units ? <small> {node.units}</small> : null}</span>
+          </div>
+        );
+      })}
+      {nodes.map((node) => {
+        const values = synthesim.series[node.id];
+        if (!values || node.kind === "cloud" || node.kind === "loop") return null;
+        const { width, height } = getNodeLayout(node);
+        return <Sparkline key={`spark-${node.id}`} label={node.label} values={values} left={node.x + width / 2 - SPARK_W - 6} top={node.y - height / 2 + 4} />;
+      })}
+      {edges.map((edge) => {
+        const values = synthesim.series[edge.id];
+        const center = valveCenters.get(edge.id);
+        if (!values || !center) return null;
+        return <Sparkline key={`spark-${edge.id}`} label={edge.label?.trim() || "Flow"} values={values} left={center.x + 34} top={center.y - SPARK_H / 2} />;
+      })}
+    </>
+  );
+}
+
+function Sparkline({ label, values, left, top }: { label: string; values: number[]; left: number; top: number }) {
+  return (
+    <svg className="synthesim-sparkline" style={{ left, top }} width={SPARK_W} height={SPARK_H} viewBox={`0 0 ${SPARK_W} ${SPARK_H}`} role="img" aria-label={`${label} over time`}>
+      <polyline points={sparklinePoints(values, SPARK_W, SPARK_H)} fill="none" stroke="#111111" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 /** Invisible anchor at a flow's valve so a causal arrow can end on the flow (an information link into the rate). */
 export const VALVE_NODE_PREFIX = "valve:";
 export const valveNodeId = (edgeId: string) => `${VALVE_NODE_PREFIX}${edgeId}`;
@@ -361,7 +412,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
   );
 }
 
-function GraphCanvasInner({ viewportBoundsRef, nodes, edges, selectedId, onNodeDoubleClick, editingNodeId = "", onSelect, onNodeEditCancel, onNodeLabelSave, onNodeLabelDraftChange, onCanvasClick, onNodesMove, onNodeContextMenu, onConnect, selectedEdgeId, onEdgeSelect, onEdgeContextMenu, onNodesDelete, onEdgesDelete, cursors = {}, onCursorMove, highlightedNodeIds = [], highlightedEdgeIds = [], simulationNodeIds = [], simulationEdgeIds = [], errorNodeIds = [], errorEdgeIds = [], focusRequest = null, onSelectedNodePositionChange }: GraphCanvasProps) {
+function GraphCanvasInner({ synthesim, viewportBoundsRef, nodes, edges, selectedId, onNodeDoubleClick, editingNodeId = "", onSelect, onNodeEditCancel, onNodeLabelSave, onNodeLabelDraftChange, onCanvasClick, onNodesMove, onNodeContextMenu, onConnect, selectedEdgeId, onEdgeSelect, onEdgeContextMenu, onNodesDelete, onEdgesDelete, cursors = {}, onCursorMove, highlightedNodeIds = [], highlightedEdgeIds = [], simulationNodeIds = [], simulationEdgeIds = [], errorNodeIds = [], errorEdgeIds = [], focusRequest = null, onSelectedNodePositionChange }: GraphCanvasProps) {
   const { fitView, getZoom, screenToFlowPosition, zoomIn, zoomOut } = useReactFlow();
   const canvasRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -897,6 +948,7 @@ function GraphCanvasInner({ viewportBoundsRef, nodes, edges, selectedId, onNodeD
           {dragBoundaryHit ? <CanvasBoundary sides={dragBoundarySides} /> : null}
           {dragPreview ? <DragPreview nodes={nodes} nodeId={dragPreview.nodeId} position={{ x: dragPreview.x, y: dragPreview.y }} /> : null}
           {dragPreview ? <DragMeasurements nodes={nodes} nodeId={dragPreview.nodeId} position={{ x: dragPreview.x, y: dragPreview.y }} /> : null}
+          {synthesim && !dragPositions.size ? <SynthesimOverlay nodes={nodes} edges={edges} valveCenters={valveCenters} synthesim={synthesim} /> : null}
           {Object.entries(cursors).map(([id, cursor]) => (
             <div className="remote-cursor" key={id} style={{ left: cursor.x, top: cursor.y }} aria-hidden="true">
               <svg className="remote-cursor-arrow" viewBox="0 0 24 32" aria-hidden="true">

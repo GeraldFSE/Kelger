@@ -34,6 +34,7 @@ import { createSessionFile, parseSessionFile } from "@/lib/session-file";
 import { readLocalModelSettings, setLocalSessionPrivacy, updateLocalSessionParticipants, writeLocalModelSettings, type SessionPerson } from "@/lib/session-registry";
 import { flowQuantityOptions, inferModelTimeUnit, joinFlowUnits, splitFlowUnits, stockUnitOptions, suggestFlowUnits, suggestStockUnits } from "@/lib/unit-suggestions";
 import { equationCauses, stockCauses, structuralNetFlow, type Cause } from "@/lib/equation-causes";
+import { initialOverrides, runSynthesim, sliderRange, type SynthesimResult } from "@/lib/synthesim";
 import { DEFAULT_MODEL_SETTINGS, fromSimulationSettings, parseModelSettings, TIME_STEP_OPTIONS, TIME_UNITS, toSimulationSettings } from "@/lib/model-settings";
 import { listSimulationParameters, MAX_SAVED_POINTS, normalizeIdentifier, simulate, type SimulationResult, type SimulationSettings, type SimulationVariation } from "@/lib/simulation";
 import { canCompareSimulationRun, createSimulationRun, createSimulationRunExport, toSimulationRunSummary, type SimulationRun } from "@/lib/simulation-runs";
@@ -274,6 +275,9 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   const [simulationExplanation, setSimulationExplanation] = useState("");
   const [simulationOpen, setSimulationOpen] = useState(false);
   const [isSimulating, setIsSimulating] = useState(false);
+  /** "Simulate on each slider change": slider values (constant id → value) and the latest live run; null when off. */
+  const [synthesim, setSynthesim] = useState<{ overrides: Record<string, number>; result: SynthesimResult } | null>(null);
+  const synthesimFrameRef = useRef<number | null>(null);
   const [simulationPlaybackFrame, setSimulationPlaybackFrame] = useState<SimulationPlaybackFrame>({ nodeIds: [], edgeIds: [] });
   const [nodeMenu, setNodeMenu] = useState<NodeMenu | null>(null);
   const [editingNodeId, setEditingNodeId] = useState("");
@@ -997,6 +1001,10 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
       if (isTextEntryTarget(event.target)) return;
 
       if (event.key === "Escape") {
+        if (synthesim) {
+          setSynthesim(null);
+          return;
+        }
         if (helpOpen) {
           setHelpOpen(false);
           return;
@@ -1069,7 +1077,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
 
     window.addEventListener("keydown", handleHotkey);
     return () => window.removeEventListener("keydown", handleHotkey);
-  }, [activeTool, edgeMenu, editingNodeId, exportModel, handleAddVariable, handleFormatNodes, handleRedo, handleUndo, helpOpen, nodeMenu, openImportPicker, shareOpen, simulationOpen, titleEditing, toggleArrowTool]);
+  }, [activeTool, edgeMenu, editingNodeId, synthesim, exportModel, handleAddVariable, handleFormatNodes, handleRedo, handleUndo, helpOpen, nodeMenu, openImportPicker, shareOpen, simulationOpen, titleEditing, toggleArrowTool]);
 
   function openEdgeEditor(edgeId: string, position: { x: number; y: number }, mode: EdgeMenu["mode"] = "edit") {
     const edge = edges.find((item) => item.id === edgeId);
@@ -1222,12 +1230,41 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     setSimulationOpen(true);
   }
 
+  function stopSynthesim() {
+    if (synthesimFrameRef.current !== null) { window.cancelAnimationFrame(synthesimFrameRef.current); synthesimFrameRef.current = null; }
+    setSynthesim(null);
+    announce("Live simulation paused; slider values were not saved to the model");
+  }
+
+  /** A slider moved: re-run once per frame with every slider value as an override. */
+  const handleSlide = useCallback((id: string, value: number) => {
+    setSynthesim((current) => current ? { ...current, overrides: { ...current.overrides, [id]: value } } : current);
+  }, []);
+
+  useEffect(() => {
+    if (!synthesim) return;
+    if (synthesimFrameRef.current !== null) window.cancelAnimationFrame(synthesimFrameRef.current);
+    synthesimFrameRef.current = window.requestAnimationFrame(() => {
+      synthesimFrameRef.current = null;
+      const result = runSynthesim(nodes, edges, simulationSettings, synthesim.overrides);
+      setSynthesim((current) => current && current.overrides === synthesim.overrides ? { ...current, result } : current);
+    });
+    // Re-run whenever a slider or the model itself changes while the mode is on.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [synthesim?.overrides, nodes, edges, simulationSettings]);
+
   /** Single dispatch point for the header's run buttons. */
   function startSimulationRun(kind: SimulationRunKind) {
     if (kind === "slider") {
-      // TODO: re-run the model on every parameter slider change (SyntheSim).
-      announce(`${SIMULATION_RUN_COPY.slider.label} is not available yet`);
-      toast.info(`${SIMULATION_RUN_COPY.slider.label} is not available yet.`);
+      if (synthesim) { stopSynthesim(); return; }
+      const overrides = initialOverrides(nodes, edges);
+      const result = runSynthesim(nodes, edges, simulationSettings, overrides);
+      setSynthesim({ overrides, result });
+      setNodeMenu(null);
+      setEdgeMenu(null);
+      if (!assistantPanelIsOpen) setPanelOpen(false);
+      announce(result.errors.length ? `Live simulation needs a fix: ${result.errors[0]}` : "Live simulation on: drag a slider to re-run the model");
+      if (result.errors.length) toast.error(result.errors[0]);
       return;
     }
     if (kind === "sensitivity") {
@@ -1454,12 +1491,13 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
             {(["simulate", "slider", "sensitivity"] as const).map((kind) => {
               const copy = SIMULATION_RUN_COPY[kind];
               const running = kind === "simulate" && isSimulating;
+              const live = kind === "slider" && Boolean(synthesim);
               return (
                 <span key={kind} className="t-tt-wrap">
-                  <Button type="button" variant={kind === "simulate" ? "dark" : "ghost"} size="icon" className={`studio-run-button t-tt-trigger${kind === "simulate" ? " studio-run-button--primary" : ""}`} onClick={() => startSimulationRun(kind)} disabled={running} aria-label={running ? "Running simulation" : copy.label} aria-describedby={`studio-tooltip-run-${kind}`}>
-                    {running ? <LoaderCircle className="spin-icon" size={15} aria-hidden="true" /> : kind === "simulate" ? <Play aria-hidden="true" size={15} strokeWidth={2} /> : kind === "slider" ? <StepForward aria-hidden="true" size={15} strokeWidth={2} /> : <ChartNoAxesColumn aria-hidden="true" size={15} strokeWidth={2} />}
+                  <Button type="button" variant={kind === "simulate" || live ? "dark" : "ghost"} size="icon" className={`studio-run-button t-tt-trigger${kind === "simulate" || live ? " studio-run-button--primary" : ""}`} onClick={() => startSimulationRun(kind)} disabled={running} aria-pressed={kind === "slider" ? live : undefined} aria-label={running ? "Running simulation" : live ? "Pause slider simulation" : copy.label} aria-describedby={`studio-tooltip-run-${kind}`}>
+                    {running ? <LoaderCircle className="spin-icon" size={15} aria-hidden="true" /> : kind === "simulate" ? <Play aria-hidden="true" size={15} strokeWidth={2} /> : kind === "slider" ? (live ? <Pause aria-hidden="true" size={15} strokeWidth={2} /> : <StepForward aria-hidden="true" size={15} strokeWidth={2} />) : <ChartNoAxesColumn aria-hidden="true" size={15} strokeWidth={2} />}
                   </Button>
-                  <span className="t-tt" id={`studio-tooltip-run-${kind}`} role="tooltip"><span>{copy.label}</span><span className="tooltip-hint">{copy.hint}</span></span>
+                  <span className="t-tt" id={`studio-tooltip-run-${kind}`} role="tooltip"><span>{live ? "Pause slider simulation" : copy.label}</span><span className="tooltip-hint">{live ? "Stops the live re-runs and hides the sliders; the model keeps its own values." : copy.hint}</span></span>
                 </span>
               );
             })}
@@ -1503,7 +1541,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
         </aside>
 
         <section className="studio-canvas-shell" aria-label="Model editor">
-          <GraphCanvas viewportBoundsRef={viewportBoundsRef} nodes={nodes} edges={edges} selectedId={selectedId} editingNodeId={editingNodeId} selectedEdgeId={selectedEdgeId} onSelect={handleNodeSelect} onNodeDoubleClick={startInlineNodeEdit} onNodeEditCancel={cancelInlineNodeEdit} onNodeLabelSave={saveNodeLabel} onCanvasClick={handleCanvasClick} onNodesMove={moveNodes} onNodeContextMenu={handleNodeContextMenu} onConnect={handleConnect} onEdgeSelect={openEdgeEditor} onEdgeContextMenu={(edgeId, position) => openEdgeEditor(edgeId, position, "context")} onNodesDelete={handleDeleteNodes} onEdgesDelete={handleDeleteEdges} cursors={cursors} onCursorMove={updateCursor} highlightedNodeIds={highlightedNodeIds} highlightedEdgeIds={highlightedEdgeIds} simulationNodeIds={simulationPlaybackFrame.nodeIds} simulationEdgeIds={simulationPlaybackFrame.edgeIds} errorNodeIds={assistantErrorNodeIds} errorEdgeIds={assistantErrorEdgeIds} focusRequest={focusRequest} onSelectedNodePositionChange={handleSelectedNodePositionChange} />
+          <GraphCanvas synthesim={synthesim ? { overrides: synthesim.overrides, series: synthesim.result.series, onSlide: handleSlide, range: sliderRange } : undefined} viewportBoundsRef={viewportBoundsRef} nodes={nodes} edges={edges} selectedId={selectedId} editingNodeId={editingNodeId} selectedEdgeId={selectedEdgeId} onSelect={handleNodeSelect} onNodeDoubleClick={startInlineNodeEdit} onNodeEditCancel={cancelInlineNodeEdit} onNodeLabelSave={saveNodeLabel} onCanvasClick={handleCanvasClick} onNodesMove={moveNodes} onNodeContextMenu={handleNodeContextMenu} onConnect={handleConnect} onEdgeSelect={openEdgeEditor} onEdgeContextMenu={(edgeId, position) => openEdgeEditor(edgeId, position, "context")} onNodesDelete={handleDeleteNodes} onEdgesDelete={handleDeleteEdges} cursors={cursors} onCursorMove={updateCursor} highlightedNodeIds={highlightedNodeIds} highlightedEdgeIds={highlightedEdgeIds} simulationNodeIds={simulationPlaybackFrame.nodeIds} simulationEdgeIds={simulationPlaybackFrame.edgeIds} errorNodeIds={assistantErrorNodeIds} errorEdgeIds={assistantErrorEdgeIds} focusRequest={focusRequest} onSelectedNodePositionChange={handleSelectedNodePositionChange} />
           <div className="canvas-helper">{activeTool === "flow" ? "Flow mode: select a stock or cloud, then another stock or cloud." : activeTool === "link" ? "Causal link mode: select a source and target, then choose its polarity." : "Tip: drag the background to select an area; hold Space and drag to pan."}</div>
         </section>
 
@@ -1862,7 +1900,8 @@ function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, sim
   const [startTimeDraft, setStartTimeDraft] = useState(() => String(simulationSettings.initialTime));
   const [endTimeDraft, setEndTimeDraft] = useState(() => String(simulationSettings.finalTime));
   const [timeStepDraft, setTimeStepDraft] = useState(() => String(simulationSettings.timeStep));
-  const [timeUnitDraft, setTimeUnitDraft] = useState(simulationSettings.timeUnit ?? DEFAULT_MODEL_SETTINGS.timeUnit);
+  // A project that never chose a time unit starts from the unit its model already uses, not the global default.
+  const [timeUnitDraft, setTimeUnitDraft] = useState(simulationSettings.timeUnit ?? inferModelTimeUnit(modelNodes, modelEdges) ?? DEFAULT_MODEL_SETTINGS.timeUnit);
   const [settingsError, setSettingsError] = useState("");
   const [playbackIndex, setPlaybackIndex] = useState(0);
   const [isPlaybackPlaying, setIsPlaybackPlaying] = useState(() => Boolean(result && !result.errors.length && result.points.length > 1));
