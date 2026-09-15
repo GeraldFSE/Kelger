@@ -950,7 +950,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     Object.assign(node, placeNodeInViewport(node, nodes, bounds));
     addNode(node);
     setSelectedId(node.id);
-    setEditingNodeId(node.id);
+    setEditingNodeId(kind === "cloud" ? "" : node.id);
     setActiveTool("select");
     setPendingLinkId(null);
     setPendingConnection(null);
@@ -1141,6 +1141,8 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
 
   function startInlineNodeEdit(nodeId: string) {
     setSelectedId(nodeId);
+    // Clouds are unnamed sources/sinks, as in Vensim; there is nothing to edit inline.
+    if (nodes.find((node) => node.id === nodeId)?.kind === "cloud") return;
     setEditingNodeId(nodeId);
     if (!assistantPanelIsOpen) setPanelOpen(false);
     setNodeMenu(null);
@@ -1718,12 +1720,12 @@ function NodeDropdownMenu({ node, position, onEdit, onOpenInspector, onStartLink
         <Button type="button" variant="ghost" size="icon" className="node-dropdown-anchor" style={{ left: position.x, top: position.y }} tabIndex={-1} aria-hidden="true" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" side="bottom" aria-label={`Actions for ${node.label}`}>
-        <DropdownMenuLabel>{node.label.replace(/\s+/g, " ")}</DropdownMenuLabel>
+        <DropdownMenuLabel>{node.kind === "cloud" ? "Cloud (source or sink)" : node.label.replace(/\s+/g, " ")}</DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={onEdit}>
+        {node.kind === "cloud" ? null : <DropdownMenuItem onSelect={onEdit}>
           <span>Edit name</span>
           <DropdownMenuShortcut>Enter</DropdownMenuShortcut>
-        </DropdownMenuItem>
+        </DropdownMenuItem>}
         <DropdownMenuItem onSelect={onStartLink}>
           <span>Start connection</span>
         </DropdownMenuItem>

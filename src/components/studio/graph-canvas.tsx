@@ -188,7 +188,7 @@ function SystemNode({ data, selected }: NodeProps<FlowNode>) {
       style={{ width, height }}
       role="button"
       tabIndex={0}
-      aria-label={`Select ${graphNode.label}`}
+      aria-label={graphNode.kind === "cloud" ? "Select cloud (source or sink)" : `Select ${graphNode.label}`}
       onClick={(event) => {
         event.stopPropagation();
         data.onSelect(graphNode.id, { x: event.clientX, y: event.clientY });
@@ -210,7 +210,7 @@ function SystemNode({ data, selected }: NodeProps<FlowNode>) {
         </svg>
       ) : null}
       {data.isErrorHighlighted ? <span className="graph-node-error-tag" aria-hidden="true">Error</span> : null}
-      {data.isEditing ? (
+      {graphNode.kind === "cloud" ? null : data.isEditing ? (
         <Textarea
           ref={labelInputRef}
           className="graph-node-inline-input"
@@ -242,7 +242,7 @@ function SystemNode({ data, selected }: NodeProps<FlowNode>) {
           }}
         />
       ) : <span className="graph-node-label">{graphNode.label}</span>}
-      {graphNode.value ? <span className="graph-node-value">{graphNode.value}</span> : null}
+      {graphNode.value && graphNode.kind !== "cloud" ? <span className="graph-node-value">{graphNode.value}</span> : null}
     </div>
   );
 }
