@@ -11,6 +11,7 @@ export type AssistantTurn =
   | { id: string; role: "guide"; text: string; highlightNames: string[]; source: GuideResponse["source"]; model: string; at: string };
 
 export type AssistantHistory = {
+  deletedIds?: string[];
   thread: AssistantTurn[];
   history: GuideChatTurn[];
   context?: ConversationMemory;
@@ -94,7 +95,7 @@ function normalizeStored(value: unknown, condition: StudyCondition): AssistantHi
   if (!isRecord(value) || ![1, ASSISTANT_HISTORY_VERSION].includes(value.version as number) || value.condition !== condition) return { thread: [], history: [] };
   const context = isRecord(value.context) && typeof value.context.summary === "string" && typeof value.context.compactions === "number" && Number.isFinite(value.context.compactions)
     ? { summary: value.context.summary.slice(0, 3600), compactions: Math.max(0, Math.floor(value.context.compactions)) } : undefined;
-  return { thread: normalizeThread(value.thread), history: normalizeHistory(value.history), ...(context ? { context } : {}) };
+  return { thread: normalizeThread(value.thread), history: normalizeHistory(value.history), ...(Array.isArray(value.deletedIds) ? { deletedIds: value.deletedIds.filter((id): id is string => typeof id === "string") } : {}), ...(context ? { context } : {}) };
 }
 
 function openHistoryDatabase(): Promise<IDBDatabase> {
@@ -148,7 +149,7 @@ export function readAssistantHistory(sessionId: string, condition: StudyConditio
   });
 }
 
-export function writeAssistantHistory(sessionId: string, condition: StudyCondition, thread: AssistantTurn[], history: GuideChatTurn[], context?: ConversationMemory): Promise<void> {
+export function writeAssistantHistory(sessionId: string, condition: StudyCondition, thread: AssistantTurn[], history: GuideChatTurn[], context?: ConversationMemory, deletion?: string | "all"): Promise<void> {
   if (typeof window === "undefined" || condition !== "integrated_ai") return Promise.resolve();
   const payload: StoredAssistantHistory = {
     version: ASSISTANT_HISTORY_VERSION,
@@ -170,7 +171,18 @@ export function writeAssistantHistory(sessionId: string, condition: StudyConditi
           // A stale tab cannot erase messages saved by another tab.
           const turns = new Map(previous.thread.map(turn => [turn.id, turn]));
           for (const turn of payload.thread) turns.set(turn.id, turn);
-          store.put({ ...payload, thread: [...turns.values()].sort((a, b) => a.at.localeCompare(b.at)) }, key);
+          const deletedIds = new Set(previous.deletedIds ?? []);
+          if (deletion === "all") for (const id of turns.keys()) deletedIds.add(id);
+          else if (deletion) deletedIds.add(deletion);
+          const stale = payload.thread.some(turn => deletedIds.has(turn.id));
+          const remaining = [...turns.values()].filter(turn => !deletedIds.has(turn.id)).sort((a, b) => a.at.localeCompare(b.at));
+          // Rebuild memory on deletion (or stale-tab writes) so removed text
+          // cannot survive in compacted summaries or prompt history.
+          const cleaned = deletion || stale ? {
+            history: normalizeHistory(remaining.map(turn => ({ role: turn.role === "learner" ? "user" : "assistant", content: turn.text }))),
+            context: { summary: "", compactions: 0 },
+          } : {};
+          store.put({ ...payload, ...cleaned, ...(deletedIds.size ? { deletedIds: [...deletedIds] } : {}), thread: remaining }, key);
         };
         transaction.oncomplete = () => resolve();
         transaction.onabort = () => reject(transaction.error ?? new Error("Could not save chat history."));

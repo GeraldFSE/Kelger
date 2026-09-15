@@ -23,6 +23,18 @@ export function measureGuideContext(request: GuideRequest, diagnostics: Diagnost
   return messageUsage(buildGuideMessages(request, diagnostics));
 }
 
+export async function prepareGuideContextWithStatus(request: GuideRequest, diagnostics: Diagnostic[], onCompacting: (active: boolean) => void) {
+  const usage = measureGuideContext(request, diagnostics);
+  const needed = (usage.estimatedTokens >= CONTEXT_BUDGET * COMPACT_AT || request.history.length >= 128) && request.history.length > RECENT_TURNS;
+  if (!needed) return prepareGuideContext(request, diagnostics);
+  onCompacting(true);
+  try {
+    // Yield so the browser can paint the status before synchronous compaction.
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+    return prepareGuideContext(request, diagnostics);
+  } finally { onCompacting(false); }
+}
+
 /** Extractive memory: no generated facts, model edits, hidden provider call or answer key. */
 function excerptMemory(previous: string, older: GuideChatTurn[]) {
   const entries = older.map(turn => {

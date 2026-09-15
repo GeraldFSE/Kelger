@@ -1,10 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { COMPACT_AT, CONTEXT_BUDGET, MEMORY_CHAR_LIMIT, estimateTokens, measureGuideContext, prepareGuideContext } from "./assistant-context";
+import { COMPACT_AT, CONTEXT_BUDGET, MEMORY_CHAR_LIMIT, estimateTokens, measureGuideContext, prepareGuideContext, prepareGuideContextWithStatus } from "./assistant-context";
 import type { GuideRequest } from "./guide";
 import { buildGuideMessages } from "./guide-prompt";
 const base: GuideRequest = { sessionId: "test", condition: "integrated_ai", trigger: "request", nodes: [], edges: [], history: [] };
 const history = (count: number, size = 1100) => Array.from({ length: count }, (_, i) => ({ role: i % 2 ? "assistant" as const : "user" as const, content: `${i}: ${"text ".repeat(size / 5)}` }));
 describe("assistant working context", () => {
+  it("announces compaction only while preparing long conversations", async () => {
+    const states: boolean[] = [];
+    const pending = prepareGuideContextWithStatus({ ...base, history: history(40) }, [], active => states.push(active));
+    expect(states).toEqual([true]);
+    expect((await pending).context.compacted).toBe(true);
+    expect(states).toEqual([true, false]);
+    await prepareGuideContextWithStatus(base, [], active => states.push(active));
+    expect(states).toEqual([true, false]);
+  });
   it("keeps short chats intact and includes the model, draft and reply reserve", () => {
     const input = { ...base, history: history(4, 40) };
     const result = prepareGuideContext(input, []);

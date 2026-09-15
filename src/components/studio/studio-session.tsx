@@ -22,11 +22,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { CANVAS_HEIGHT, CANVAS_PADDING, CANVAS_WIDTH, snapCanvasPoint } from "@/lib/canvas";
 import { readAssistantHistory, writeAssistantHistory } from "@/lib/assistant-history";
-import type { ConversationMemory } from "@/lib/assistant-context";
+import { prepareGuideContextWithStatus, type ConversationMemory } from "@/lib/assistant-context";
 import { canCreateFlowConnection, isFlowConnectionEndpoint, isPhysicalFlowConnection, type GraphEdge, type GraphNode } from "@/lib/demo-model";
 import { getPresenceTextColor, useCollaborativeSession, type Collaborator, type SessionPrivacy } from "@/lib/collaborative-session";
 import { createGuidanceTraceExport, listGuidanceTrace, recordGuidanceResponse, recordGuidanceUnavailable } from "@/lib/guidance-trace";
-import { type GuideChatTurn, type GuideResponse, type GuideTrigger } from "@/lib/guide";
+import { normalizeGuideRequest, type GuideChatTurn, type GuideResponse, type GuideTrigger } from "@/lib/guide";
 import { diagnoseModel, simulationErrorDiagnostics, type Diagnostic } from "@/lib/model-diagnostics";
 import { createSessionFile, parseSessionFile } from "@/lib/session-file";
 import { updateLocalSessionParticipants, type SessionPerson } from "@/lib/session-registry";
@@ -300,6 +300,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   const assistantHistoryReadyRef = useRef(false);
   const [loadedHistoryKey, setLoadedHistoryKey] = useState<string | null>(null);
   const [interventionLoading, setInterventionLoading] = useState(false);
+  const [compacting, setCompacting] = useState(false);
   const [interventionError, setInterventionError] = useState("");
   const [highlight, setHighlight] = useState<CanvasHighlight | null>(null);
   const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null);
@@ -395,6 +396,18 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     return () => { cancelled = true; };
   }, [guideThread, sessionId, studyCondition, conversationMemory]);
 
+  async function deleteChat(id?: string) {
+    if (interventionLoading || !assistantHistoryReadyRef.current) throw new Error("Chat is busy");
+    await writeAssistantHistory(sessionId, studyCondition, guideThread, guidanceHistoryRef.current, conversationMemory, id ?? "all");
+    const saved = await readAssistantHistory(sessionId, studyCondition);
+    guidanceHistoryRef.current = saved.history;
+    setWorkingHistory(saved.history);
+    setConversationMemory(saved.context ?? { summary: "", compactions: 0 });
+    setGuideThread(saved.thread);
+    setInterventionError("");
+    announce(id ? "Message deleted" : "Chat cleared");
+  }
+
   const errorCount = diagnostics.filter((diagnostic) => diagnostic.severity === "error").length;
   const issuesAvailable = studyCondition === "external_ai";
   const effectiveContextPanel = contextPanel === "assistant" && studyCondition !== "integrated_ai"
@@ -477,10 +490,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     const taskStage = trigger === "simulation" ? "simulation" : "modelling";
     const traceInput = { sessionId, condition: studyCondition, taskVersion, taskStage, trigger, modelRevision: revision, question };
     try {
-      const response = await fetch("/api/intervention", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
+      const pendingRequest = {
           sessionId,
           condition: studyCondition,
           trigger,
@@ -511,7 +521,17 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
           nodes,
           edges,
           diagnostics,
-        }),
+        };
+      const normalizedRequest = normalizeGuideRequest(pendingRequest);
+      if (!normalizedRequest) throw new Error("Invalid guide request");
+      const prepared = await prepareGuideContextWithStatus(normalizedRequest, diagnoseModel(nodes, edges), active => {
+        if (interventionAbortRef.current === controller) setCompacting(active);
+      });
+      if (controller.signal.aborted) return;
+      const response = await fetch("/api/intervention", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ...pendingRequest, history: prepared.request.history, summary: prepared.request.summary, compactions: prepared.request.compactions }),
         signal: controller.signal,
       });
       if (!response.ok) {
@@ -566,6 +586,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
       if (interventionAbortRef.current === controller) {
         interventionAbortRef.current = null;
         setInterventionLoading(false);
+        setCompacting(false);
       }
     }
   }, [announce, cloudProject, cloudError, conversationMemory, saveState, edges, learnerPrediction, nodes, recentChanges, revision, selectedId, sessionId, simulationRuns, studyCondition]);
@@ -1514,7 +1535,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
         ) : null}
         {assistantPanelIsOpen ? (
           <ContextPanelShell effectiveContextPanel="assistant" issueCount={0} anchored={false} anchor={null} onClose={() => setAssistantOpen(false)}>
-            <AssistantPanel thread={guideThread} contextRequest={{ sessionId, condition: studyCondition, trigger: "request", modelRevision: revision, taskStage: "modelling", learnerPrediction, history: workingHistory, ...conversationMemory, nodes, edges, simulationRuns: simulationRuns.slice(-6).map(run => ({ runId: run.runId, changedVariable: run.changedVariable, value: run.parameterValue ?? run.delay, modelRevision: run.modelRevision, occurredAt: run.occurredAt, summaryMetrics: { start: run.initialUsers, end: run.finalUsers, peak: run.peakUsers, netChange: run.netChange } })) }} historyReady={loadedHistoryKey === `${sessionId}:${studyCondition}`} loading={interventionLoading} error={interventionError} onRequest={requestIntervention} nodes={nodes} highlightedNodes={liveHighlight?.source === "guide" ? highlightedNodes : emptyNodes} highlightedEdges={liveHighlight?.source === "guide" ? highlightedEdges : emptyEdges} onFocusHighlight={focusHighlight} onClearHighlight={clearHighlight} onRemoveHighlight={removeHighlight} />
+            <AssistantPanel onDeleteChat={deleteChat} thread={guideThread} contextRequest={{ sessionId, condition: studyCondition, trigger: "request", modelRevision: revision, taskStage: "modelling", learnerPrediction, history: workingHistory, ...conversationMemory, nodes, edges, simulationRuns: simulationRuns.slice(-6).map(run => ({ runId: run.runId, changedVariable: run.changedVariable, value: run.parameterValue ?? run.delay, modelRevision: run.modelRevision, occurredAt: run.occurredAt, summaryMetrics: { start: run.initialUsers, end: run.finalUsers, peak: run.peakUsers, netChange: run.netChange } })) }} historyReady={loadedHistoryKey === `${sessionId}:${studyCondition}`} loading={interventionLoading} compacting={compacting} error={interventionError} onRequest={requestIntervention} nodes={nodes} highlightedNodes={liveHighlight?.source === "guide" ? highlightedNodes : emptyNodes} highlightedEdges={liveHighlight?.source === "guide" ? highlightedEdges : emptyEdges} onFocusHighlight={focusHighlight} onClearHighlight={clearHighlight} onRemoveHighlight={removeHighlight} />
           </ContextPanelShell>
         ) : null}
       </main>

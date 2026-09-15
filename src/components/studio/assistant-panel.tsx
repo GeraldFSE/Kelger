@@ -11,6 +11,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { MAX_ASSISTANT_TURNS } from "@/lib/assistant-history";
 import { CONTEXT_BUDGET, measureGuideContext } from "@/lib/assistant-context";
 import { diagnoseModel } from "@/lib/model-diagnostics";
@@ -26,6 +27,8 @@ type AssistantPanelProps = {
   thread: GuideTurn[];
   contextRequest?: GuideRequest;
   loading: boolean;
+  onDeleteChat: (id?: string) => Promise<void>;
+  compacting?: boolean;
   historyReady?: boolean;
   error: string;
   onRequest: (options: { trigger: GuideTrigger; question?: string; contextNodeIds?: string[] }) => void;
@@ -43,7 +46,13 @@ type AssistantPanelProps = {
  * The thread follows the live edge only while the reader is there; older
  * messages stay put and expose a jump action when a new response arrives.
  */
-export function AssistantPanel({ thread, contextRequest, loading, historyReady = true, error, onRequest, nodes, highlightedNodes, highlightedEdges, onRemoveHighlight }: AssistantPanelProps) {
+export function AssistantPanel({ thread, contextRequest, loading: requestLoading, onDeleteChat, compacting = false, historyReady = true, error, onRequest, nodes, highlightedNodes, highlightedEdges, onRemoveHighlight }: AssistantPanelProps) {
+  const [deletion, setDeletion] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const loading = requestLoading || deleting;
+  const [deleteError, setDeleteError] = useState("");
+  const deleteButton = (id: string) => <Button size="sm" variant="ghost" disabled={loading || deleting || !historyReady} aria-label="Delete message" className="text-xs text-ink-soft" onClick={() => { setDeleteError(""); setDeletion(id); }}>Delete</Button>;
+  const statusText = compacting ? "Optimizing the conversation" : "Assistant is reading the model";
   const assistance = useAssistanceStatus();
   const [question, setQuestion] = useState("");
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -164,8 +173,22 @@ export function AssistantPanel({ thread, contextRequest, loading, historyReady =
 
   return (
     <div className="assistant-panel-shell" data-testid="assistant-panel">
+      <Dialog open={deletion !== null} onOpenChange={open => { if (!open && !deleting) setDeletion(null); }}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>{deletion === "all" ? "Clear chat?" : "Delete message?"}</DialogTitle><DialogDescription>{deletion === "all" ? "Remove all messages and the assistant’s saved context for this project on this device." : "Remove this message from chat history and reset the assistant’s saved summary."} Your model will not change. This cannot be undone.</DialogDescription></DialogHeader>
+          {deleteError ? <Alert variant="destructive"><AlertDescription>{deleteError}</AlertDescription></Alert> : null}
+          <DialogFooter><Button variant="secondary" disabled={deleting} onClick={() => setDeletion(null)}>Cancel</Button><Button disabled={deleting || loading} onClick={async () => {
+            if (!deletion) return;
+            setDeleting(true); setDeleteError("");
+            try { await onDeleteChat(deletion === "all" ? undefined : deletion); setDeletion(null); }
+            catch { setDeleteError("Could not delete chat. Please try again."); }
+            finally { setDeleting(false); }
+          }}>{deleting ? "Deleting…" : deletion === "all" ? "Clear chat" : "Delete message"}</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-mist px-4 py-2">
         <span className="text-xs text-ink-soft">{historyOpen ? `${historyMatches.length} saved messages` : "Current conversation"}</span>
+        <Button size="sm" variant="ghost" disabled={!thread.length || loading || deleting || !historyReady} onClick={() => { setDeleteError(""); setDeletion("all"); }}>Clear chat</Button>
         <Button size="sm" variant="ghost" disabled={!historyReady} aria-pressed={historyOpen} onClick={() => { setHistoryOpen(!historyOpen); setHistoryLimit(50); if (historyOpen) scrollToLatest("auto"); }}><History size={14} aria-hidden="true" />{historyOpen ? "Back to chat" : "History"}</Button>
       </div>
       {historyOpen ? <div className="shrink-0 space-y-2 px-4 py-3"><Input aria-label="Search chat history" placeholder="Search this project's chat…" value={historySearch} onChange={e => { setHistorySearch(e.target.value); setHistoryLimit(50); }} /><p className="text-xs text-ink-soft">Saved on this device. Compaction never deletes these messages.</p></div> : null}
@@ -191,6 +214,7 @@ export function AssistantPanel({ thread, contextRequest, loading, historyReady =
                 <span className="sr-only">You</span>
                 {historyOpen ? <time className="text-xs text-ink-soft" dateTime={turn.at}>{new Date(turn.at).toLocaleString()}</time> : null}
                 <div className="assistant-message-bubble">{turn.text}</div>
+                {deleteButton(turn.id)}
               </div>
             ) : (
               <div key={turn.id} className="assistant-message assistant-message--assistant" data-turn="guide">
@@ -199,16 +223,17 @@ export function AssistantPanel({ thread, contextRequest, loading, historyReady =
                   <div className="assistant-message-meta"><TurnRole>Assistant</TurnRole></div>
                   {historyOpen ? <time className="text-xs text-ink-soft" dateTime={turn.at}>{new Date(turn.at).toLocaleString()}</time> : null}
                   <p className="assistant-message-copy">{turn.text}</p>
+                  {deleteButton(turn.id)}
                   {turn.highlightNames.length ? <span className="assistant-message-context">Looking at {turn.highlightNames.join(", ")}</span> : null}
                 </div>
               </div>
             ))}
 
-            {loading ? (
-              <div className="assistant-message assistant-message--assistant" role="status" aria-label="Reading the current model">
+            {requestLoading ? (
+              <div className="assistant-message assistant-message--assistant" role="status" aria-label={statusText}>
                 <span className="assistant-message-mark assistant-message-mark--loading" aria-hidden="true"><LoaderCircle className="spin-icon" size={12} /></span>
                 <div className="min-w-0 flex-1">
-                  <div className="assistant-message-meta"><TurnRole><span className="t-shimmer" data-text="Assistant is reading the model" aria-hidden="true">Assistant is reading the model</span></TurnRole></div>
+                  <div className="assistant-message-meta"><TurnRole><span className="t-shimmer" data-text={statusText} aria-hidden="true">{statusText}</span></TurnRole></div>
                   <div className="assistant-loading-lines"><Skeleton className="h-2.5 w-11/12" /><Skeleton className="h-2.5 w-3/4" /></div>
                 </div>
               </div>

@@ -17,6 +17,25 @@ describe("assistant history", () => {
   beforeEach(() => vi.stubGlobal("window", { localStorage: memoryStorage(), indexedDB: new IDBFactory() }));
   afterEach(() => vi.unstubAllGlobals());
 
+  it("deletes messages and clears context without stale writes resurrecting them", async () => {
+    const turns: AssistantTurn[] = ["one", "two"].map(id => ({ id, role: "learner", kind: "question", text: id, at: "2026-09-15T00:00:00Z" }));
+    await writeAssistantHistory("delete-test", "integrated_ai", turns, [], { summary: "one two", compactions: 1 });
+    await writeAssistantHistory("delete-test", "integrated_ai", turns, [], undefined, "one");
+    let saved = await readAssistantHistory("delete-test", "integrated_ai");
+    expect(saved.thread.map(t => t.id)).toEqual(["two"]);
+    expect(saved.context?.summary).toBe("");
+    await writeAssistantHistory("delete-test", "integrated_ai", turns, [], { summary: "one two", compactions: 1 });
+    saved = await readAssistantHistory("delete-test", "integrated_ai");
+    expect(saved.thread.map(t => t.id)).toEqual(["two"]);
+    expect(saved.context?.summary).toBe("");
+    await writeAssistantHistory("delete-test", "integrated_ai", saved.thread, saved.history, saved.context, "all");
+    await writeAssistantHistory("delete-test", "integrated_ai", turns, [], { summary: "stale", compactions: 1 });
+    saved = await readAssistantHistory("delete-test", "integrated_ai");
+    expect(saved.thread).toEqual([]);
+    expect(saved.history).toEqual([]);
+    expect(saved.context?.summary).toBe("");
+  });
+
   it("round-trips a bounded project thread and prompt history", async () => {
     const thread: AssistantTurn[] = [{ id: "turn-1", role: "learner", kind: "question", text: "What changes the stock?", at: "2026-09-14T00:00:00.000Z" }];
     await writeAssistantHistory("project-1", "integrated_ai", thread, [{ role: "user", content: "What changes the stock?" }]);
