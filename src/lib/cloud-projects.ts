@@ -6,6 +6,8 @@ export type CloudProject = {
   sessionId: string; title: string; revision: number; updatedAt: string;
   nodes: GraphNode[]; edges: GraphEdge[]; privacy: "private" | "shared";
   condition: StudyCondition; taskVersion: string; researchConsent: boolean; isOwner: boolean; canEdit: boolean;
+  /** Time bounds stored with the project; absent or `{}` until the backend migration and a choice exist. */
+  modelSettings?: unknown;
 };
 export type ProjectRow = { id: string; owner_id: string; title: string; privacy: "private" | "shared"; condition: StudyCondition; task_version: string; research_consent: boolean; revision: number; created_at: string; updated_at: string };
 export const PROJECT_COLUMNS = "id,owner_id,title,privacy,condition,task_version,research_consent,revision,created_at,updated_at";
@@ -26,6 +28,16 @@ export async function loadCloudRevision(id: string): Promise<number> {
   if (error) throw new Error(error.message);
   if (!data || !Number.isSafeInteger(data.revision)) throw new Error("Project revision unavailable.");
   return data.revision;
+}
+/**
+ * Creates the project and stores its time bounds. The settings go through a
+ * second call so a backend that predates the `model_settings` migration still
+ * creates the project; the caller keeps a local copy either way.
+ */
+export async function createCloudProject(id: string, title: string, modelSettings: Record<string, unknown>) {
+  await cloudRpc<string>("studio_create_project", { project_id: id, project_title: title });
+  try { await configureCloudProject(id, { model_settings: modelSettings }); return { settingsSaved: true }; }
+  catch { return { settingsSaved: false }; }
 }
 export const configureCloudProject = (id: string, settings: Record<string, unknown>) => cloudRpc<void>("studio_configure_project", { project_id: id, settings });
 export async function listCloudProjects(page = 0, ownerId?: string, lookAhead = false) {

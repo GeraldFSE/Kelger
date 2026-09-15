@@ -674,6 +674,16 @@ button {
 .dialog-field-help, .dialog-field-error { font-size: .66rem; line-height: 1.35; }
 .dialog-field-help { color: #858585; }
 .dialog-field-error { color: #333; font-weight: 600; }
+.dialog-fieldset { display: grid; gap: .8rem; margin: 1rem 0 0; padding: .9rem 1rem 1rem; border: 1px solid var(--mist); border-radius: .75rem; }
+.dialog-fieldset legend { padding: 0 .35rem; color: var(--ink); font-size: .68rem; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; }
+.dialog-field-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; }
+@media (max-width: 560px) { .dialog-field-row { grid-template-columns: 1fr; } }
+.dialog-select { height: 2.5rem; border: 1px solid var(--mist); border-radius: .5rem; background: #fff; padding: 0 .75rem; font: inherit; font-size: .82rem; color: var(--ink); }
+.dialog-select[aria-invalid="true"] { border-color: #555; box-shadow: 0 0 0 3px rgba(17,17,17,.1); }
+.dialog-checkbox, .simulation-settings-checkbox { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; color: var(--ink); font-size: .74rem; font-weight: 600; }
+.dialog-checkbox input, .simulation-settings-checkbox input { accent-color: var(--ink); }
+.simulation-settings-checkbox { margin-top: .6rem; }
+.simulation-settings-checkbox .simulation-settings-help { flex-basis: 100%; margin: 0; }
 .dialog-footer { display: flex; justify-content: flex-end; gap: .5rem; margin-top: 1.35rem; }
 @keyframes dialog-fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes dialog-fade-out { from { opacity: 1; } to { opacity: 0; } }

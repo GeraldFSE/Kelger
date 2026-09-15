@@ -19,7 +19,7 @@ metrics, guide summary), `src/lib/inventory-task-model.ts` (the frozen task).
 | `INITIAL_TIME` / `INITIAL TIME` | First time point. |
 | `FINAL_TIME` / `FINAL TIME` | Last time point. `FINAL TIME − INITIAL TIME` must be a positive whole multiple of the time step; invalid windows are rejected. |
 | `TIME_STEP` / `TIME STEP` / `DT` | Integration step (`> 0`). |
-| `SAVEPER` | Output interval (a whole multiple of the time step; defaults to the time step). Integration always uses `TIME STEP`. |
+| `SAVEPER` | Output interval. In the Studio it always equals `TIME STEP` (results are saved every step); the engine still accepts any whole multiple for programmatic runs. |
 | `TIME` | Current time, exact on the grid (`INITIAL TIME + n × TIME STEP`, rounded to 1e-9). |
 
 At each grid point the engine evaluates every equation in dependency order
@@ -41,6 +41,22 @@ Both endpoints count toward the saved-point limit. An off-save-grid final
 endpoint is still included. Explicit NaN/infinite controls, nonpositive steps,
 and save intervals that are not whole step multiples are errors; controls that
 are omitted use defaults. Settings never silently change to make a run valid.
+
+## Model settings (time bounds)
+
+A project's time bounds are chosen when it is created — **Units for Time**
+(second … year), **INITIAL TIME**, **FINAL TIME** and **TIME STEP** (a
+power-of-two dropdown, 1 … 1/32, as in Vensim) — and can be changed later from
+the Simulate panel. `src/lib/model-settings.ts` validates them (finite,
+`FINAL > INITIAL`, window a whole multiple of the step, at most 5 000 saved
+points) and converts them to `SimulationSettings` with `savePer = timeStep`.
+They are stored per project on the device (`utc2704:session-settings:<id>`,
+`model` field) and, with the backend, in `studio_projects.model_settings`
+(migration `20260916090000_model-settings.sql`: `studio_create_project` gains
+an optional `model_settings` argument, `studio_load_project` returns
+`modelSettings`, and editors may update it through `studio_configure_project`).
+The client stores the settings through a second call so a backend that has not
+run the migration still creates the project and falls back to the device copy.
 
 ## Enter equations
 

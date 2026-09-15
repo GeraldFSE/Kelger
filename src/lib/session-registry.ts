@@ -1,3 +1,4 @@
+import { parseModelSettings, type ModelSettings } from "@/lib/model-settings";
 import type { GraphEdge, GraphNode } from "@/lib/demo-model";
 import type { SessionPrivacy } from "@/lib/collaborative-session";
 import { presenceAvatars, type PresenceAvatarId } from "@/lib/presence";
@@ -213,7 +214,9 @@ export function updateLocalSessionSnapshot(session: Pick<LocalSession, "sessionI
 export function setLocalSessionPrivacy(sessionId: string, privacy: SessionPrivacy) {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(sessionSettingsKey(sessionId), JSON.stringify({ privacy }));
+    const raw = window.localStorage.getItem(sessionSettingsKey(sessionId));
+    const parsed: unknown = raw ? JSON.parse(raw) : null;
+    window.localStorage.setItem(sessionSettingsKey(sessionId), JSON.stringify({ ...(isRecord(parsed) ? parsed : {}), privacy }));
   } catch {
     // Keep the in-memory dashboard state useful if storage is unavailable.
   }
@@ -281,4 +284,27 @@ export function listLocalSessions(): LocalSession[] {
     const leftDate = Date.parse(left.updatedAt);
     return rightDate - leftDate || left.title.localeCompare(right.title);
   });
+}
+
+/** Model settings (time bounds) stored beside the project's privacy on this device. */
+export function readLocalModelSettings(sessionId: string): ModelSettings | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(sessionSettingsKey(sessionId));
+    const parsed: unknown = raw ? JSON.parse(raw) : null;
+    return isRecord(parsed) ? parseModelSettings(parsed.model) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeLocalModelSettings(sessionId: string, settings: ModelSettings) {
+  if (typeof window === "undefined") return;
+  try {
+    const raw = window.localStorage.getItem(sessionSettingsKey(sessionId));
+    const parsed: unknown = raw ? JSON.parse(raw) : null;
+    window.localStorage.setItem(sessionSettingsKey(sessionId), JSON.stringify({ ...(isRecord(parsed) ? parsed : {}), model: settings }));
+  } catch {
+    // Storage may be unavailable (private mode); the in-memory settings still apply to this visit.
+  }
 }

@@ -31,8 +31,9 @@ import { createGuidanceTraceExport, listGuidanceTrace, recordGuidanceResponse, r
 import { normalizeGuideRequest, type GuideChatTurn, type GuideResponse, type GuideTrigger } from "@/lib/guide";
 import { diagnoseModel, simulationIssueDiagnostics, type Diagnostic } from "@/lib/model-diagnostics";
 import { createSessionFile, parseSessionFile } from "@/lib/session-file";
-import { updateLocalSessionParticipants, type SessionPerson } from "@/lib/session-registry";
-import { DEFAULT_SIMULATION_SETTINGS, listSimulationParameters, simulate, type SimulationResult, type SimulationSettings, type SimulationVariation } from "@/lib/simulation";
+import { readLocalModelSettings, setLocalSessionPrivacy, updateLocalSessionParticipants, writeLocalModelSettings, type SessionPerson } from "@/lib/session-registry";
+import { DEFAULT_MODEL_SETTINGS, fromSimulationSettings, parseModelSettings, TIME_STEP_OPTIONS, TIME_UNITS, toSimulationSettings } from "@/lib/model-settings";
+import { listSimulationParameters, MAX_SAVED_POINTS, simulate, type SimulationResult, type SimulationSettings, type SimulationVariation } from "@/lib/simulation";
 import { canCompareSimulationRun, createSimulationRun, createSimulationRunExport, toSimulationRunSummary, type SimulationRun } from "@/lib/simulation-runs";
 import { normalizeSettings } from "@/lib/sim-model";
 import { playbackIndexAtTime } from "@/lib/simulation-playback";
@@ -55,9 +56,6 @@ type NodeScreenRect = { x: number; y: number; width: number; height: number };
 type NodeMenu = { nodeId: string; x: number; y: number };
 type EdgeMenu = { edgeId: string; x: number; y: number };
 type PendingConnection = { from: string; to: string; x: number; y: number };
-/** The window may not exceed this many time units, and the saved points stay small enough to animate. */
-const MAX_SIMULATION_WINDOW = 240;
-const MAX_SIMULATION_POINTS = 480;
 
 const HOTKEY_GROUPS = [
   {
@@ -258,7 +256,8 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   const [simulation, setSimulation] = useState<SimulationResult | null>(null);
   const [simulationRuns, setSimulationRuns] = useState<SimulationRun[]>([]);
   const [simulationDiagnostics, setSimulationDiagnostics] = useState<{ revision: number; diagnostics: Diagnostic[] } | null>(null);
-  const [simulationSettings, setSimulationSettings] = useState<SimulationSettings>(DEFAULT_SIMULATION_SETTINGS);
+  // Time bounds chosen at project creation: the cloud copy wins, then this device's copy, then the defaults.
+  const [simulationSettings, setSimulationSettings] = useState<SimulationSettings>(() => toSimulationSettings(parseModelSettings(cloudProject?.modelSettings) ?? readLocalModelSettings(sessionId) ?? DEFAULT_MODEL_SETTINGS));
   const [learnerPrediction, setLearnerPrediction] = useState("");
   const [simulationExplanation, setSimulationExplanation] = useState("");
   const [simulationOpen, setSimulationOpen] = useState(false);
@@ -1186,10 +1185,18 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     announce(`Now choose a second variable to connect to ${nodes.find((node) => node.id === nodeId)?.label ?? "this variable"}`);
   }
 
+  /** Keeps the project's time bounds: on this device always, and in the cloud when the backend accepts them. */
+  function persistModelSettings(settings: SimulationSettings) {
+    const model = fromSimulationSettings(settings);
+    writeLocalModelSettings(sessionId, model);
+    if (cloudProject?.canEdit) void configureCloudProject(sessionId, { model_settings: model }).catch(() => { /* pre-migration backend: the device copy still applies */ });
+  }
+
   function runSimulationWithSettings(settings: SimulationSettings) {
     if (cloudProject && (saveState === "saving" || cloudError)) { toast.error("Finish saving the model before running a simulation."); return; }
     const result = simulate(nodes, edges, settings);
     setSimulationSettings(result.settings);
+    persistModelSettings(result.settings);
     const run = createSimulationRun(result, {}, { modelRevision: revision, nodes });
     if (cloudProject?.canEdit) void recordStudyEvent(sessionId, "simulation", run.errors.length).catch(() => toast.error("Study run could not be recorded."));
     setSimulationPlaybackFrame({ nodeIds: [], edgeIds: [] });
@@ -1266,7 +1273,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     else url.searchParams.delete("access");
     setShareUrl(url.toString());
     try {
-      window.localStorage.setItem(sessionSettingsKey(sessionId), JSON.stringify({ privacy: nextPrivacy }));
+      setLocalSessionPrivacy(sessionId, nextPrivacy);
     } catch {
       // The project remains private in memory if browser storage is unavailable.
     }
@@ -1804,8 +1811,7 @@ function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, sim
   const [startTimeDraft, setStartTimeDraft] = useState(() => String(simulationSettings.initialTime));
   const [endTimeDraft, setEndTimeDraft] = useState(() => String(simulationSettings.finalTime));
   const [timeStepDraft, setTimeStepDraft] = useState(() => String(simulationSettings.timeStep));
-  const [savePerDraft, setSavePerDraft] = useState(() => String(simulationSettings.savePer));
-  const [timeUnitDraft, setTimeUnitDraft] = useState(simulationSettings.timeUnit ?? "");
+  const [timeUnitDraft, setTimeUnitDraft] = useState(simulationSettings.timeUnit ?? DEFAULT_MODEL_SETTINGS.timeUnit);
   const [settingsError, setSettingsError] = useState("");
   const [playbackIndex, setPlaybackIndex] = useState(0);
   const [isPlaybackPlaying, setIsPlaybackPlaying] = useState(() => Boolean(result && !result.errors.length && result.points.length > 1));
@@ -1915,7 +1921,8 @@ function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, sim
     const startTime = Number(startTimeDraft);
     const endTime = Number(endTimeDraft);
     const timeStep = Number(timeStepDraft);
-    const savePer = Number(savePerDraft);
+    // Results are always saved every TIME STEP (SAVEPER = TIME STEP).
+    const savePer = timeStep;
     if (!Number.isFinite(startTime)) {
       setSettingsError("Initial time must be a valid number.");
       return;
@@ -1925,20 +1932,16 @@ function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, sim
       return;
     }
     const duration = endTime - startTime;
-    if (duration > MAX_SIMULATION_WINDOW) {
-      setSettingsError(`The simulation window cannot exceed ${MAX_SIMULATION_WINDOW} time units.`);
-      return;
-    }
     if (!Number.isFinite(timeStep) || timeStep <= 0 || timeStep > duration) {
       setSettingsError("Time step must be greater than zero and no longer than the simulation window.");
       return;
     }
-    if (!Number.isFinite(savePer) || savePer < timeStep || Math.abs(Math.round(savePer / timeStep) * timeStep - savePer) > 1e-9) {
-      setSettingsError("Save every must be a whole multiple of the time step.");
+    if (Math.abs(Math.round(duration / timeStep) - duration / timeStep) > 1e-9) {
+      setSettingsError(`Final time − initial time must be a whole multiple of the time step (${timeStep}).`);
       return;
     }
-    if (Math.ceil(duration / savePer) + 1 > MAX_SIMULATION_POINTS) {
-      setSettingsError(`Use a larger save interval so the run keeps at most ${MAX_SIMULATION_POINTS} points.`);
+    if (Math.round(duration / savePer) + 1 > MAX_SAVED_POINTS) {
+      setSettingsError(`Use a larger time step so the run keeps at most ${MAX_SAVED_POINTS} points.`);
       return;
     }
     const validation = normalizeSettings({ initialTime: startTime, finalTime: endTime, timeStep, savePer });
@@ -1947,7 +1950,7 @@ function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, sim
       return;
     }
     setSettingsError("");
-    onRunSimulation({ initialTime: startTime, finalTime: endTime, timeStep, savePer, timeUnit: timeUnitDraft || undefined });
+    onRunSimulation({ initialTime: startTime, finalTime: endTime, timeStep, savePer, timeUnit: timeUnitDraft });
   }
 
   return (
@@ -1979,7 +1982,7 @@ function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, sim
           ) : null}
 
           <div className="simulation-settings">
-            <div className="simulation-variation-heading"><span className="eyebrow">Global run settings</span><span>Up to {MAX_SIMULATION_WINDOW} time units</span></div>
+            <div className="simulation-variation-heading"><span className="eyebrow">Model settings · time bounds</span><span>Up to {MAX_SAVED_POINTS} steps</span></div>
             <p className="simulation-section-copy">Set the {isCausalLoop ? "replay window and interval" : "simulation window and update interval"} before you run. Comparisons use these same settings.</p>
             <div className="simulation-settings-grid">
               <div className="simulation-settings-field">
@@ -1992,22 +1995,24 @@ function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, sim
               </div>
               <div className="simulation-settings-field">
                 <label htmlFor="simulation-time-step">Time step</label>
-                <Input id="simulation-time-step" type="number" min="0.01" step="0.05" inputMode="decimal" value={timeStepDraft} onChange={(event) => setTimeStepDraft(event.target.value)} aria-describedby="simulation-settings-help" />
-              </div>
-              <div className="simulation-settings-field">
-                <label htmlFor="simulation-save-per">Save every</label>
-                <Input id="simulation-save-per" type="number" min="0.01" step="0.05" inputMode="decimal" value={savePerDraft} onChange={(event) => setSavePerDraft(event.target.value)} aria-describedby="simulation-settings-help" />
+                <select id="simulation-time-step" className="h-10 rounded-lg border border-mist bg-white px-3 text-sm" value={timeStepDraft} onChange={(event) => setTimeStepDraft(event.target.value)} aria-describedby="simulation-settings-help">
+                  {[...TIME_STEP_OPTIONS.map(String), ...(TIME_STEP_OPTIONS.some((option) => String(option) === timeStepDraft) ? [] : [timeStepDraft])].map((option) => <option key={option} value={option}>{option}</option>)}
+                </select>
               </div>
               <Button type="button" size="sm" variant="dark" className="simulation-settings-button" onClick={runWithSettings}>{isCausalLoop ? "Run replay" : "Run simulation"}</Button>
             </div>
             <div className="simulation-settings-field">
               <label htmlFor="simulation-time-unit">Time unit</label>
               <select id="simulation-time-unit" className="h-10 rounded-lg border border-mist bg-white px-3 text-sm" value={timeUnitDraft} onChange={(event) => setTimeUnitDraft(event.target.value)}>
-                <option value="">Infer from model units</option>
-                {["second", "minute", "hour", "day", "week", "month", "year", "time"].map((unit) => <option key={unit} value={unit}>{unit}</option>)}
+                {TIME_UNITS.map((unit) => <option key={unit} value={unit}>{unit.charAt(0).toUpperCase() + unit.slice(1)}</option>)}
               </select>
             </div>
-            {settingsError ? <p className="simulation-settings-error" id="simulation-settings-help" role="alert">{settingsError}</p> : <p className="simulation-settings-help" id="simulation-settings-help">The current run covers {formatter.format(result.points[0]?.time ?? 0)} to {formatter.format(result.points.at(-1)?.time ?? result.duration)} with a Δt of {formatter.format(result.timeStep)}{result.settings.savePer !== result.timeStep ? `, saved every ${formatter.format(result.settings.savePer)}` : ""}.{isCausalLoop ? " This controls the replay pace." : " Integration method: Euler."}</p>}
+            <label className="simulation-settings-checkbox">
+              <input type="checkbox" checked readOnly disabled aria-describedby="simulation-saveper-help" />
+              <span>Save results every TIME STEP</span>
+              <span className="simulation-settings-help" id="simulation-saveper-help">SAVEPER always equals TIME STEP, so every integration step appears in the results.</span>
+            </label>
+            {settingsError ? <p className="simulation-settings-error" id="simulation-settings-help" role="alert">{settingsError}</p> : <p className="simulation-settings-help" id="simulation-settings-help">The current run covers {formatter.format(result.points[0]?.time ?? 0)} to {formatter.format(result.points.at(-1)?.time ?? result.duration)} with a Δt of {formatter.format(result.timeStep)}.{isCausalLoop ? " This controls the replay pace." : " Integration method: Euler."}</p>}
           </div>
 
           {canCompare ? <div className="simulation-variation-panel">

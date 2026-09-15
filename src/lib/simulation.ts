@@ -3,7 +3,7 @@ import { evaluateTree, expressionReferences, parseExpression, type Expression } 
 import { BUILTIN_IDENTIFIERS, compileSimulationModel, DEFAULT_SIMULATION_SETTINGS, normalizeIdentifier, normalizeSettings, type SimParameter, type SimulationIssue, type SimulationSettings, type SimulationVariation } from "@/lib/sim-model";
 import { runSimulationModel } from "@/lib/sim-engine";
 
-export { normalizeIdentifier, DEFAULT_SIMULATION_SETTINGS, listSimulationParameters } from "@/lib/sim-model";
+export { normalizeIdentifier, DEFAULT_SIMULATION_SETTINGS, listSimulationParameters, MAX_SAVED_POINTS } from "@/lib/sim-model";
 export type { SimulationIssue, SimulationIssueCode, SimulationSettings, SimulationVariation, SimParameter } from "@/lib/sim-model";
 
 export type SimulationMode = "sfd" | "cld";

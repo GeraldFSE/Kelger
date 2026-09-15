@@ -9,15 +9,16 @@ import { toast } from "sonner";
 import { useAuth } from "@/app/providers";
 import { useAdminAccess } from "@/lib/admin-access";
 import { CloudProjectList } from "@/components/studio/cloud-project-list";
-import { cloudRpc } from "@/lib/cloud-projects";
+import { createCloudProject } from "@/lib/cloud-projects";
 import { SiteNav } from "@/components/site-nav";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { DEFAULT_MODEL_SETTINGS, TIME_STEP_OPTIONS, TIME_UNITS, toModelSettingsDraft, validateModelSettings, type ModelSettingsDraft, type ModelSettingsField } from "@/lib/model-settings";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import type { GraphNode } from "@/lib/demo-model";
-import { deleteLocalSession, listLocalSessions, rememberLocalSession, setLocalSessionPrivacy, type LocalSession } from "@/lib/session-registry";
+import { deleteLocalSession, listLocalSessions, rememberLocalSession, setLocalSessionPrivacy, writeLocalModelSettings, type LocalSession } from "@/lib/session-registry";
 
 function createProjectId() {
   const token = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
@@ -181,6 +182,13 @@ export function StudioEntry() {
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [projectTitle, setProjectTitle] = useState("");
   const [projectTitleError, setProjectTitleError] = useState("");
+  const [settingsDraft, setSettingsDraft] = useState<ModelSettingsDraft>(() => toModelSettingsDraft(DEFAULT_MODEL_SETTINGS));
+  const [settingsErrors, setSettingsErrors] = useState<Partial<Record<ModelSettingsField, string>>>({});
+
+  function updateSetting(field: ModelSettingsField, value: string) {
+    setSettingsDraft((current) => ({ ...current, [field]: value }));
+    if (settingsErrors[field]) setSettingsErrors((current) => ({ ...current, [field]: undefined }));
+  }
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => setSessions(listLocalSessions()));
@@ -190,6 +198,8 @@ export function StudioEntry() {
   function openCreateProject() {
     setProjectTitle("");
     setProjectTitleError("");
+    setSettingsDraft(toModelSettingsDraft(DEFAULT_MODEL_SETTINGS));
+    setSettingsErrors({});
     setIsCreateOpen(true);
   }
 
@@ -204,12 +214,21 @@ export function StudioEntry() {
       setProjectTitleError("Keep the project name under 80 characters.");
       return;
     }
+    const validation = validateModelSettings(settingsDraft);
+    if (!validation.ok) {
+      setSettingsErrors(validation.errors);
+      return;
+    }
+    const modelSettings = validation.settings;
 
     const sessionId = createProjectId();
+    // The device copy is written first so the editor reads the chosen time bounds even if the cloud save lags or fails.
+    writeLocalModelSettings(sessionId, modelSettings);
     if (backendEnabled) {
       setCreating(true);
       try {
-        await cloudRpc("studio_create_project", { project_id: sessionId, project_title: title });
+        const { settingsSaved } = await createCloudProject(sessionId, title, modelSettings);
+        if (!settingsSaved) toast.warning("Time bounds are saved on this device only until the backend is updated.");
         router.push("/studio/" + sessionId);
       } catch (error) { setProjectTitleError(error instanceof Error ? error.message : "Could not create project."); }
       finally { setCreating(false); }
@@ -297,6 +316,40 @@ export function StudioEntry() {
               />
               {projectTitleError ? <p className="dialog-field-error" id="project-name-error" role="alert">{projectTitleError}</p> : <span className="dialog-field-help" id="project-name-help">Up to 80 characters.</span>}
             </div>
+            <fieldset className="dialog-fieldset">
+              <legend>Time bounds</legend>
+              <div className="dialog-field">
+                <label htmlFor="project-time-unit">Units for Time</label>
+                <select id="project-time-unit" className="dialog-select" value={settingsDraft.timeUnit} onChange={(event) => updateSetting("timeUnit", event.target.value)} aria-invalid={Boolean(settingsErrors.timeUnit)} aria-describedby={settingsErrors.timeUnit ? "project-time-unit-error" : undefined}>
+                  {TIME_UNITS.map((unit) => <option key={unit} value={unit}>{unit.charAt(0).toUpperCase() + unit.slice(1)}</option>)}
+                </select>
+                {settingsErrors.timeUnit ? <p className="dialog-field-error" id="project-time-unit-error" role="alert">{settingsErrors.timeUnit}</p> : null}
+              </div>
+              <div className="dialog-field-row">
+                <div className="dialog-field">
+                  <label htmlFor="project-initial-time">INITIAL TIME</label>
+                  <Input id="project-initial-time" type="number" inputMode="decimal" value={settingsDraft.initialTime} onChange={(event) => updateSetting("initialTime", event.target.value)} aria-invalid={Boolean(settingsErrors.initialTime)} aria-describedby={settingsErrors.initialTime ? "project-initial-time-error" : undefined} />
+                  {settingsErrors.initialTime ? <p className="dialog-field-error" id="project-initial-time-error" role="alert">{settingsErrors.initialTime}</p> : null}
+                </div>
+                <div className="dialog-field">
+                  <label htmlFor="project-final-time">FINAL TIME</label>
+                  <Input id="project-final-time" type="number" inputMode="decimal" value={settingsDraft.finalTime} onChange={(event) => updateSetting("finalTime", event.target.value)} aria-invalid={Boolean(settingsErrors.finalTime)} aria-describedby={settingsErrors.finalTime ? "project-final-time-error" : undefined} />
+                  {settingsErrors.finalTime ? <p className="dialog-field-error" id="project-final-time-error" role="alert">{settingsErrors.finalTime}</p> : null}
+                </div>
+                <div className="dialog-field">
+                  <label htmlFor="project-time-step">TIME STEP</label>
+                  <select id="project-time-step" className="dialog-select" value={settingsDraft.timeStep} onChange={(event) => updateSetting("timeStep", event.target.value)} aria-invalid={Boolean(settingsErrors.timeStep)} aria-describedby={settingsErrors.timeStep ? "project-time-step-error" : undefined}>
+                    {TIME_STEP_OPTIONS.map((option) => <option key={option} value={String(option)}>{option}</option>)}
+                  </select>
+                  {settingsErrors.timeStep ? <p className="dialog-field-error" id="project-time-step-error" role="alert">{settingsErrors.timeStep}</p> : null}
+                </div>
+              </div>
+              <label className="dialog-checkbox">
+                <input type="checkbox" checked readOnly disabled aria-describedby="project-saveper-help" />
+                <span>Save results every TIME STEP</span>
+              </label>
+              <span className="dialog-field-help" id="project-saveper-help">SAVEPER always equals TIME STEP, so every step of the run is kept. You can change the time bounds later from the Simulate panel.</span>
+            </fieldset>
             <DialogFooter>
               <DialogClose asChild>
                 <Button type="button" variant="secondary">Cancel</Button>
