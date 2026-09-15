@@ -1,4 +1,4 @@
-import { canCreateFlowConnection, isPhysicalFlowConnection, type GraphEdge, type GraphNode } from "@/lib/demo-model";
+import { canCreateFlowConnection, flowStockIds, isArrowIntoFlow, isPhysicalFlowConnection, type GraphEdge, type GraphNode } from "@/lib/demo-model";
 import { checkExpression, normalizeIdentifier, type SimulationIssue } from "@/lib/simulation";
 import { checkModelDimensions } from "@/lib/dimensions";
 
@@ -146,10 +146,13 @@ export function diagnoseModel(nodes: GraphNode[], edges: GraphEdge[]): Diagnosti
   const stocks = nodes.filter((node) => node.kind === "stock");
   const isSfd = stocks.length > 0;
   const flowEdges = edges.filter((edge) => edge.kind === "flow");
-  const validEdges = edges.filter((edge) => nodeMap.has(edge.from) && nodeMap.has(edge.to));
+  const flowEdgeById = new Map(edges.filter((edge) => edge.kind === "flow").map((edge) => [edge.id, edge]));
+  const validEdges = edges.filter((edge) => nodeMap.has(edge.from) && (nodeMap.has(edge.to) || isArrowIntoFlow(edge, edges)));
+  /** Where an arrow's influence lands for loop detection: a node, or the stock(s) a targeted flow changes. */
+  const arrowTargets = (edge: GraphEdge) => nodeMap.has(edge.to) ? [edge.to] : flowStockIds(flowEdgeById.get(edge.to)!, nodes);
 
   for (const edge of edges) {
-    if (!nodeMap.has(edge.from) || !nodeMap.has(edge.to)) {
+    if (!nodeMap.has(edge.from) || !(nodeMap.has(edge.to) || isArrowIntoFlow(edge, edges))) {
       diagnostics.push({ code: "edge_missing_node", severity: "error", message: "An arrow points to a node that no longer exists.", nodeIds: [], linkIds: [edge.id] });
     }
   }
@@ -181,6 +184,11 @@ export function diagnoseModel(nodes: GraphNode[], edges: GraphEdge[]): Diagnosti
     if (!hasNumericValue(stock.initialValue) && !hasNumericValue(stock.value)) {
       diagnostics.push({ code: "stock_missing_initial", severity: "error", message: `${labelOf(stock, "This stock")} needs an initial level before it can accumulate.`, nodeIds: [stock.id], linkIds: [] });
     }
+  }
+
+  for (const stock of stocks) {
+    const expression = stock.equation?.trim();
+    if (expression) checkEquation(expression, { label: `${labelOf(stock, "This stock")} (INTEG)`, nodeIds: [stock.id], linkIds: [] });
   }
 
   for (const node of nodes) {
@@ -242,7 +250,7 @@ export function diagnoseModel(nodes: GraphNode[], edges: GraphEdge[]): Diagnosti
     }
   }
   for (const stock of stocks) {
-    if (stocksWithFlows.has(stock.id)) continue;
+    if (stocksWithFlows.has(stock.id) || stock.equation?.trim()) continue;
     diagnostics.push({ code: "stock_no_flows", severity: "warning", message: `${labelOf(stock, "This stock")} has no inflow or outflow, so its level will stay flat.`, nodeIds: [stock.id], linkIds: [] });
   }
   for (const flow of legacyFlowNodes) {
@@ -284,7 +292,7 @@ export function diagnoseModel(nodes: GraphNode[], edges: GraphEdge[]): Diagnosti
   if (loopMarkers.length) {
     const graphIds = nodes.filter((node) => node.kind !== "loop").map((node) => node.id);
     const adjacency = new Map<string, string[]>(graphIds.map((id) => [id, []]));
-    for (const edge of validEdges) adjacency.get(edge.from)?.push(edge.to);
+    for (const edge of validEdges) for (const target of arrowTargets(edge)) adjacency.get(edge.from)?.push(target);
     if (!findCycle(graphIds, adjacency)) {
       diagnostics.push({ code: "loop_without_cycle", severity: "warning", message: `${labelOf(loopMarkers[0], "The loop marker")} is present, but no arrows currently close a feedback loop.`, nodeIds: loopMarkers.map((node) => node.id).slice(0, 8), linkIds: [] });
     }

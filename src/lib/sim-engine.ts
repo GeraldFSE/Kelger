@@ -62,6 +62,9 @@ export function runSimulationModel(model: SimulationModel): EngineResult {
   const globalDelaySteps = Math.round(model.globalDelay / dt);
 
   const levels = new Map(stocks.map((stock) => [stock.id, stock.initialValue]));
+  const aliases = new Map<string, string>();
+  for (const equation of equations) { aliases.set(equation.name, equation.id); aliases.set(normalizeIdentifier(equation.label), equation.id); }
+  const delayScales = new Map(equations.filter((equation) => equation.delayTimeScale).map((equation) => [equation.id, equation.delayTimeScale!]));
   const functionStates = new Map<string, FunctionState>();
   const flowHistory = new Map<string, number[]>();
   const samples: SimulationSample[] = [];
@@ -108,11 +111,18 @@ export function runSimulationModel(model: SimulationModel): EngineResult {
    * step the state is created from the input (or explicit initial argument);
    * afterwards it is only read here and advanced in `advanceStates`.
    */
+  /** A delay time given as a bare constant declared in another time unit is scaled into the model's. */
+  function delayScaleFor(name: string | null) {
+    if (!name) return 1;
+    const id = aliases.get(name);
+    return (id && delayScales.get(id)) || 1;
+  }
+
   function statefulOutput(equation: SimEquation, call: StatefulCall, initializing: boolean): number {
     const key = `${equation.id}:${call.site}`;
     let state = functionStates.get(key);
     if (state?.kind === "pipeline") return state.history[state.cursor];
-    const delayTime = call.arg(1);
+    const delayTime = call.arg(1) * delayScaleFor(call.argName(1));
     checkDelayTime(call, delayTime);
 
     if (call.name === "DELAY_FIXED") {
@@ -152,8 +162,9 @@ export function runSimulationModel(model: SimulationModel): EngineResult {
           const state = functionStates.get(`${equation.id}:${call.site}`);
           if (!state) throw new EquationError("invalid_argument", "Delay state was not initialized");
           if (state.kind === "pipeline") return state.history[state.cursor];
-          checkDelayTime(call, call.arg(1));
-          return levelOutput(state, call.arg(1));
+          const delayTime = call.arg(1) * delayScaleFor(call.argName(1));
+          checkDelayTime(call, delayTime);
+          return levelOutput(state, delayTime);
         } };
         const visit = (tree: Expression) => {
           if (tree.kind === "binary") { visit(tree.left); visit(tree.right); return; }
@@ -168,7 +179,7 @@ export function runSimulationModel(model: SimulationModel): EngineResult {
             pipelineInputs.push({ state, input });
             return;
           }
-          const stageTime = evaluateTree(tree.args[1], values, read) / state.levels.length;
+          const stageTime = evaluateTree(tree.args[1], values, read) * delayScaleFor(tree.args[1].kind === "name" ? tree.args[1].name : null) / state.levels.length;
           if (!(stageTime > 0) || !Number.isFinite(stageTime)) throw new EquationError("invalid_argument", "Delay stage time must be finite and positive");
           const nextLevels = [...state.levels];
           let inflow = input;
@@ -265,9 +276,17 @@ export function runSimulationModel(model: SimulationModel): EngineResult {
     if (step === totalSteps) break;
 
     for (const stock of stocks) {
-      const inflow = stock.inflowIds.reduce((sum, flowId) => sum + (applied[flowId] ?? 0), 0);
-      const outflow = stock.outflowIds.reduce((sum, flowId) => sum + (applied[flowId] ?? 0), 0);
-      const next = (levels.get(stock.id) ?? 0) + (inflow - outflow) * dt;
+      let netRate: number;
+      if (stock.netEquation) {
+        // INTEG(net rate, initial): the stock's own equation defines its derivative.
+        try { netRate = evaluateTree(stock.netEquation.tree, evaluated.values); }
+        catch (error) { return fail(codeFor(error), `${error instanceof Error ? error.message : "INTEG equation could not be evaluated"} in its INTEG equation`, time, { nodeIds: [stock.id] }); }
+      } else {
+        const inflow = stock.inflows.reduce((sum, flow) => sum + (applied[flow.id] ?? 0) * flow.scale, 0);
+        const outflow = stock.outflows.reduce((sum, flow) => sum + (applied[flow.id] ?? 0) * flow.scale, 0);
+        netRate = inflow - outflow;
+      }
+      const next = (levels.get(stock.id) ?? 0) + netRate * dt;
       if (!Number.isFinite(next)) return fail("nonfinite_result", `${stock.label} became non-finite`, time, { nodeIds: [stock.id] });
       if (settings.allowNegativeStocks === false && next < 0) return fail("negative_stock", `${stock.label} would become negative; constrain its outflow equation or use a smaller TIME STEP`, time, { nodeIds: [stock.id] });
       levels.set(stock.id, next);

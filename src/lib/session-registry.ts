@@ -1,3 +1,4 @@
+import { parseModelSettings, type ModelSettings } from "@/lib/model-settings";
 import type { GraphEdge, GraphNode } from "@/lib/demo-model";
 import type { SessionPrivacy } from "@/lib/collaborative-session";
 import { presenceAvatars, type PresenceAvatarId } from "@/lib/presence";
@@ -108,7 +109,9 @@ function readSnapshot(sessionId: string) {
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     const nodes = Array.isArray(parsed.nodes) ? parsed.nodes.filter(isNode) : [];
     const nodeIds = new Set(nodes.map((node) => node.id));
-    const edges = Array.isArray(parsed.edges) ? parsed.edges.filter((edge) => isEdge(edge) && nodeIds.has(edge.from) && nodeIds.has(edge.to)) : [];
+    const rawEdges = Array.isArray(parsed.edges) ? parsed.edges.filter(isEdge) : [];
+    const flowIds = new Set(rawEdges.filter((edge) => edge.kind === "flow").map((edge) => edge.id));
+    const edges = rawEdges.filter((edge) => nodeIds.has(edge.from) && (nodeIds.has(edge.to) || (edge.kind !== "flow" && flowIds.has(edge.to))));
     return {
       title: typeof parsed.title === "string" && parsed.title.trim() ? parsed.title.trim() : undefined,
       revision: typeof parsed.revision === "number" && Number.isFinite(parsed.revision) ? Math.max(0, Math.floor(parsed.revision)) : undefined,
@@ -213,7 +216,9 @@ export function updateLocalSessionSnapshot(session: Pick<LocalSession, "sessionI
 export function setLocalSessionPrivacy(sessionId: string, privacy: SessionPrivacy) {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(sessionSettingsKey(sessionId), JSON.stringify({ privacy }));
+    const raw = window.localStorage.getItem(sessionSettingsKey(sessionId));
+    const parsed: unknown = raw ? JSON.parse(raw) : null;
+    window.localStorage.setItem(sessionSettingsKey(sessionId), JSON.stringify({ ...(isRecord(parsed) ? parsed : {}), privacy }));
   } catch {
     // Keep the in-memory dashboard state useful if storage is unavailable.
   }
@@ -239,6 +244,13 @@ export function deleteLocalSession(sessionId: string) {
   } catch {
     // The dashboard entry is still removed if browser storage is unavailable.
   }
+}
+
+/** The title chosen in Create project, before the editor has saved its first snapshot. */
+export function readLocalSessionTitle(sessionId: string): string | null {
+  if (typeof window === "undefined") return null;
+  const title = readIndex().find((entry) => entry.sessionId === sessionId)?.title.trim();
+  return title || null;
 }
 
 export function listLocalSessions(): LocalSession[] {
@@ -281,4 +293,27 @@ export function listLocalSessions(): LocalSession[] {
     const leftDate = Date.parse(left.updatedAt);
     return rightDate - leftDate || left.title.localeCompare(right.title);
   });
+}
+
+/** Model settings (time bounds) stored beside the project's privacy on this device. */
+export function readLocalModelSettings(sessionId: string): ModelSettings | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(sessionSettingsKey(sessionId));
+    const parsed: unknown = raw ? JSON.parse(raw) : null;
+    return isRecord(parsed) ? parseModelSettings(parsed.model) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeLocalModelSettings(sessionId: string, settings: ModelSettings) {
+  if (typeof window === "undefined") return;
+  try {
+    const raw = window.localStorage.getItem(sessionSettingsKey(sessionId));
+    const parsed: unknown = raw ? JSON.parse(raw) : null;
+    window.localStorage.setItem(sessionSettingsKey(sessionId), JSON.stringify({ ...(isRecord(parsed) ? parsed : {}), model: settings }));
+  } catch {
+    // Storage may be unavailable (private mode); the in-memory settings still apply to this visit.
+  }
 }

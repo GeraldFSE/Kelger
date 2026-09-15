@@ -2,18 +2,18 @@
 
 import { ASSISTANT_FEATURE_ENABLED } from "@/lib/product-features";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { configureCloudProject, recordStudyEvent, loadCloudProject, watchCloud, type CloudProject } from "@/lib/cloud-projects";
 import Link from "next/link";
 import type { Connection } from "@xyflow/react";
-import { ArrowRightLeft, ArrowUpRight, Circle, CircleAlert, CircleHelp, Cloud, LoaderCircle, Maximize2, Menu, MousePointer2, Pause, Play, Redo2, RotateCcw, Sparkles, Square, Undo2, X } from "lucide-react";
+import { ArrowRightLeft, ArrowUpRight, ChartNoAxesColumn, Circle, CircleAlert, CircleHelp, Cloud, LoaderCircle, Maximize2, Menu, MousePointer2, Pause, Play, Redo2, RotateCcw, Sparkles, Square, StepForward, Undo2, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { useAuth } from "@/app/providers";
 import { PresenceAvatarGlyph } from "@/components/presence-avatar";
 import { UserMenu } from "@/components/site-nav";
 import { AssistantPanel, type GuideTurn } from "@/components/studio/assistant-panel";
-import { GraphCanvas } from "@/components/studio/graph-canvas";
+import { flowIdFromValve, GraphCanvas } from "@/components/studio/graph-canvas";
 import { SimulationChart } from "@/components/studio/simulation-chart";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -31,8 +31,13 @@ import { createGuidanceTraceExport, listGuidanceTrace, recordGuidanceResponse, r
 import { normalizeGuideRequest, type GuideChatTurn, type GuideResponse, type GuideTrigger } from "@/lib/guide";
 import { diagnoseModel, simulationIssueDiagnostics, type Diagnostic } from "@/lib/model-diagnostics";
 import { createSessionFile, parseSessionFile } from "@/lib/session-file";
-import { updateLocalSessionParticipants, type SessionPerson } from "@/lib/session-registry";
-import { DEFAULT_SIMULATION_SETTINGS, listSimulationParameters, simulate, type SimulationResult, type SimulationSettings, type SimulationVariation } from "@/lib/simulation";
+import { readLocalModelSettings, setLocalSessionPrivacy, updateLocalSessionParticipants, writeLocalModelSettings, type SessionPerson } from "@/lib/session-registry";
+import { flowQuantityOptions, inferModelTimeUnit, joinFlowUnits, mergeUnitOptions, projectQuantityOptions, projectUnitOptions, splitFlowUnits, stockUnitOptions, suggestFlowUnits, suggestStockUnits } from "@/lib/unit-suggestions";
+import { equationCauses, flowCauses, stockCauses, structuralNetFlow, variableCauses, type Cause } from "@/lib/equation-causes";
+import { initialOverrides, reconcileOverrides, runSynthesim, sliderRange, type SliderRange, type SynthesimResult } from "@/lib/synthesim";
+import { DEFAULT_MODEL_SETTINGS, fromSimulationSettings, parseModelSettings, TIME_STEP_OPTIONS, TIME_UNITS, toModelSettingsDraft, toSimulationSettings, validateModelSettings, type ModelSettingsDraft, type ModelSettingsField } from "@/lib/model-settings";
+import { TimeBoundsFields } from "@/components/studio/time-bounds-fields";
+import { listSimulationParameters, MAX_SAVED_POINTS, normalizeIdentifier, simulate, type SimulationResult, type SimulationSettings, type SimulationVariation } from "@/lib/simulation";
 import { canCompareSimulationRun, createSimulationRun, createSimulationRunExport, toSimulationRunSummary, type SimulationRun } from "@/lib/simulation-runs";
 import { normalizeSettings } from "@/lib/sim-model";
 import { playbackIndexAtTime } from "@/lib/simulation-playback";
@@ -53,11 +58,14 @@ function createTurnId() {
 
 type NodeScreenRect = { x: number; y: number; width: number; height: number };
 type NodeMenu = { nodeId: string; x: number; y: number };
-type EdgeMenu = { edgeId: string; x: number; y: number };
-type PendingConnection = { from: string; to: string; x: number; y: number };
-/** The window may not exceed this many time units, and the saved points stay small enough to animate. */
-const MAX_SIMULATION_WINDOW = 240;
-const MAX_SIMULATION_POINTS = 480;
+type EdgeMenu = { edgeId: string; x: number; y: number; mode: "edit" | "context" };
+/** The three run buttons in the header, after Vensim's Simulate / SyntheSim / Sensitivity toolbar. */
+type SimulationRunKind = "simulate" | "slider" | "sensitivity";
+const SIMULATION_RUN_COPY: Record<SimulationRunKind, { label: string; hint: string }> = {
+  simulate: { label: "Simulate", hint: "Run the model once with the current settings." },
+  slider: { label: "Simulate on each slider change", hint: "Re-run automatically whenever a parameter slider changes." },
+  sensitivity: { label: "Simulate on sensitivity", hint: "Run many simulations across a parameter range." },
+};
 
 const HOTKEY_GROUPS = [
   {
@@ -258,19 +266,27 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   const [simulation, setSimulation] = useState<SimulationResult | null>(null);
   const [simulationRuns, setSimulationRuns] = useState<SimulationRun[]>([]);
   const [simulationDiagnostics, setSimulationDiagnostics] = useState<{ revision: number; diagnostics: Diagnostic[] } | null>(null);
-  const [simulationSettings, setSimulationSettings] = useState<SimulationSettings>(DEFAULT_SIMULATION_SETTINGS);
+  // Time bounds chosen at project creation: the cloud copy wins, then this device's copy, then the defaults.
+  const [simulationSettings, setSimulationSettings] = useState<SimulationSettings>(() => {
+    const chosen = parseModelSettings(cloudProject?.modelSettings) ?? readLocalModelSettings(sessionId);
+    // A project created before time bounds existed keeps inferring its time unit from the model's own units.
+    return chosen ? toSimulationSettings(chosen) : { ...toSimulationSettings(DEFAULT_MODEL_SETTINGS), timeUnit: undefined };
+  });
   const [learnerPrediction, setLearnerPrediction] = useState("");
   const [simulationExplanation, setSimulationExplanation] = useState("");
   const [simulationOpen, setSimulationOpen] = useState(false);
   const [isSimulating, setIsSimulating] = useState(false);
+  /** "Simulate on each slider change": slider values (constant id → value) and the latest live run; null when off. */
+  const [synthesim, setSynthesim] = useState<{ overrides: Record<string, number>; ranges: Record<string, SliderRange>; result: SynthesimResult } | null>(null);
+  const synthesimFrameRef = useRef<number | null>(null);
   const [simulationPlaybackFrame, setSimulationPlaybackFrame] = useState<SimulationPlaybackFrame>({ nodeIds: [], edgeIds: [] });
   const [nodeMenu, setNodeMenu] = useState<NodeMenu | null>(null);
   const [editingNodeId, setEditingNodeId] = useState("");
   const [edgeMenu, setEdgeMenu] = useState<EdgeMenu | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState("");
-  const [pendingConnection, setPendingConnection] = useState<PendingConnection | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [clearCanvasOpen, setClearCanvasOpen] = useState(false);
+  const [modelSettingsOpen, setModelSettingsOpen] = useState(false);
   const [shareUrl, setShareUrl] = useState("");
   const [linkCopied, setLinkCopied] = useState(false);
   const importInputRef = useRef<HTMLInputElement>(null);
@@ -296,9 +312,13 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   const interventionAbortRef = useRef<AbortController | null>(null);
   const participantsSignatureRef = useRef("");
   const { nodes, edges, revision, title: sessionTitle, members, cursors, recentChanges, addNode, addEdge, moveNodes, formatNodes: formatSessionNodes, updateNode, updateEdge, updateTitle, updateCursor, deleteNodes, deleteEdges, saveState, cloudError, importSnapshot, canUndo, canRedo, undo, redo } = useCollaborativeSession(sessionId, emptyNodes, emptyEdges, privacy, cloudProject);
+  /** The unit of time for unit suggestions: chosen at creation, else whatever the model already uses. */
+  const modelTimeUnit = simulationSettings.timeUnit ?? inferModelTimeUnit(nodes, edges) ?? DEFAULT_MODEL_SETTINGS.timeUnit;
   const sessionCreator = useMemo<SessionPerson | undefined>(() => user ? { id: user.id, name: user.name, email: user.email, avatar: user.avatar, color: user.color } : undefined, [user]);
   const sessionMembers = useMemo<SessionPerson[]>(() => members.map((member) => ({ id: member.id, name: member.label, ...(member.email ? { email: member.email } : {}), avatar: member.avatar ?? "person", color: member.color })), [members]);
   const selectedNode = useMemo(() => nodes.find((node) => node.id === selectedId), [nodes, selectedId]);
+  /** Clouds are unnamed sources/sinks with nothing to edit, so they never open the inspector. */
+  const inspectableNode = selectedNode?.kind === "cloud" ? undefined : selectedNode;
   const selectedEdge = useMemo(() => edges.find((edge) => edge.id === selectedEdgeId), [edges, selectedEdgeId]);
   const diagnostics = useMemo(() => diagnoseModel(nodes, edges), [edges, nodes]);
   useEffect(() => {
@@ -333,6 +353,26 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   }, [diagnostics, revision, simulationDiagnostics, studyCondition]);
   const assistantErrorNodeIds = useMemo(() => [...new Set(assistantErrorDiagnostics.flatMap((diagnostic) => diagnostic.nodeIds))], [assistantErrorDiagnostics]);
   const assistantErrorEdgeIds = useMemo(() => [...new Set(assistantErrorDiagnostics.flatMap((diagnostic) => diagnostic.linkIds))], [assistantErrorDiagnostics]);
+  // Equation problems are shown under the equation box, independent of the assistant.
+  const equationIssuesByElement = useMemo(() => {
+    const messages = new Map<string, string[]>();
+    for (const diagnostic of diagnostics) {
+      if (diagnostic.code !== "equation_invalid" && diagnostic.code !== "equation_unknown_reference" && diagnostic.code !== "equation_missing" && diagnostic.code !== "flow_missing_equation") continue;
+      for (const id of [...diagnostic.nodeIds, ...diagnostic.linkIds]) messages.set(id, [...(messages.get(id) ?? []), diagnostic.message]);
+    }
+    return messages;
+  }, [diagnostics]);
+  // Unit mismatches are shown where the learner edits units, independent of the assistant.
+  const unitIssuesByElement = useMemo(() => {
+    const messages = new Map<string, string[]>();
+    for (const diagnostic of diagnostics) {
+      if (diagnostic.code !== "units_invalid") continue;
+      for (const id of [...diagnostic.nodeIds, ...diagnostic.linkIds]) messages.set(id, [...(messages.get(id) ?? []), diagnostic.message]);
+    }
+    // The stock/flow mismatch names the fix; an equation-dimension error is usually its consequence.
+    for (const [id, list] of messages) messages.set(id, [...list].sort((left, right) => Number(right.includes("do not match")) - Number(left.includes("do not match"))));
+    return messages;
+  }, [diagnostics]);
   const errorMessagesByNode = useMemo(() => {
     const messages = new Map<string, string[]>();
     for (const diagnostic of assistantErrorDiagnostics) {
@@ -410,8 +450,15 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
       return position;
     });
   }, []);
+  /** Visible toast: errors, guidance and mode changes. */
   const announce = useCallback((message: string) => {
     toast(message);
+  }, []);
+  /** Routine edit confirmations go to a screen-reader live region only; the canvas already shows the change. */
+  const [liveNote, setLiveNote] = useState("");
+  const note = useCallback((message: string) => {
+    setLiveNote("");
+    window.requestAnimationFrame(() => setLiveNote(message));
   }, []);
 
   const focusHighlight = useCallback(() => {
@@ -672,7 +719,6 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
       setEdgeMenu(null);
       setSelectedEdgeId("");
       setPendingLinkId(null);
-      setPendingConnection(null);
       setActiveTool("select");
       setSimulation(null);
       setSimulationOpen(false);
@@ -697,7 +743,6 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     setEdgeMenu(null);
     setSelectedEdgeId("");
     setPendingLinkId(null);
-    setPendingConnection(null);
     setActiveTool("select");
     setSimulation(null);
     setSimulationOpen(false);
@@ -720,13 +765,11 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     if (activeTool === "link") {
       setActiveTool("select");
       setPendingLinkId(null);
-      setPendingConnection(null);
       announce("Arrow mode closed");
       return;
     }
     setActiveTool("link");
     setPendingLinkId(null);
-    setPendingConnection(null);
     announce("Select a source and target to add a causal arrow");
   }, [activeTool, announce]);
 
@@ -734,22 +777,27 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     if (activeTool === "flow") {
       setActiveTool("select");
       setPendingLinkId(null);
-      setPendingConnection(null);
       announce("Flow mode closed");
       return;
     }
     setActiveTool("flow");
     setPendingLinkId(null);
-    setPendingConnection(null);
     announce("Select a stock or cloud, then another stock or cloud to add a flow");
   }, [activeTool, announce]);
 
-  function createConnection(from: string, to: string, position: { x: number; y: number }, mode: "link" | "flow") {
+  function createConnection(from: string, to: string, _position: { x: number; y: number }, mode: "link" | "flow") {
+    void _position;
     const sourceNode = nodes.find((node) => node.id === from);
     const targetNode = nodes.find((node) => node.id === to);
-    if (!sourceNode || !targetNode) return;
+    // A causal arrow may end on a flow's valve: an information link into the rate.
+    const targetFlow = !targetNode && mode === "link" ? edges.find((edge) => edge.id === to && edge.kind === "flow") : undefined;
+    if (!sourceNode || (!targetNode && !targetFlow)) return;
+    // Any variable or stock may inform a rate (Inventory → Sales is the classic case); a cloud has no value to offer.
+    if (targetFlow && sourceNode.kind === "cloud") {
+      announce("A cloud has no value, so it cannot inform a flow");
+      return;
+    }
     if (edges.some((edge) => edge.from === from && edge.to === to)) {
-      setPendingConnection(null);
       setPendingLinkId(null);
       setActiveTool("select");
       announce("Those nodes are already connected");
@@ -768,28 +816,31 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
         flowLabel = `New flow ${flowNumber}`;
         flowNumber += 1;
       }
-      addEdge({ id: `${from}-${to}`, from, to, kind: "flow", label: flowLabel, equation: "10" });
-      setPendingConnection(null);
+      const flow: GraphEdge = { id: `${from}-${to}`, from, to, kind: "flow", label: flowLabel, equation: "10" };
+      // Suggest the stock's units per model time unit so the flow starts dimensionally consistent.
+      const suggestion = suggestFlowUnits(flow, nodes, modelTimeUnit);
+      addEdge(suggestion ? { ...flow, units: suggestion.units } : flow);
       setPendingLinkId(null);
       setActiveTool("select");
-      announce("Flow added; select its label to edit the rate equation");
+      note("Flow added; select its label to edit the rate equation");
       return;
     }
 
-    if (isPhysicalFlowConnection(sourceNode, targetNode)) {
+    if (targetNode && isPhysicalFlowConnection(sourceNode, targetNode)) {
       addEdge({ id: `${from}-${to}`, from, to });
-      setPendingConnection(null);
       setPendingLinkId(null);
       setActiveTool("select");
-      announce(sourceNode.kind === "flow" || targetNode.kind === "flow"
+      note(sourceNode.kind === "flow" || targetNode.kind === "flow"
         ? "Physical flow connection added; direction controls inflow or outflow"
         : "Connection added");
       return;
     }
 
-    setPendingConnection({ from, to, ...position });
+    // Polarity is optional and set later from the arrow's right-click menu, like a flow's sign.
+    addEdge({ id: `${from}-${to}`, from, to });
     setPendingLinkId(null);
-    announce("Choose whether this causal arrow is positive or negative");
+    setActiveTool("select");
+    note(targetFlow ? "Arrow added to the flow; right-click it to set + or −" : "Arrow added; right-click it to set + or −");
   }
 
   function handleNodeSelect(id: string, position?: { x: number; y: number }) {
@@ -803,7 +854,6 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
       setPanelOpen(false);
     }
     setNodeMenu(null);
-    setPendingConnection(null);
 
     if (isAssistantErrorNode && activeTool !== "link" && activeTool !== "flow") {
       if (!assistantPanelIsOpen) setPanelOpen(true);
@@ -811,17 +861,9 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     }
 
     if (activeTool !== "link" && activeTool !== "flow") {
-      if (!position) {
-        setNodeMenu(null);
-        return;
-      }
-      const maxX = Math.max(12, window.innerWidth - 320);
-      const maxY = Math.max(12, window.innerHeight - 220);
-      setNodeMenu({
-        nodeId: id,
-        x: Math.max(12, Math.min(position.x + 14, maxX)),
-        y: Math.max(12, Math.min(position.y + 12, maxY)),
-      });
+      // A click opens the element's equation editor straight away; clouds have nothing to edit and just select.
+      setNodeMenu(null);
+      if (nodes.find((node) => node.id === id)?.kind !== "cloud" && !assistantPanelIsOpen) { setContextPanel("inspector"); setPanelOpen(true); }
       return;
     }
 
@@ -859,7 +901,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
 
   function handleConnect(connection: Connection) {
     const source = connection.source;
-    const target = connection.target;
+    const target = connection.target ? (flowIdFromValve(connection.target) ?? connection.target) : null;
     if (!source || !target || source === target) return;
     const targetElement = document.querySelector<HTMLElement>(`.react-flow__node[data-id="${target}"]`);
     const targetBounds = targetElement?.getBoundingClientRect();
@@ -868,34 +910,6 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     createConnection(source, target, { x, y }, activeTool === "flow" ? "flow" : "link");
   }
 
-  function saveConnectionPolarity(polarity: GraphEdge["polarity"]) {
-    if (!pendingConnection || !polarity) return;
-    const { from, to } = pendingConnection;
-    if (isPhysicalFlowConnection(nodes.find((node) => node.id === from), nodes.find((node) => node.id === to))) {
-      addEdge({ id: `${from}-${to}`, from, to });
-      setPendingConnection(null);
-      setActiveTool("select");
-      announce("Physical flow connection added; direction controls inflow or outflow");
-      return;
-    }
-    if (edges.some((edge) => edge.from === from && edge.to === to)) {
-      setPendingConnection(null);
-      setActiveTool("select");
-      announce("Those nodes are already connected");
-      return;
-    }
-    addEdge({ id: `${from}-${to}`, from, to, polarity });
-    setPendingConnection(null);
-    setActiveTool("select");
-    announce(`Arrow added with ${polarity === "+" ? "positive" : "negative"} polarity`);
-  }
-
-  function cancelConnectionPolarity() {
-    setPendingConnection(null);
-    setPendingLinkId(null);
-    setActiveTool("select");
-    announce("Arrow creation cancelled");
-  }
 
   function handleDeleteNodes(nodeIds: string[]) {
     if (!nodeIds.length) return;
@@ -908,14 +922,11 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     setSelectedEdgeId("");
     setEdgeMenu(null);
     setNodeMenu(null);
-    if (pendingConnection && nodeIds.some((nodeId) => nodeId === pendingConnection.from || nodeId === pendingConnection.to)) {
-      setPendingConnection(null);
-    }
     if (pendingLinkId && nodeIds.includes(pendingLinkId)) {
       setPendingLinkId(null);
       setActiveTool("select");
     }
-    announce(`${nodeIds.length} ${nodeIds.length === 1 ? "node" : "nodes"} deleted for everyone in this project`);
+    note(`${nodeIds.length} ${nodeIds.length === 1 ? "node" : "nodes"} deleted for everyone in this project`);
   }
 
   function handleDeleteEdges(edgeIds: string[]) {
@@ -923,7 +934,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     deleteEdges(edgeIds);
     if (edgeMenu && edgeIds.includes(edgeMenu.edgeId)) setEdgeMenu(null);
     if (edgeIds.includes(selectedEdgeId)) setSelectedEdgeId("");
-    announce(`${edgeIds.length} ${edgeIds.length === 1 ? "arrow" : "arrows"} deleted for everyone in this project`);
+    note(`${edgeIds.length} ${edgeIds.length === 1 ? "arrow" : "arrows"} deleted for everyone in this project`);
   }
 
   function handleCanvasClick(point: { x: number; y: number }) {
@@ -940,7 +951,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     setFocusRequest((current) => ({ nodeIds: [node.id], token: (current?.token ?? 0) + 1 }));
     setEditingNodeId(node.id);
     setActiveTool("select");
-    announce("Variable added for everyone in this project");
+    note("Variable added for everyone in this project");
   }
 
   const handleAddNode = useCallback((kind: GraphNode["kind"]) => {
@@ -950,22 +961,20 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     Object.assign(node, placeNodeInViewport(node, nodes, bounds));
     addNode(node);
     setSelectedId(node.id);
-    setEditingNodeId(node.id);
+    setEditingNodeId(kind === "cloud" ? "" : node.id);
     setActiveTool("select");
     setPendingLinkId(null);
-    setPendingConnection(null);
     setNodeMenu(null);
     setEdgeMenu(null);
     setSelectedEdgeId("");
-    announce(`${MODEL_NODE_COPY[kind].label.replace(/^New /, "")} added for everyone in this project`);
-  }, [addNode, announce, nodes]);
+    note(`${MODEL_NODE_COPY[kind].label.replace(/^New /, "")} added for everyone in this project`);
+  }, [addNode, nodes, note]);
 
   const handleAddVariable = useCallback(() => handleAddNode("variable"), [handleAddNode]);
 
   const handleSelectTool = useCallback(() => {
     setActiveTool("select");
     setPendingLinkId(null);
-    setPendingConnection(null);
   }, []);
 
   const handleFormatNodes = useCallback(() => {
@@ -980,18 +989,17 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     setEdgeMenu(null);
     setSelectedEdgeId("");
     setPendingLinkId(null);
-    setPendingConnection(null);
     setActiveTool("select");
-    announce("Nodes formatted into a tidy layout for everyone in this project");
-  }, [announce, edges, formatSessionNodes, nodes]);
+    note("Nodes formatted into a tidy layout for everyone in this project");
+  }, [announce, edges, formatSessionNodes, nodes, note]);
 
   const handleUndo = useCallback(() => {
-    if (undo()) announce("Undid the last change");
-  }, [announce, undo]);
+    if (undo()) note("Undid the last change");
+  }, [note, undo]);
 
   const handleRedo = useCallback(() => {
-    if (redo()) announce("Redid the last change");
-  }, [announce, redo]);
+    if (redo()) note("Redid the last change");
+  }, [note, redo]);
 
   useEffect(() => {
     function isTextEntryTarget(target: EventTarget | null) {
@@ -1003,6 +1011,10 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
       if (isTextEntryTarget(event.target)) return;
 
       if (event.key === "Escape") {
+        if (synthesim) {
+          setSynthesim(null);
+          return;
+        }
         if (helpOpen) {
           setHelpOpen(false);
           return;
@@ -1017,14 +1029,13 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
         }
         setActiveTool("select");
         setPendingLinkId(null);
-        setPendingConnection(null);
         setNodeMenu(null);
         setEdgeMenu(null);
         setSelectedEdgeId("");
         return;
       }
 
-      if (helpOpen || shareOpen || simulationOpen || titleEditing || editingNodeId || nodeMenu || edgeMenu || pendingConnection) return;
+      if (helpOpen || shareOpen || simulationOpen || titleEditing || editingNodeId || nodeMenu || edgeMenu) return;
       if (!event.altKey && (event.metaKey || event.ctrlKey)) {
         if (event.key.toLowerCase() === "z") {
           event.preventDefault();
@@ -1076,18 +1087,23 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
 
     window.addEventListener("keydown", handleHotkey);
     return () => window.removeEventListener("keydown", handleHotkey);
-  }, [activeTool, edgeMenu, editingNodeId, exportModel, handleAddVariable, handleFormatNodes, handleRedo, handleUndo, helpOpen, nodeMenu, openImportPicker, pendingConnection, shareOpen, simulationOpen, titleEditing, toggleArrowTool]);
+  }, [activeTool, edgeMenu, editingNodeId, synthesim, exportModel, handleAddVariable, handleFormatNodes, handleRedo, handleUndo, helpOpen, nodeMenu, openImportPicker, shareOpen, simulationOpen, titleEditing, toggleArrowTool]);
 
-  function openEdgeEditor(edgeId: string, position: { x: number; y: number }) {
+  function openEdgeEditor(edgeId: string, position: { x: number; y: number }, mode: EdgeMenu["mode"] = "edit") {
     const edge = edges.find((item) => item.id === edgeId);
     if (!edge) return;
+    if (activeTool === "link" && pendingLinkId && edge.kind === "flow" && mode === "edit") {
+      createConnection(pendingLinkId, edge.id, { x: position.x + 16, y: position.y + 16 }, "link");
+      return;
+    }
     const isAssistantErrorEdge = (ASSISTANT_FEATURE_ENABLED && studyCondition === "integrated_ai") && assistantErrorEdgeIds.includes(edgeId);
     setSelectedId("");
     setSelectedEdgeId(edgeId);
     setNodeMenu(null);
-    setPendingConnection(null);
     setPendingLinkId(null);
     setActiveTool("select");
+    // A click on a causal arrow only selects it; its sign lives in the right-click menu and its bend on the midpoint circle.
+    if (edge.kind !== "flow" && mode === "edit") { setEdgeMenu(null); return; }
     if (isAssistantErrorEdge && edge.kind !== "flow" && !assistantPanelIsOpen) {
       setContextPanel("inspector");
       setPanelOpen(true);
@@ -1097,12 +1113,13 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     if (!assistantPanelIsOpen) setPanelOpen(false);
     setEdgeMenu({
       edgeId,
+      mode,
       x: position.x,
       y: position.y,
     });
   }
 
-  function handleEdgeChange(patch: Pick<GraphEdge, "kind" | "polarity" | "label" | "units" | "equation" | "connectionStyle">) {
+  function handleEdgeChange(patch: Partial<Pick<GraphEdge, "kind" | "polarity" | "label" | "units" | "equation" | "connectionStyle" | "curve">>) {
     if (!edgeMenu) return;
     const edge = edges.find((item) => item.id === edgeMenu.edgeId);
     if (!edge) return;
@@ -1112,11 +1129,10 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
       return;
     }
     updateEdge(edge.id, patch);
-    if (patch.polarity) announce(`Arrow polarity changed to ${patch.polarity === "+" ? "positive" : "negative"}`);
-    if (patch.label) announce(`Flow renamed to ${patch.label}`);
-    if (patch.equation !== undefined) announce("Flow rate updated");
-    if (patch.units !== undefined) announce("Flow units updated");
-    if (patch.connectionStyle) announce(`Arrow connection changed to ${patch.connectionStyle === "smoothstep" ? "stepped" : patch.connectionStyle === "bezier" ? "curved" : "straight"}`);
+    if (patch.polarity) note(`Arrow polarity changed to ${patch.polarity === "+" ? "positive" : "negative"}`);
+    if (patch.label) note(`Flow renamed to ${patch.label}`);
+    if (patch.equation !== undefined) note("Flow rate updated");
+    if (patch.units !== undefined) note("Flow units updated");
   }
 
   function handleDeleteEdge(edgeId: string) {
@@ -1128,7 +1144,6 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     setSelectedId(id);
     setSelectedEdgeId("");
     setEdgeMenu(null);
-    setPendingConnection(null);
     setPendingLinkId(null);
     setActiveTool("select");
     if (!assistantPanelIsOpen) setPanelOpen(false);
@@ -1141,13 +1156,17 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
 
   function startInlineNodeEdit(nodeId: string) {
     setSelectedId(nodeId);
+    const kind = nodes.find((node) => node.id === nodeId)?.kind;
+    // Clouds are unnamed sources/sinks, as in Vensim; there is nothing to edit inline.
+    if (kind === "cloud") return;
+    // A stock opens its equation editor (name, units, INTEG, initial value), like a flow opens its popover.
+    if (kind === "stock") { openNodeInspector(nodeId); return; }
     setEditingNodeId(nodeId);
     if (!assistantPanelIsOpen) setPanelOpen(false);
     setNodeMenu(null);
     setEdgeMenu(null);
     setSelectedEdgeId("");
     setPendingLinkId(null);
-    setPendingConnection(null);
     setActiveTool("select");
   }
 
@@ -1166,28 +1185,31 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     }
     updateNode(nodeId, { label: nextLabel });
     setNodeMenu(null);
-    announce(`Renamed to ${nextLabel} for everyone in this project`);
+    note(`Renamed to ${nextLabel} for everyone in this project`);
   }
 
   function openNodeInspector(nodeId: string) {
     setSelectedId(nodeId);
+    // Clouds have nothing to inspect: no name, units or equation.
+    if (nodes.find((node) => node.id === nodeId)?.kind === "cloud") return;
     setContextPanel("inspector");
     setNodeMenu(null);
     setPanelOpen(true);
   }
 
-  function startNodeLink(nodeId: string) {
-    setSelectedId(nodeId);
-    setActiveTool("link");
-    setPendingLinkId(nodeId);
-    setNodeMenu(null);
-    announce(`Now choose a second variable to connect to ${nodes.find((node) => node.id === nodeId)?.label ?? "this variable"}`);
+
+  /** Keeps the project's time bounds: on this device always, and in the cloud when the backend accepts them. */
+  function persistModelSettings(settings: SimulationSettings) {
+    const model = fromSimulationSettings(settings);
+    writeLocalModelSettings(sessionId, model);
+    if (cloudProject?.canEdit) void configureCloudProject(sessionId, { model_settings: model }).catch(() => { /* pre-migration backend: the device copy still applies */ });
   }
 
   function runSimulationWithSettings(settings: SimulationSettings) {
     if (cloudProject && (saveState === "saving" || cloudError)) { toast.error("Finish saving the model before running a simulation."); return; }
     const result = simulate(nodes, edges, settings);
     setSimulationSettings(result.settings);
+    persistModelSettings(result.settings);
     const run = createSimulationRun(result, {}, { modelRevision: revision, nodes });
     if (cloudProject?.canEdit) void recordStudyEvent(sessionId, "simulation", run.errors.length).catch(() => toast.error("Study run could not be recorded."));
     setSimulationPlaybackFrame({ nodeIds: [], edgeIds: [] });
@@ -1219,7 +1241,69 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     setSimulationOpen(true);
   }
 
-  function runSimulation() {
+  function stopSynthesim() {
+    if (synthesimFrameRef.current !== null) { window.cancelAnimationFrame(synthesimFrameRef.current); synthesimFrameRef.current = null; }
+    setSynthesim(null);
+    announce("Live simulation paused; slider values were not saved to the model");
+  }
+
+  /** The circle at an arrow's midpoint was dragged (or nudged with the keyboard). */
+  const handleEdgeCurveChange = useCallback((edgeId: string, curve: number) => {
+    updateEdge(edgeId, { curve: curve === 0 ? undefined : curve });
+  }, [updateEdge]);
+
+  /** A slider moved: re-run once per frame with every slider value as an override. */
+  const handleSlide = useCallback((id: string, value: number) => {
+    setSynthesim((current) => current ? { ...current, overrides: { ...current.overrides, [id]: value } } : current);
+  }, []);
+
+  useEffect(() => {
+    if (!synthesim) return;
+    if (synthesimFrameRef.current !== null) window.cancelAnimationFrame(synthesimFrameRef.current);
+    synthesimFrameRef.current = window.requestAnimationFrame(() => {
+      synthesimFrameRef.current = null;
+      // The model may have gained or lost constants since the last run; sliders follow it.
+      const overrides = reconcileOverrides(synthesim.overrides, nodes, edges);
+      const result = runSynthesim(nodes, edges, simulationSettings, overrides);
+      setSynthesim((current) => {
+        if (!current || current.overrides !== synthesim.overrides) return current;
+        const ranges = { ...current.ranges };
+        for (const [id, value] of Object.entries(overrides)) if (!ranges[id]) ranges[id] = sliderRange(value);
+        const same = Object.keys(overrides).length === Object.keys(current.overrides).length && Object.keys(overrides).every((id) => current.overrides[id] === overrides[id]);
+        return { overrides: same ? current.overrides : overrides, ranges, result };
+      });
+    });
+    // Re-run whenever a slider or the model itself changes while the mode is on.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [synthesim?.overrides, nodes, edges, simulationSettings]);
+
+  // While live, a model edit that breaks the run is reported once, when the error first appears or changes.
+  const liveError = synthesim?.result.errors[0] ?? "";
+  useEffect(() => {
+    if (liveError) toast.error(`Live simulation paused on an error: ${liveError}`);
+  }, [liveError]);
+
+  /** Single dispatch point for the header's run buttons. */
+  function startSimulationRun(kind: SimulationRunKind) {
+    if (kind === "slider") {
+      if (synthesim) { stopSynthesim(); return; }
+      const overrides = initialOverrides(nodes, edges);
+      // Ranges are fixed from the constants' own values for the whole session, so dragging never moves the goalposts.
+      const ranges = Object.fromEntries(Object.entries(overrides).map(([id, value]) => [id, sliderRange(value)]));
+      const result = runSynthesim(nodes, edges, simulationSettings, overrides);
+      setSynthesim({ overrides, ranges, result });
+      setNodeMenu(null);
+      setEdgeMenu(null);
+      if (!assistantPanelIsOpen) setPanelOpen(false);
+      if (!result.errors.length) announce("Live simulation on: drag a slider to re-run the model");
+      return;
+    }
+    if (kind === "sensitivity") {
+      // TODO: run a batch of simulations across a parameter range and overlay them.
+      announce(`${SIMULATION_RUN_COPY.sensitivity.label} is not available yet`);
+      toast.info(`${SIMULATION_RUN_COPY.sensitivity.label} is not available yet.`);
+      return;
+    }
     if (isSimulating) return;
     setIsSimulating(true);
     simulationTimerRef.current = window.setTimeout(() => {
@@ -1264,7 +1348,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     else url.searchParams.delete("access");
     setShareUrl(url.toString());
     try {
-      window.localStorage.setItem(sessionSettingsKey(sessionId), JSON.stringify({ privacy: nextPrivacy }));
+      setLocalSessionPrivacy(sessionId, nextPrivacy);
     } catch {
       // The project remains private in memory if browser storage is unavailable.
     }
@@ -1325,6 +1409,10 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
                 <Link href="/">Back to landing page</Link>
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem disabled={Boolean(cloudProject && !cloudProject.canEdit)} onSelect={() => setModelSettingsOpen(true)}>
+                Model settings…
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuLabel>Project file</DropdownMenuLabel>
@@ -1434,11 +1522,26 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
             <span className="t-tt" id="studio-tooltip-shortcuts" role="tooltip"><span>Keyboard shortcuts</span><Kbd className="tooltip-kbd">?</Kbd></span>
           </span>
           <Button size="sm" variant="secondary" onClick={openShareDialog}>Share</Button>
-          <Button className="studio-simulate-button" size="sm" variant="dark" onClick={runSimulation} disabled={isSimulating}> {isSimulating ? <LoaderCircle className="spin-icon" size={14} /> : null} {isSimulating ? "Running" : "Simulate"}</Button>
+          <div className="studio-run-group" role="group" aria-label="Simulation runs">
+            {(["simulate", "slider", "sensitivity"] as const).map((kind) => {
+              const copy = SIMULATION_RUN_COPY[kind];
+              const running = kind === "simulate" && isSimulating;
+              const live = kind === "slider" && Boolean(synthesim);
+              return (
+                <span key={kind} className="t-tt-wrap">
+                  <Button type="button" variant={kind === "simulate" || live ? "dark" : "ghost"} size="icon" className={`studio-run-button t-tt-trigger${kind === "simulate" || live ? " studio-run-button--primary" : ""}`} onClick={() => startSimulationRun(kind)} disabled={running} aria-pressed={kind === "slider" ? live : undefined} aria-label={running ? "Running simulation" : live ? "Pause slider simulation" : copy.label} aria-describedby={`studio-tooltip-run-${kind}`}>
+                    {running ? <LoaderCircle className="spin-icon" size={15} aria-hidden="true" /> : kind === "simulate" ? <Play aria-hidden="true" size={15} strokeWidth={2} /> : kind === "slider" ? (live ? <Pause aria-hidden="true" size={15} strokeWidth={2} /> : <StepForward aria-hidden="true" size={15} strokeWidth={2} />) : <ChartNoAxesColumn aria-hidden="true" size={15} strokeWidth={2} />}
+                  </Button>
+                  <span className="t-tt" id={`studio-tooltip-run-${kind}`} role="tooltip"><span>{live ? "Pause slider simulation" : copy.label}</span><span className="tooltip-hint">{live ? "Stops the live re-runs and hides the sliders; the model keeps its own values." : copy.hint}</span></span>
+                </span>
+              );
+            })}
+          </div>
           <UserMenu />
         </div>
       </header>
 
+      <p className="sr-only" role="status" aria-live="polite">{liveNote}</p>
       <Input ref={importInputRef} className="studio-file-input" type="file" accept="application/json,.json" onChange={(event) => void handleImportFile(event)} aria-label="Import model JSON file" />
 
       <main className={cn("studio-stage", isUtilityPanelOpen && "has-utility-panel")} id="main-content">
@@ -1474,21 +1577,21 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
         </aside>
 
         <section className="studio-canvas-shell" aria-label="Model editor">
-          <GraphCanvas viewportBoundsRef={viewportBoundsRef} nodes={nodes} edges={edges} selectedId={selectedId} editingNodeId={editingNodeId} selectedEdgeId={selectedEdgeId} onSelect={handleNodeSelect} onNodeDoubleClick={startInlineNodeEdit} onNodeEditCancel={cancelInlineNodeEdit} onNodeLabelSave={saveNodeLabel} onCanvasClick={handleCanvasClick} onNodesMove={moveNodes} onNodeContextMenu={handleNodeContextMenu} onConnect={handleConnect} onEdgeSelect={openEdgeEditor} onEdgeContextMenu={openEdgeEditor} onNodesDelete={handleDeleteNodes} onEdgesDelete={handleDeleteEdges} cursors={cursors} onCursorMove={updateCursor} highlightedNodeIds={highlightedNodeIds} highlightedEdgeIds={highlightedEdgeIds} simulationNodeIds={simulationPlaybackFrame.nodeIds} simulationEdgeIds={simulationPlaybackFrame.edgeIds} errorNodeIds={assistantErrorNodeIds} errorEdgeIds={assistantErrorEdgeIds} focusRequest={focusRequest} onSelectedNodePositionChange={handleSelectedNodePositionChange} />
+          <GraphCanvas onEdgeCurveChange={handleEdgeCurveChange} synthesim={synthesim ? { overrides: synthesim.overrides, series: synthesim.result.series, onSlide: handleSlide, ranges: synthesim.ranges } : undefined} viewportBoundsRef={viewportBoundsRef} nodes={nodes} edges={edges} selectedId={selectedId} editingNodeId={editingNodeId} selectedEdgeId={selectedEdgeId} onSelect={handleNodeSelect} onNodeDoubleClick={startInlineNodeEdit} onNodeEditCancel={cancelInlineNodeEdit} onNodeLabelSave={saveNodeLabel} onCanvasClick={handleCanvasClick} onNodesMove={moveNodes} onNodeContextMenu={handleNodeContextMenu} onConnect={handleConnect} onEdgeSelect={openEdgeEditor} onEdgeContextMenu={(edgeId, position) => openEdgeEditor(edgeId, position, "context")} onNodesDelete={handleDeleteNodes} onEdgesDelete={handleDeleteEdges} cursors={cursors} onCursorMove={updateCursor} highlightedNodeIds={highlightedNodeIds} highlightedEdgeIds={highlightedEdgeIds} simulationNodeIds={simulationPlaybackFrame.nodeIds} simulationEdgeIds={simulationPlaybackFrame.edgeIds} errorNodeIds={assistantErrorNodeIds} errorEdgeIds={assistantErrorEdgeIds} focusRequest={focusRequest} onSelectedNodePositionChange={handleSelectedNodePositionChange} />
           <div className="canvas-helper">{activeTool === "flow" ? "Flow mode: select a stock or cloud, then another stock or cloud." : activeTool === "link" ? "Causal link mode: select a source and target, then choose its polarity." : "Tip: drag the background to select an area; hold Space and drag to pan."}</div>
         </section>
 
-        {panelOpen && (effectiveContextPanel !== "inspector" || Boolean(selectedNode) || Boolean(selectedEdge)) ? (
+        {panelOpen && (effectiveContextPanel !== "inspector" || Boolean(inspectableNode) || Boolean(selectedEdge)) ? (
             <ContextPanelShell
               effectiveContextPanel={effectiveContextPanel}
               issueCount={diagnostics.length}
-            anchored={effectiveContextPanel === "inspector" && Boolean(selectedNode)}
+            anchored={effectiveContextPanel === "inspector" && Boolean(inspectableNode)}
             anchor={inspectorAnchor}
-            anchorId={selectedNode?.id}
+            anchorId={inspectableNode?.id}
             onClose={() => setPanelOpen(false)}
           >
-            {effectiveContextPanel === "inspector" && selectedNode ? <InspectorPanel key={selectedNode.id} node={selectedNode} errors={errorMessagesByNode.get(selectedNode.id) ?? []} canOfferGuide={(ASSISTANT_FEATURE_ENABLED && studyCondition === "integrated_ai")} onOpenGuide={openAssistant} onUpdateNode={updateNode} /> : null}
-            {effectiveContextPanel === "inspector" && selectedEdge && !selectedNode ? <EdgeInspectorPanel key={selectedEdge.id} edge={selectedEdge} errors={errorMessagesByEdge.get(selectedEdge.id) ?? []} nodes={nodes} /> : null}
+            {effectiveContextPanel === "inspector" && inspectableNode ? <InspectorPanel key={inspectableNode.id} node={inspectableNode} errors={errorMessagesByNode.get(inspectableNode.id) ?? []} unitIssues={unitIssuesByElement.get(inspectableNode.id) ?? []} equationIssues={equationIssuesByElement.get(inspectableNode.id) ?? []} unitSuggestion={inspectableNode.kind === "stock" && !inspectableNode.units?.trim() ? suggestStockUnits(inspectableNode, nodes, edges) : null} nodes={nodes} edges={edges} canOfferGuide={(ASSISTANT_FEATURE_ENABLED && studyCondition === "integrated_ai")} onOpenGuide={openAssistant} onUpdateNode={updateNode} onRename={saveNodeLabel} /> : null}
+            {effectiveContextPanel === "inspector" && selectedEdge && !inspectableNode ? <EdgeInspectorPanel key={selectedEdge.id} edge={selectedEdge} errors={errorMessagesByEdge.get(selectedEdge.id) ?? []} nodes={nodes} edges={edges} /> : null}
             {effectiveContextPanel === "issues" ? <IssuesPanel diagnostics={diagnostics} onFocus={focusDiagnostic} /> : null}
           </ContextPanelShell>
         ) : null}
@@ -1503,15 +1606,23 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
         <NodeDropdownMenu
           node={nodes.find((node) => node.id === nodeMenu.nodeId) ?? null}
           position={{ x: nodeMenu.x, y: nodeMenu.y }}
-          onEdit={() => startInlineNodeEdit(nodeMenu.nodeId)}
-          onOpenInspector={() => openNodeInspector(nodeMenu.nodeId)}
-          onStartLink={() => startNodeLink(nodeMenu.nodeId)}
           onDelete={() => handleDeleteNodes([nodeMenu.nodeId])}
           onClose={() => setNodeMenu(null)}
         />
       ) : null}
 
-      {edgeMenu ? (
+      {edgeMenu?.mode === "context" ? (
+        <EdgeContextMenu
+          key={`context-${edgeMenu.edgeId}`}
+          edge={edges.find((edge) => edge.id === edgeMenu.edgeId) ?? null}
+          position={{ x: edgeMenu.x, y: edgeMenu.y }}
+          isPhysicalConnection={(() => { const edge = edges.find((item) => item.id === edgeMenu.edgeId); return isPhysicalFlowConnection(nodes.find((node) => node.id === edge?.from), nodes.find((node) => node.id === edge?.to)); })()}
+          onChange={handleEdgeChange}
+          onDelete={() => { handleDeleteEdges([edgeMenu.edgeId]); setEdgeMenu(null); }}
+          onClose={() => setEdgeMenu(null)}
+        />
+      ) : null}
+      {edgeMenu?.mode === "edit" ? (
         <EdgeEditPopover
           key={edgeMenu.edgeId}
           edge={edges.find((edge) => edge.id === edgeMenu.edgeId) ?? null}
@@ -1521,15 +1632,26 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
             return isPhysicalFlowConnection(nodes.find((node) => node.id === edge?.from), nodes.find((node) => node.id === edge?.to));
           })()}
           isFlowConnection={edges.find((edge) => edge.id === edgeMenu.edgeId)?.kind === "flow"}
+          timeUnit={modelTimeUnit}
+          nodes={nodes}
+          edges={edges}
+          unitIssues={unitIssuesByElement.get(edgeMenu.edgeId) ?? []}
+          equationIssues={equationIssuesByElement.get(edgeMenu.edgeId) ?? []}
+          unitSuggestion={(() => { const edge = edges.find((item) => item.id === edgeMenu.edgeId); return edge?.kind === "flow" ? suggestFlowUnits(edge, nodes, modelTimeUnit) : null; })()}
           onChange={handleEdgeChange}
           onDelete={() => handleDeleteEdge(edgeMenu.edgeId)}
           onClose={() => { setEdgeMenu(null); setSelectedEdgeId(""); }}
         />
       ) : null}
 
-      {pendingConnection ? <PolarityPopover position={{ x: pendingConnection.x, y: pendingConnection.y }} onChoose={saveConnectionPolarity} onCancel={cancelConnectionPolarity} /> : null}
 
       <ShareDialog open={shareOpen} shareUrl={shareUrl} linkCopied={linkCopied} privacy={privacy} onCopy={() => void copySessionLink()} onPrivacyChange={changePrivacy} onClose={() => setShareOpen(false)} />
+      {modelSettingsOpen ? <ModelSettingsDialog settings={simulationSettings} inferredTimeUnit={modelTimeUnit} onClose={() => setModelSettingsOpen(false)} onSave={(settings) => {
+        setSimulationSettings(settings);
+        persistModelSettings(settings);
+        setModelSettingsOpen(false);
+        note(`Time bounds set to ${settings.initialTime} to ${settings.finalTime} ${settings.timeUnit}s, time step ${settings.timeStep}`);
+      }} /> : null}
       <Dialog open={clearCanvasOpen} onOpenChange={setClearCanvasOpen}>
         <DialogContent aria-describedby="clear-canvas-description">
           <DialogHeader>
@@ -1548,6 +1670,39 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
       <HotkeysDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
 
     </div>
+  );
+}
+
+/** Vensim's Model settings → Time bounds for an existing project; saved values re-seed the Simulate panel and the live mode. */
+function ModelSettingsDialog({ settings, inferredTimeUnit, onClose, onSave }: { settings: SimulationSettings; inferredTimeUnit: string; onClose: () => void; onSave: (settings: SimulationSettings) => void }) {
+  const [draft, setDraft] = useState<ModelSettingsDraft>(() => toModelSettingsDraft(fromSimulationSettings({ ...settings, timeUnit: settings.timeUnit ?? inferredTimeUnit })));
+  const [errors, setErrors] = useState<Partial<Record<ModelSettingsField, string>>>({});
+  function update(field: ModelSettingsField, value: string) {
+    setDraft((current) => ({ ...current, [field]: value }));
+    if (errors[field]) setErrors((current) => ({ ...current, [field]: undefined }));
+  }
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const validation = validateModelSettings(draft);
+    if (!validation.ok) { setErrors(validation.errors); return; }
+    onSave(toSimulationSettings(validation.settings));
+  }
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent aria-describedby="model-settings-description">
+        <DialogHeader>
+          <DialogTitle>Model settings</DialogTitle>
+          <DialogDescription id="model-settings-description">Time bounds for every run of this project. Comparison runs made with the old bounds stay in the results until you run again.</DialogDescription>
+        </DialogHeader>
+        <form onSubmit={submit} noValidate>
+          <TimeBoundsFields draft={draft} errors={errors} onChange={update} />
+          <DialogFooter>
+            <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
+            <Button type="submit" variant="dark">Save settings</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -1591,35 +1746,13 @@ function HotkeysDialog({ open, onClose }: { open: boolean; onClose: () => void }
   );
 }
 
-function PolarityPopover({ position, onChoose, onCancel }: { position: { x: number; y: number }; onChoose: (polarity: "+" | "-") => void; onCancel: () => void }) {
-  const left = Math.max(12, Math.min(position.x, window.innerWidth - 286));
-  const top = Math.max(12, Math.min(position.y, window.innerHeight - 220));
 
-  return (
-    <div className="polarity-popover" style={{ left, top }} role="dialog" aria-label="Choose arrow polarity" onPointerDown={(event) => event.stopPropagation()} onContextMenu={(event) => event.preventDefault()}>
-      <div className="polarity-popover-head">
-        <div><span className="eyebrow">Systems thinking</span><strong>Arrow polarity</strong></div>
-        <Button type="button" variant="ghost" size="sm" className="popover-close-button" aria-label="Cancel arrow creation" onClick={onCancel}>Close</Button>
-      </div>
-      <p>How does the source affect the target?</p>
-      <div className="polarity-options">
-        <Button type="button" variant="secondary" className="polarity-option polarity-option--positive" onClick={() => onChoose("+")}>
-          <span className="polarity-symbol">+</span>
-          <span><strong>Positive</strong><small>Moves in the same direction</small></span>
-        </Button>
-        <Button type="button" variant="secondary" className="polarity-option polarity-option--negative" onClick={() => onChoose("-")}>
-          <span className="polarity-symbol">−</span>
-          <span><strong>Negative</strong><small>Moves in the opposite direction</small></span>
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-function EdgeEditPopover({ edge, position, isPhysicalConnection, isFlowConnection, onChange, onDelete, onClose }: { edge: GraphEdge | null; position: { x: number; y: number }; isPhysicalConnection: boolean; isFlowConnection: boolean; onChange: (patch: Pick<GraphEdge, "kind" | "polarity" | "label" | "units" | "equation" | "connectionStyle">) => void; onDelete: () => void; onClose: () => void }) {
+function EdgeEditPopover({ edge, position, isPhysicalConnection, isFlowConnection, timeUnit, nodes, edges, unitIssues, equationIssues, unitSuggestion, onChange, onDelete, onClose }: { edge: GraphEdge | null; position: { x: number; y: number }; isPhysicalConnection: boolean; isFlowConnection: boolean; timeUnit: string; nodes: GraphNode[]; edges: GraphEdge[]; unitIssues: string[]; equationIssues: string[]; unitSuggestion: { units: string; from: GraphNode } | null; onChange: (patch: Pick<GraphEdge, "kind" | "polarity" | "label" | "units" | "equation" | "connectionStyle">) => void; onDelete: () => void; onClose: () => void }) {
   const [flowLabel, setFlowLabel] = useState(() => edge?.label ?? "");
   const [flowEquation, setFlowEquation] = useState(() => edge?.equation ?? "");
-  const [flowUnits, setFlowUnits] = useState(() => edge?.units ?? "");
+  // A flow's units are a quantity per unit of time: "rabbit" and "day" make "rabbit/day".
+  const [flowQuantity, setFlowQuantity] = useState(() => splitFlowUnits(edge?.units).quantity);
+  const [flowTime, setFlowTime] = useState(() => splitFlowUnits(edge?.units).time || (edge?.units?.trim() ? "" : timeUnit));
   const popoverRef = useRef<HTMLDivElement>(null);
   const [placement, setPlacement] = useState({ left: position.x, top: position.y });
   useLayoutEffect(() => {
@@ -1636,26 +1769,26 @@ function EdgeEditPopover({ edge, position, isPhysicalConnection, isFlowConnectio
     return () => { observer.disconnect(); window.removeEventListener("resize", place); };
   }, [position.x, position.y]);
 
-  function commitFlowLabel() {
-    const nextLabel = flowLabel.trim() || "New flow";
-    setFlowLabel(nextLabel);
-    onChange({ label: nextLabel });
-  }
-
   function commitFlowEquation() {
     const nextEquation = flowEquation.trim();
     setFlowEquation(nextEquation);
     onChange({ equation: nextEquation });
   }
 
-  function commitFlowUnits() {
-    const nextUnits = flowUnits.trim().slice(0, 40);
-    setFlowUnits(nextUnits);
+  function commitFlowUnits(parts: { quantity: string; time: string } = { quantity: flowQuantity, time: flowTime }) {
+    const nextUnits = joinFlowUnits(parts).slice(0, 40);
     onChange({ units: nextUnits || undefined });
   }
 
+  function applyUnitSuggestion() {
+    if (!unitSuggestion) return;
+    const parts = splitFlowUnits(unitSuggestion.units);
+    setFlowQuantity(parts.quantity);
+    setFlowTime(parts.time);
+    commitFlowUnits(parts);
+  }
+
   if (!edge) return null;
-  const connectionStyle = edge.connectionStyle ?? "smoothstep";
 
   return (
     <div ref={popoverRef} className="edge-edit-popover" style={placement} role="dialog" aria-label="Modify arrow" onPointerDown={(event) => event.stopPropagation()} onContextMenu={(event) => event.preventDefault()}>
@@ -1665,22 +1798,35 @@ function EdgeEditPopover({ edge, position, isPhysicalConnection, isFlowConnectio
       </div>
 
       {isFlowConnection ? (
-        <div className="edge-flow-fields">
-          <div className="edge-flow-field">
-            <label htmlFor={`flow-label-${edge.id}`}>Flow name</label>
-            <Input id={`flow-label-${edge.id}`} value={flowLabel} maxLength={80} placeholder="e.g. deliveries" onChange={(event) => setFlowLabel(event.target.value)} onBlur={commitFlowLabel} />
-          </div>
-          <div className="edge-flow-field">
-            <label htmlFor={`flow-equation-${edge.id}`}>Rate equation</label>
-            <Input id={`flow-equation-${edge.id}`} value={flowEquation} placeholder="e.g. 10 or orders / delay" onChange={(event) => setFlowEquation(event.target.value)} onBlur={commitFlowEquation} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } }} aria-describedby={`flow-equation-help-${edge.id}`} />
-            <p id={`flow-equation-help-${edge.id}`} className="edge-edit-note">Use names with underscores. STEP(10, 5) adds a rate of 10 from time 5. PULSE(5, 1) is 1 for one time unit. LOOKUP(TIME, 0, 5, 10, 0, 20, 10) interpolates three x values followed by three y values. Press Enter or leave the field to save.</p>
-          </div>
-          <div className="edge-flow-field">
-            <label htmlFor={`flow-units-${edge.id}`}>Units</label>
-            <Input id={`flow-units-${edge.id}`} value={flowUnits} maxLength={40} placeholder="e.g. people/day" onChange={(event) => setFlowUnits(event.target.value)} onBlur={commitFlowUnits} />
-          </div>
-          <p className="edge-edit-note">Direction controls whether the connected stock gains or loses its level. Polarity is for causal arrows.</p>
-        </div>
+        <EquationEditor
+          idPrefix={`flow-${edge.id}`}
+          name={flowLabel}
+          onNameChange={(label) => { setFlowLabel(label); onChange({ label }); }}
+          unitsField={<>
+            <div className="edge-flow-units" role="group" aria-label="Units">
+              <UnitChoice id={`flow-units-${edge.id}`} value={flowQuantity} options={mergeUnitOptions(flowQuantityOptions(edge, nodes), projectQuantityOptions(nodes, edges))} placeholder="e.g. rabbit" ariaLabel="Quantity units" invalid={unitIssues.length > 0} onChange={setFlowQuantity} onCommit={(value) => commitFlowUnits({ quantity: value, time: flowTime })} />
+              <span className="edge-flow-units-per" aria-hidden="true">per</span>
+              <select id={`flow-units-time-${edge.id}`} className="simulation-select" value={flowTime} aria-label="Time units" onChange={(event) => { setFlowTime(event.target.value); commitFlowUnits({ quantity: flowQuantity, time: event.target.value }); }}>
+                <option value="">—</option>
+                {[...TIME_UNITS, ...(flowTime && !(TIME_UNITS as readonly string[]).includes(flowTime) ? [flowTime] : [])].map((unit) => <option key={unit} value={unit}>{unit}</option>)}
+              </select>
+            </div>
+            {unitIssues.length ? <p className="edge-edit-error" role="alert">{unitIssues[0]}{unitSuggestion && joinFlowUnits({ quantity: flowQuantity, time: flowTime }) !== unitSuggestion.units ? <> <button type="button" className="edge-edit-link" onClick={applyUnitSuggestion}>Use {unitSuggestion.units}</button></> : null}</p>
+              : unitSuggestion && joinFlowUnits({ quantity: flowQuantity, time: flowTime }) !== unitSuggestion.units ? <p className="edge-edit-note">{unitSuggestion.from.label} is measured in “{unitSuggestion.from.units}”, so this flow is usually {unitSuggestion.units}. <button type="button" className="edge-edit-link" onClick={applyUnitSuggestion}>Use {unitSuggestion.units}</button></p>
+              : <p className="edge-edit-note">The flow’s units must be the stock’s units per {timeUnit}.</p>}
+          </>}
+          prefix="="
+          equation={flowEquation}
+          placeholder="e.g. 10 or orders / delay"
+          onEquationChange={setFlowEquation}
+          onEquationCommit={commitFlowEquation}
+          equationHelp="Use names with underscores. STEP(10, 5) adds a rate of 10 from time 5. PULSE(5, 1) is 1 for one time unit. DELAY3(orders, delay) delays a rate. Press Enter or leave the field to save."
+          equationIssues={equationIssues}
+          causes={flowCauses({ ...edge, equation: flowEquation }, nodes, edges)}
+          showCauses={flowCauses({ ...edge, equation: flowEquation }, nodes, edges).length > 0}
+        >
+          <p className="edge-edit-note">Direction controls whether the connected stock gains or loses its level. Right-click the flow to add a + or − sign.</p>
+        </EquationEditor>
       ) : isPhysicalConnection ? (
         <p className="edge-edit-note">Direction controls whether the connected stock gains or loses its level. Polarity is for causal arrows.</p>
       ) : (
@@ -1693,14 +1839,6 @@ function EdgeEditPopover({ edge, position, isPhysicalConnection, isFlowConnectio
         </div>
       )}
 
-      <div className="edge-edit-section">
-        <span className="edge-edit-section-label">Connection style</span>
-        <div className="edge-style-grid">
-          <Button type="button" size="sm" variant={connectionStyle === "smoothstep" ? "dark" : "secondary"} className="edge-style-button" aria-pressed={connectionStyle === "smoothstep"} onClick={() => onChange({ connectionStyle: "smoothstep" })}><span className="edge-style-swatch edge-style-swatch--smoothstep" />Stepped</Button>
-          <Button type="button" size="sm" variant={connectionStyle === "bezier" ? "dark" : "secondary"} className="edge-style-button" aria-pressed={connectionStyle === "bezier"} onClick={() => onChange({ connectionStyle: "bezier" })}><span className="edge-style-swatch edge-style-swatch--bezier" />Curved</Button>
-          <Button type="button" size="sm" variant={connectionStyle === "straight" ? "dark" : "secondary"} className="edge-style-button" aria-pressed={connectionStyle === "straight"} onClick={() => onChange({ connectionStyle: "straight" })}><span className="edge-style-swatch edge-style-swatch--straight" />Straight</Button>
-        </div>
-      </div>
 
       <Button type="button" variant="ghost" size="sm" className="edge-delete-button" onClick={onDelete}>
         Delete arrow
@@ -1709,7 +1847,34 @@ function EdgeEditPopover({ edge, position, isPhysicalConnection, isFlowConnectio
   );
 }
 
-function NodeDropdownMenu({ node, position, onEdit, onOpenInspector, onStartLink, onDelete, onClose }: { node: GraphNode | null; position: { x: number; y: number }; onEdit: () => void; onOpenInspector: () => void; onStartLink: () => void; onDelete: () => void; onClose: () => void }) {
+/** Right-click menu for an arrow: polarity and connector style live here; the click editor keeps name, units and equation. */
+function EdgeContextMenu({ edge, position, isPhysicalConnection, onChange, onDelete, onClose }: { edge: GraphEdge | null; position: { x: number; y: number }; isPhysicalConnection: boolean; onChange: (patch: Pick<GraphEdge, "polarity" | "connectionStyle">) => void; onDelete: () => void; onClose: () => void }) {
+  if (!edge) return null;
+  const isFlow = edge.kind === "flow";
+  const check = (active: boolean) => <span className="edge-menu-check" aria-hidden="true">{active ? "✓" : ""}</span>;
+  return (
+    <DropdownMenu open onOpenChange={(open) => { if (!open) onClose(); }} modal={false}>
+      <DropdownMenuTrigger asChild>
+        <Button type="button" variant="ghost" size="icon" className="node-dropdown-anchor" style={{ left: position.x, top: position.y }} tabIndex={-1} aria-hidden="true" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" side="bottom" aria-label={`Actions for ${edge.label?.trim() || "arrow"}`}>
+        <DropdownMenuLabel>{isFlow ? edge.label?.trim() || "Flow" : "Causal arrow"}</DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        {isPhysicalConnection ? null : <>
+          <DropdownMenuLabel className="edge-menu-group">Polarity{isFlow ? " (annotation)" : ""}</DropdownMenuLabel>
+          <DropdownMenuItem onSelect={() => onChange({ polarity: "+" })} aria-checked={edge.polarity === "+"} role="menuitemradio">{check(edge.polarity === "+")}<span>+ Positive</span></DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => onChange({ polarity: "-" })} aria-checked={edge.polarity === "-"} role="menuitemradio">{check(edge.polarity === "-")}<span>− Negative</span></DropdownMenuItem>
+          {isFlow ? <DropdownMenuItem onSelect={() => onChange({ polarity: undefined })} aria-checked={!edge.polarity} role="menuitemradio">{check(!edge.polarity)}<span>No sign</span></DropdownMenuItem> : null}
+        </>}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem className="is-danger" onSelect={onDelete}><span>Delete arrow</span><DropdownMenuShortcut>⌫</DropdownMenuShortcut></DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** Right-click on any node offers only deletion; editing happens through a click (equation editor) and connections through the tools. */
+function NodeDropdownMenu({ node, position, onDelete, onClose }: { node: GraphNode | null; position: { x: number; y: number }; onDelete: () => void; onClose: () => void }) {
   if (!node) return null;
 
   return (
@@ -1718,18 +1883,7 @@ function NodeDropdownMenu({ node, position, onEdit, onOpenInspector, onStartLink
         <Button type="button" variant="ghost" size="icon" className="node-dropdown-anchor" style={{ left: position.x, top: position.y }} tabIndex={-1} aria-hidden="true" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" side="bottom" aria-label={`Actions for ${node.label}`}>
-        <DropdownMenuLabel>{node.label.replace(/\s+/g, " ")}</DropdownMenuLabel>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={onEdit}>
-          <span>Edit name</span>
-          <DropdownMenuShortcut>Enter</DropdownMenuShortcut>
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={onStartLink}>
-          <span>Start connection</span>
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={onOpenInspector}>
-          <span>Open inspector</span>
-        </DropdownMenuItem>
+        <DropdownMenuLabel>{node.kind === "cloud" ? "Cloud (source or sink)" : node.label.replace(/\s+/g, " ")}</DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem className="is-danger" onSelect={onDelete}>
           <span>Delete node</span>
@@ -1802,8 +1956,8 @@ function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, sim
   const [startTimeDraft, setStartTimeDraft] = useState(() => String(simulationSettings.initialTime));
   const [endTimeDraft, setEndTimeDraft] = useState(() => String(simulationSettings.finalTime));
   const [timeStepDraft, setTimeStepDraft] = useState(() => String(simulationSettings.timeStep));
-  const [savePerDraft, setSavePerDraft] = useState(() => String(simulationSettings.savePer));
-  const [timeUnitDraft, setTimeUnitDraft] = useState(simulationSettings.timeUnit ?? "");
+  // A project that never chose a time unit starts from the unit its model already uses, not the global default.
+  const [timeUnitDraft, setTimeUnitDraft] = useState(simulationSettings.timeUnit ?? inferModelTimeUnit(modelNodes, modelEdges) ?? DEFAULT_MODEL_SETTINGS.timeUnit);
   const [settingsError, setSettingsError] = useState("");
   const [playbackIndex, setPlaybackIndex] = useState(0);
   const [isPlaybackPlaying, setIsPlaybackPlaying] = useState(() => Boolean(result && !result.errors.length && result.points.length > 1));
@@ -1913,7 +2067,8 @@ function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, sim
     const startTime = Number(startTimeDraft);
     const endTime = Number(endTimeDraft);
     const timeStep = Number(timeStepDraft);
-    const savePer = Number(savePerDraft);
+    // Results are always saved every TIME STEP (SAVEPER = TIME STEP).
+    const savePer = timeStep;
     if (!Number.isFinite(startTime)) {
       setSettingsError("Initial time must be a valid number.");
       return;
@@ -1923,20 +2078,16 @@ function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, sim
       return;
     }
     const duration = endTime - startTime;
-    if (duration > MAX_SIMULATION_WINDOW) {
-      setSettingsError(`The simulation window cannot exceed ${MAX_SIMULATION_WINDOW} time units.`);
-      return;
-    }
     if (!Number.isFinite(timeStep) || timeStep <= 0 || timeStep > duration) {
       setSettingsError("Time step must be greater than zero and no longer than the simulation window.");
       return;
     }
-    if (!Number.isFinite(savePer) || savePer < timeStep || Math.abs(Math.round(savePer / timeStep) * timeStep - savePer) > 1e-9) {
-      setSettingsError("Save every must be a whole multiple of the time step.");
+    if (Math.abs(Math.round(duration / timeStep) - duration / timeStep) > 1e-9) {
+      setSettingsError(`Final time − initial time must be a whole multiple of the time step (${timeStep}).`);
       return;
     }
-    if (Math.ceil(duration / savePer) + 1 > MAX_SIMULATION_POINTS) {
-      setSettingsError(`Use a larger save interval so the run keeps at most ${MAX_SIMULATION_POINTS} points.`);
+    if (Math.round(duration / savePer) + 1 > MAX_SAVED_POINTS) {
+      setSettingsError(`Use a larger time step so the run keeps at most ${MAX_SAVED_POINTS} points.`);
       return;
     }
     const validation = normalizeSettings({ initialTime: startTime, finalTime: endTime, timeStep, savePer });
@@ -1945,7 +2096,7 @@ function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, sim
       return;
     }
     setSettingsError("");
-    onRunSimulation({ initialTime: startTime, finalTime: endTime, timeStep, savePer, timeUnit: timeUnitDraft || undefined });
+    onRunSimulation({ initialTime: startTime, finalTime: endTime, timeStep, savePer, timeUnit: timeUnitDraft });
   }
 
   return (
@@ -1977,7 +2128,7 @@ function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, sim
           ) : null}
 
           <div className="simulation-settings">
-            <div className="simulation-variation-heading"><span className="eyebrow">Global run settings</span><span>Up to {MAX_SIMULATION_WINDOW} time units</span></div>
+            <div className="simulation-variation-heading"><span className="eyebrow">Model settings · time bounds</span><span>Up to {MAX_SAVED_POINTS} steps</span></div>
             <p className="simulation-section-copy">Set the {isCausalLoop ? "replay window and interval" : "simulation window and update interval"} before you run. Comparisons use these same settings.</p>
             <div className="simulation-settings-grid">
               <div className="simulation-settings-field">
@@ -1990,22 +2141,24 @@ function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, sim
               </div>
               <div className="simulation-settings-field">
                 <label htmlFor="simulation-time-step">Time step</label>
-                <Input id="simulation-time-step" type="number" min="0.01" step="0.05" inputMode="decimal" value={timeStepDraft} onChange={(event) => setTimeStepDraft(event.target.value)} aria-describedby="simulation-settings-help" />
-              </div>
-              <div className="simulation-settings-field">
-                <label htmlFor="simulation-save-per">Save every</label>
-                <Input id="simulation-save-per" type="number" min="0.01" step="0.05" inputMode="decimal" value={savePerDraft} onChange={(event) => setSavePerDraft(event.target.value)} aria-describedby="simulation-settings-help" />
+                <select id="simulation-time-step" className="h-10 rounded-lg border border-mist bg-white px-3 text-sm" value={timeStepDraft} onChange={(event) => setTimeStepDraft(event.target.value)} aria-describedby="simulation-settings-help">
+                  {[...TIME_STEP_OPTIONS.map(String), ...(TIME_STEP_OPTIONS.some((option) => String(option) === timeStepDraft) ? [] : [timeStepDraft])].map((option) => <option key={option} value={option}>{option}</option>)}
+                </select>
               </div>
               <Button type="button" size="sm" variant="dark" className="simulation-settings-button" onClick={runWithSettings}>{isCausalLoop ? "Run replay" : "Run simulation"}</Button>
             </div>
             <div className="simulation-settings-field">
               <label htmlFor="simulation-time-unit">Time unit</label>
               <select id="simulation-time-unit" className="h-10 rounded-lg border border-mist bg-white px-3 text-sm" value={timeUnitDraft} onChange={(event) => setTimeUnitDraft(event.target.value)}>
-                <option value="">Infer from model units</option>
-                {["second", "minute", "hour", "day", "week", "month", "year", "time"].map((unit) => <option key={unit} value={unit}>{unit}</option>)}
+                {TIME_UNITS.map((unit) => <option key={unit} value={unit}>{unit.charAt(0).toUpperCase() + unit.slice(1)}</option>)}
               </select>
             </div>
-            {settingsError ? <p className="simulation-settings-error" id="simulation-settings-help" role="alert">{settingsError}</p> : <p className="simulation-settings-help" id="simulation-settings-help">The current run covers {formatter.format(result.points[0]?.time ?? 0)} to {formatter.format(result.points.at(-1)?.time ?? result.duration)} with a Δt of {formatter.format(result.timeStep)}{result.settings.savePer !== result.timeStep ? `, saved every ${formatter.format(result.settings.savePer)}` : ""}.{isCausalLoop ? " This controls the replay pace." : " Integration method: Euler."}</p>}
+            <label className="simulation-settings-checkbox">
+              <input type="checkbox" checked readOnly disabled aria-describedby="simulation-saveper-help" />
+              <span>Save results every TIME STEP</span>
+              <span className="simulation-settings-help" id="simulation-saveper-help">SAVEPER always equals TIME STEP, so every integration step appears in the results.</span>
+            </label>
+            {settingsError ? <p className="simulation-settings-error" id="simulation-settings-help" role="alert">{settingsError}</p> : <p className="simulation-settings-help" id="simulation-settings-help">The current run covers {formatter.format(result.points[0]?.time ?? 0)} to {formatter.format(result.points.at(-1)?.time ?? result.duration)} with a Δt of {formatter.format(result.timeStep)}.{isCausalLoop ? " This controls the replay pace." : " Integration method: Euler."}</p>}
           </div>
 
           {canCompare ? <div className="simulation-variation-panel">
@@ -2309,10 +2462,96 @@ function ContextPanelShell({ effectiveContextPanel, issueCount, anchored, anchor
   );
 }
 
-function InspectorPanel({ node, errors, canOfferGuide, onOpenGuide, onUpdateNode }: { node: GraphNode; errors: string[]; canOfferGuide: boolean; onOpenGuide: () => void; onUpdateNode: (nodeId: string, patch: Partial<Pick<GraphNode, "units" | "value" | "initialValue" | "equation">>) => void }) {
+const OTHER_UNIT = "\u0000other";
+
+/**
+ * Units picker: when the connected element already has units they are offered
+ * in a dropdown (with "Other…" for a custom value); otherwise a plain input.
+ */
+function UnitChoice({ id, value, options, placeholder, ariaLabel, invalid, describedBy, onChange, onCommit }: { id: string; value: string; options: string[]; placeholder?: string; ariaLabel: string; invalid?: boolean; describedBy?: string; onChange: (value: string) => void; onCommit: (value: string) => void }) {
+  const [custom, setCustom] = useState(() => Boolean(value.trim()) && !options.includes(value.trim()));
+  const showSelect = options.length > 0 && !custom;
+  if (showSelect) {
+    return (
+      <select id={id} className="simulation-select" value={options.includes(value.trim()) ? value.trim() : ""} aria-label={ariaLabel} aria-invalid={invalid} aria-describedby={describedBy} onChange={(event) => {
+        if (event.target.value === OTHER_UNIT) { setCustom(true); onChange(""); return; }
+        onChange(event.target.value); onCommit(event.target.value);
+      }}>
+        {!options.includes(value.trim()) ? <option value="">Choose units…</option> : null}
+        {options.map((option) => <option key={option} value={option}>{option}</option>)}
+        <option value={OTHER_UNIT}>Other…</option>
+      </select>
+    );
+  }
+  return (
+    <div className="unit-choice-custom">
+      <Input id={id} value={value} maxLength={30} placeholder={placeholder} aria-label={ariaLabel} aria-invalid={invalid} aria-describedby={describedBy} autoFocus={custom && options.length > 0} onChange={(event) => onChange(event.target.value)} onBlur={() => onCommit(value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } }} />
+      {options.length ? <button type="button" className="edge-edit-link" onClick={() => { setCustom(false); onChange(options[0]); onCommit(options[0]); }}>Use {options[0]}</button> : null}
+    </div>
+  );
+}
+
+/** Vensim-style equation editor chrome: name and units rows, an "=" equation block and a Causes column. */
+function EquationEditor({ idPrefix, name, onNameChange, unitsField, prefix, equation, placeholder, onEquationChange, onEquationCommit, equationHelp, equationIssues = [], causes, showCauses = true, children }: { idPrefix: string; name: string; onNameChange: (label: string) => void; unitsField: ReactNode; prefix: string; equation: string; placeholder?: string; onEquationChange: (value: string) => void; onEquationCommit: () => void; equationHelp?: ReactNode; equationIssues?: string[]; causes: Cause[]; showCauses?: boolean; children?: ReactNode }) {
+  const [nameDraft, setNameDraft] = useState(name);
+  const equationRef = useRef<HTMLTextAreaElement>(null);
+  const roleLabel: Record<Cause["role"], string> = { self: "this variable", stock: "this stock", inflow: "inflow", outflow: "outflow", input: "points here", reference: "", unknown: "not in the model" };
+
+  /** Inserts the cause's identifier (underscore form) at the caret, padded with spaces where needed. */
+  function insertCause(cause: Cause) {
+    const identifier = normalizeIdentifier(cause.label) || normalizeIdentifier(cause.id ?? "");
+    if (!identifier) return;
+    const field = equationRef.current;
+    // Read the live field: clicking a cause blurs the textarea first, and that blur may have just committed a trimmed value.
+    const current = field?.value ?? equation;
+    const start = field?.selectionStart ?? current.length;
+    const end = field?.selectionEnd ?? current.length;
+    const before = current.slice(0, start);
+    const after = current.slice(end);
+    const text = `${before && !/[\s(]$/.test(before) ? " " : ""}${identifier}${after && !/^[\s)]/.test(after) ? " " : ""}`;
+    const next = before + text + after;
+    onEquationChange(next);
+    requestAnimationFrame(() => { if (!field) return; field.focus(); const caret = before.length + text.length; field.setSelectionRange(caret, caret); });
+  }
+  return (
+    <div className="equation-editor">
+      <div className="equation-editor-row">
+        <label htmlFor={`${idPrefix}-name`}>Variable name</label>
+        <Input id={`${idPrefix}-name`} value={nameDraft} maxLength={80} onChange={(event) => setNameDraft(event.target.value)} onBlur={() => { const next = nameDraft.trim(); if (next && next !== name) onNameChange(next); else setNameDraft(name); }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } }} />
+      </div>
+      <div className="equation-editor-row">
+        <span className="equation-editor-row-label">Units</span>
+        <div>{unitsField}</div>
+      </div>
+      <div className="equation-editor-body">
+        <div className="equation-editor-main">
+          <label className="equation-editor-prefix" htmlFor={`${idPrefix}-equation`}>{prefix}</label>
+          <Textarea ref={equationRef} id={`${idPrefix}-equation`} className="equation-editor-input" value={equation} placeholder={placeholder} rows={3} spellCheck={false} onChange={(event) => onEquationChange(event.target.value)} onBlur={onEquationCommit} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.blur(); } }} aria-describedby={`${idPrefix}-equation-help`} />
+          {prefix.endsWith("(") ? <span className="equation-editor-suffix" aria-hidden="true">)</span> : null}
+          {equationIssues.length ? <p className="inspector-field-error" role="alert">{equationIssues[0]}</p> : null}
+          <div id={`${idPrefix}-equation-help`} className="inspector-field-help">{equationHelp}</div>
+          {children}
+        </div>
+        {showCauses ? <div className="equation-editor-causes" aria-label="Causes">
+          <span className="equation-editor-causes-title">Causes</span>
+          {causes.length ? <ul>{causes.map((cause) => <li key={`${cause.role}:${cause.id ?? cause.label}`}>
+            {cause.role === "unknown"
+              ? <span className="equation-editor-cause is-unknown">{cause.label}</span>
+              : <button type="button" className="equation-editor-cause" title={`Insert ${normalizeIdentifier(cause.label)} into the equation`} onClick={() => insertCause(cause)}>{cause.label}</button>}
+            {roleLabel[cause.role] ? <small> · {roleLabel[cause.role]}</small> : null}
+          </li>)}</ul> : <p className="inspector-field-help">Nothing yet. Names used in the equation appear here.</p>}
+          <span className="inspector-field-help">Click a name to add it to the equation.</span>
+        </div> : null}
+      </div>
+    </div>
+  );
+}
+
+function InspectorPanel({ node, errors, unitIssues = [], equationIssues = [], unitSuggestion = null, nodes, edges, canOfferGuide, onOpenGuide, onUpdateNode, onRename }: { node: GraphNode; errors: string[]; unitIssues?: string[]; equationIssues?: string[]; unitSuggestion?: { units: string; from: GraphEdge } | null; nodes: GraphNode[]; edges: GraphEdge[]; canOfferGuide: boolean; onOpenGuide: () => void; onUpdateNode: (nodeId: string, patch: Partial<Pick<GraphNode, "units" | "value" | "initialValue" | "equation">>) => void; onRename: (nodeId: string, label: string) => void }) {
   const [initialValueDraft, setInitialValueDraft] = useState(() => node.initialValue !== undefined ? String(node.initialValue) : node.value ?? "");
-  const [equationDraft, setEquationDraft] = useState(() => node.equation ?? node.value ?? "");
+  const [equationDraft, setEquationDraft] = useState(() => node.equation ?? (node.kind === "stock" ? "" : node.value ?? ""));
   const [unitsDraft, setUnitsDraft] = useState(() => node.units ?? "");
+  const structuralFlow = node.kind === "stock" ? structuralNetFlow(node, nodes, edges) : "";
 
   function commitInitialValue() {
     const nextValue = Number(initialValueDraft);
@@ -2322,12 +2561,15 @@ function InspectorPanel({ node, errors, canOfferGuide, onOpenGuide, onUpdateNode
 
   function commitEquation() {
     const nextEquation = equationDraft.trim();
+    // A stock's INTEG equation is optional: clearing it returns to the diagram's inflows − outflows.
+    if (node.kind === "stock") { setEquationDraft(nextEquation); onUpdateNode(node.id, { equation: nextEquation || undefined }); return; }
     if (!nextEquation) return;
     onUpdateNode(node.id, { equation: nextEquation, value: nextEquation });
   }
 
-  function commitUnits() {
-    const nextUnits = unitsDraft.trim().slice(0, 40);
+  function commitUnits(value = unitsDraft) {
+    const nextUnits = value.trim().slice(0, 40);
+    setUnitsDraft(nextUnits);
     onUpdateNode(node.id, { units: nextUnits || undefined });
   }
 
@@ -2337,42 +2579,38 @@ function InspectorPanel({ node, errors, canOfferGuide, onOpenGuide, onUpdateNode
         <div><h2>{node.label}</h2></div>
       </div>
       {errors.length ? <div className="inspector-error" role="alert"><div className="inspector-error-heading"><span className="inspector-error-icon" aria-hidden="true">!</span><strong>Simulation error</strong></div>{errors.map((error) => <p key={error}>{error}</p>)}</div> : null}
-      <p className="inspector-detail">{node.detail}</p>
-      <dl className="field-list">
-        <div className="field-row"><dt>Type</dt><dd>{node.kind}</dd></div>
-        {node.kind === "stock" ? <div className="field-row"><dt>Connected rates</dt><dd>Euler integrated</dd></div> : null}
-        {node.kind === "flow" ? <div className="field-row"><dt>Rate</dt><dd className="field-value-muted">Evaluated each step</dd></div> : null}
-        {node.kind !== "stock" && node.kind !== "flow" ? <div className="field-row"><dt>Value</dt><dd className="field-value-muted">Optional numeric input</dd></div> : null}
-      </dl>
       {node.kind === "variable" || node.kind === "stock" || node.kind === "flow" ? (
-        <div className="inspector-equation-section">
-          <label className="studio-modal-label" htmlFor={`units-${node.id}`}>Units</label>
-          <Input id={`units-${node.id}`} value={unitsDraft} maxLength={40} placeholder="e.g. people, dollars, people/day" onChange={(event) => setUnitsDraft(event.target.value)} onBlur={commitUnits} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); commitUnits(); event.currentTarget.blur(); } }} />
-          <span className="inspector-field-hint">Checked before simulation. Use kg for a stock, kg/day for its flows, and dmnl for a dimensionless value. Use one time unit throughout.</span>
-        </div>
-      ) : null}
-      {node.kind === "stock" ? (
-        <div className="inspector-equation-section">
-          <label className="studio-modal-label" htmlFor={`initial-value-${node.id}`}>Initial level</label>
-          <Input id={`initial-value-${node.id}`} type="number" inputMode="decimal" step="any" value={initialValueDraft} onChange={(event) => setInitialValueDraft(event.target.value)} onBlur={commitInitialValue} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); commitInitialValue(); event.currentTarget.blur(); } }} />
-          <span className="inspector-field-hint">The stock starts here at time 0.</span>
-        </div>
-      ) : null}
-      {node.kind === "flow" ? (
-        <div className="inspector-equation-section">
-          <label className="studio-modal-label" htmlFor={`flow-equation-${node.id}`}>Flow equation</label>
-          <Input id={`flow-equation-${node.id}`} value={equationDraft} placeholder="10 or Demand * 0.2" onChange={(event) => setEquationDraft(event.target.value)} onBlur={commitEquation} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); commitEquation(); event.currentTarget.blur(); } }} />
-          <span className="inspector-field-hint">Reference other elements by name with underscores for spaces (order_rate), plus TIME, + − × ÷, and functions such as MIN or IF.</span>
-        </div>
-      ) : null}
-      {node.kind === "variable" ? (
-        <div className="inspector-equation-section">
-          <label className="studio-modal-label" htmlFor={`variable-equation-${node.id}`}>Variable equation</label>
-          <Input id={`variable-equation-${node.id}`} value={equationDraft} placeholder="10 or Demand * 0.2" onChange={(event) => setEquationDraft(event.target.value)} onBlur={commitEquation} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); commitEquation(); event.currentTarget.blur(); } }} />
-          <span className="inspector-field-hint">Use a number or names_with_underscores. Functions include STEP(height, start), PULSE(start, duration), RAMP(slope, start, end), IF(condition, yes, no), and WITH LOOKUP(TIME, ((0, 0), (5, 20), (10, 10))).</span>
-        </div>
-      ) : null}
-      {node.kind === "stock" || node.kind === "flow" ? <p className="inspector-sfd-hint"><strong>SFD behavior</strong> Flow → stock adds to the level. Stock → flow subtracts from the level.</p> : null}
+        <EquationEditor
+          idPrefix={`inspector-${node.id}`}
+          name={node.label}
+          onNameChange={(label) => onRename(node.id, label)}
+          unitsField={<>
+            {/* Units already used elsewhere in the project are one click away; the connected element's come first. */}
+            <UnitChoice id={`units-${node.id}`} value={unitsDraft} options={node.kind === "stock" ? mergeUnitOptions(stockUnitOptions(node, edges), projectQuantityOptions(nodes, edges)) : projectUnitOptions(nodes, edges)} placeholder={node.kind === "stock" ? "e.g. rabbit" : "e.g. people, dollars, people/day"} ariaLabel="Units" invalid={unitIssues.length > 0} describedBy={`units-help-${node.id}`} onChange={setUnitsDraft} onCommit={(value) => commitUnits(value)} />
+            {unitIssues.length ? <p className="inspector-field-error" id={`units-help-${node.id}`} role="alert">{unitIssues[0]}</p>
+              : unitSuggestion && !unitsDraft.trim() ? <p className="inspector-field-help" id={`units-help-${node.id}`}>{unitSuggestion.from.label?.trim() || "A connected flow"} is measured in “{unitSuggestion.from.units}”, so this stock is usually in {unitSuggestion.units}. <button type="button" className="edge-edit-link" onClick={() => commitUnits(unitSuggestion.units)}>Use {unitSuggestion.units}</button></p>
+              : <p className="inspector-field-help" id={`units-help-${node.id}`}>{node.kind === "stock" ? "What the stock counts, such as rabbit or dollars. Flows in and out use these units per time unit." : "Use kg/day for a rate, dmnl for a dimensionless value, and one time unit throughout."}</p>}
+          </>}
+          prefix={node.kind === "stock" ? "= INTEG (" : "="}
+          equation={equationDraft}
+          placeholder={node.kind === "stock" ? (structuralFlow || "inflow - outflow") : "10 or Demand * 0.2"}
+          onEquationChange={setEquationDraft}
+          onEquationCommit={commitEquation}
+          equationHelp={node.kind === "stock"
+            ? (structuralFlow ? <>Leave empty to use the diagram’s flows: <code>{structuralFlow}</code>. Type an equation to define the net rate yourself.</> : "Connect flows to this stock, or type the net rate, such as births - deaths.")
+            : "Reference other elements by name with underscores for spaces (order_rate), plus TIME, + − × ÷, and functions such as MIN, IF THEN ELSE, STEP, PULSE, DELAY3 or WITH LOOKUP."}
+          equationIssues={equationIssues}
+          causes={node.kind === "stock" ? stockCauses(node, nodes, edges) : node.kind === "variable" ? variableCauses({ ...node, equation: equationDraft }, nodes, edges) : equationCauses(equationDraft, nodes, edges)}
+          showCauses={node.kind === "stock" || (node.kind === "variable" ? variableCauses({ ...node, equation: equationDraft }, nodes, edges).length > 0 : equationCauses(equationDraft, nodes, edges).length > 0)}
+        >
+          {node.kind === "stock" ? (
+            <div className="equation-editor-initial">
+              <label htmlFor={`initial-value-${node.id}`}>Initial Value</label>
+              <Input id={`initial-value-${node.id}`} type="number" inputMode="decimal" step="any" value={initialValueDraft} onChange={(event) => setInitialValueDraft(event.target.value)} onBlur={commitInitialValue} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); commitInitialValue(); event.currentTarget.blur(); } }} />
+            </div>
+          ) : null}
+        </EquationEditor>
+      ) : <p className="inspector-detail">{node.detail}</p>}
       {canOfferGuide ? (
         <>
           <div className="inspector-divider" />
@@ -2386,9 +2624,10 @@ function InspectorPanel({ node, errors, canOfferGuide, onOpenGuide, onUpdateNode
   );
 }
 
-function EdgeInspectorPanel({ edge, errors, nodes }: { edge: GraphEdge; errors: string[]; nodes: GraphNode[] }) {
+function EdgeInspectorPanel({ edge, errors, nodes, edges = [] }: { edge: GraphEdge; errors: string[]; nodes: GraphNode[]; edges?: GraphEdge[] }) {
   const source = nodes.find((node) => node.id === edge.from)?.label ?? edge.from;
-  const target = nodes.find((node) => node.id === edge.to)?.label ?? edge.to;
+  const targetFlow = edges.find((candidate) => candidate.id === edge.to && candidate.kind === "flow");
+  const target = nodes.find((node) => node.id === edge.to)?.label ?? (targetFlow ? `${targetFlow.label?.trim() || "Flow"} (flow)` : edge.to);
   return (
     <div className="inspector-panel">
       <div className="inspector-head">

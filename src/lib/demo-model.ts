@@ -29,8 +29,24 @@ export type GraphEdge = {
   label?: string;
   units?: string;
   equation?: string;
+  /** Legacy connector style; causal arrows are straight lines bent by `curve` and pipes always run straight. */
   connectionStyle?: GraphConnectionStyle;
+  /** Causal arrow curvature: signed perpendicular offset of its midpoint in canvas px (0 or absent = straight). */
+  curve?: number;
 };
+
+/** Curvature is clamped so a dragged arrow cannot leave the canvas. */
+export const MAX_ARROW_CURVE = 400;
+
+/** A causal arrow may end on a flow's valve (Vensim's information link into a rate); `to` is then the flow edge's id. */
+export function isArrowIntoFlow(edge: GraphEdge, edges: GraphEdge[]) {
+  return edge.kind !== "flow" && edges.some((candidate) => candidate.id === edge.to && candidate.kind === "flow");
+}
+
+/** The stocks a flow edge changes, for loop detection through a rate. */
+export function flowStockIds(flow: GraphEdge, nodes: GraphNode[]) {
+  return [flow.from, flow.to].filter((id) => nodes.find((node) => node.id === id)?.kind === "stock");
+}
 
 export function isFlowConnectionEndpoint(node: GraphNode | undefined) {
   return node?.kind === "stock" || node?.kind === "cloud";

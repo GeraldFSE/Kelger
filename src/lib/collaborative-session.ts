@@ -12,7 +12,7 @@ import { getInsForgeClient } from "@/lib/insforge";
 import { getNodeLayout } from "@/lib/node-layout";
 import { MODEL_SCHEMA_VERSION, operationTypeForKind, type ModelOperationKind, type ModelOperationType } from "@/lib/model-persistence";
 import { getPresenceTextColor, presenceAvatars, presenceColors, type PresenceAvatarId } from "@/lib/presence";
-import { updateLocalSessionSnapshot } from "@/lib/session-registry";
+import { updateLocalSessionSnapshot, readLocalSessionTitle } from "@/lib/session-registry";
 
 export { getPresenceTextColor, presenceAvatars, presenceColors } from "@/lib/presence";
 export type { PresenceAvatarId } from "@/lib/presence";
@@ -60,7 +60,7 @@ type SessionSnapshot = {
 type HistorySnapshot = Pick<SessionSnapshot, "title" | "nodes" | "edges">;
 
 type NodePatch = Partial<Pick<GraphNode, "label" | "detail" | "units" | "value" | "initialValue" | "equation">>;
-type EdgePatch = Partial<Pick<GraphEdge, "kind" | "polarity" | "label" | "units" | "equation" | "connectionStyle">>;
+type EdgePatch = Partial<Pick<GraphEdge, "kind" | "polarity" | "label" | "units" | "equation" | "connectionStyle" | "curve">>;
 
 type SessionOperation = {
   id: string;
@@ -196,8 +196,10 @@ function normalizeSnapshot(input: unknown, fallback: SessionSnapshot): SessionSn
   const edges: GraphEdge[] = [];
   const edgeIds = new Set<string>();
   const edgePairs = new Set<string>();
+  // A causal arrow may end on a flow edge (its target is the flow's id), so flows are indexed first.
+  const flowIds = new Set(input.edges.filter((value) => isGraphEdge(value) && value.kind === "flow" && nodeIds.has(value.from) && nodeIds.has(value.to)).map((value) => (value as GraphEdge).id));
   for (const value of input.edges) {
-    if (!isGraphEdge(value) || edgeIds.has(value.id) || !nodeIds.has(value.from) || !nodeIds.has(value.to)) continue;
+    if (!isGraphEdge(value) || edgeIds.has(value.id) || !nodeIds.has(value.from) || !(nodeIds.has(value.to) || (value.kind !== "flow" && flowIds.has(value.to)))) continue;
     const pair = `${value.from}→${value.to}`;
     if (edgePairs.has(pair)) continue;
     edgeIds.add(value.id);
@@ -214,7 +216,8 @@ function normalizeSnapshot(input: unknown, fallback: SessionSnapshot): SessionSn
 function readSnapshot(storageKey: string, fallback: SessionSnapshot) {
   try {
     const raw = window.localStorage.getItem(storageKey);
-    if (!raw) return fallback;
+    // A freshly created project has no snapshot yet; the name chosen in Create project lives in the local index until the first save.
+    if (!raw) return { ...fallback, title: readLocalSessionTitle(fallback.sessionId) ?? fallback.title };
     return normalizeSnapshot(JSON.parse(raw) as unknown, fallback) ?? fallback;
   } catch {
     return fallback;
@@ -645,9 +648,10 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
     const ids = new Set(nodeIds);
     if (!ids.size) return;
     const nextNodes = nodes.filter((node) => !ids.has(node.id));
+    const removedFlowIds = new Set(edges.filter((edge) => ids.has(edge.from) || ids.has(edge.to)).map((edge) => edge.id));
     if (nextNodes.length === nodes.length) return;
     recordLocalHistory();
-    const nextEdges = edges.filter((edge) => !ids.has(edge.from) && !ids.has(edge.to));
+    const nextEdges = edges.filter((edge) => !ids.has(edge.from) && !ids.has(edge.to) && !removedFlowIds.has(edge.to));
     const operation = createOperation({
       id: createId("op"),
       sessionId,
@@ -666,7 +670,8 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
     const { nodes, edges } = snapshotRef.current ?? fallbackSnapshot;
     const ids = new Set(edgeIds);
     if (!ids.size) return;
-    const nextEdges = edges.filter((edge) => !ids.has(edge.id));
+    // An arrow that ends on a deleted flow goes with it.
+    const nextEdges = edges.filter((edge) => !ids.has(edge.id) && !ids.has(edge.to));
     if (nextEdges.length === edges.length) return;
     recordLocalHistory();
     const operation = createOperation({

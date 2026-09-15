@@ -674,6 +674,16 @@ button {
 .dialog-field-help, .dialog-field-error { font-size: .66rem; line-height: 1.35; }
 .dialog-field-help { color: #858585; }
 .dialog-field-error { color: #333; font-weight: 600; }
+.dialog-fieldset { display: grid; gap: .8rem; margin: 1rem 0 0; padding: .9rem 1rem 1rem; border: 1px solid var(--mist); border-radius: .75rem; }
+.dialog-fieldset legend { padding: 0 .35rem; color: var(--ink); font-size: .68rem; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; }
+.dialog-field-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; }
+@media (max-width: 560px) { .dialog-field-row { grid-template-columns: 1fr; } }
+.dialog-select { height: 2.5rem; border: 1px solid var(--mist); border-radius: .5rem; background: #fff; padding: 0 .75rem; font: inherit; font-size: .82rem; color: var(--ink); }
+.dialog-select[aria-invalid="true"] { border-color: #555; box-shadow: 0 0 0 3px rgba(17,17,17,.1); }
+.dialog-checkbox, .simulation-settings-checkbox { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; color: var(--ink); font-size: .74rem; font-weight: 600; }
+.dialog-checkbox input, .simulation-settings-checkbox input { accent-color: var(--ink); }
+.simulation-settings-checkbox { margin-top: .6rem; }
+.simulation-settings-checkbox .simulation-settings-help { flex-basis: 100%; margin: 0; }
 .dialog-footer { display: flex; justify-content: flex-end; gap: .5rem; margin-top: 1.35rem; }
 @keyframes dialog-fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes dialog-fade-out { from { opacity: 1; } to { opacity: 0; } }
@@ -704,7 +714,7 @@ button {
 .studio-header-main, .studio-header-actions, .studio-header-status, .studio-breadcrumb, .studio-subnav, .studio-subnav-actions, .canvas-topbar, .canvas-topbar-actions, .revision-note { display: flex; align-items: center; }
 .studio-header-main { gap: 2rem; }
 .studio-breadcrumb { gap: .5rem; color: #949494; font-size: .75rem; }
-.studio-breadcrumb strong { color: var(--ink); font-family: var(--font-display), sans-serif; font-size: .8rem; font-weight: 600; text-transform: capitalize; }
+.studio-breadcrumb strong { color: var(--ink); font-family: var(--font-display), sans-serif; font-size: .8rem; font-weight: 600; }
 .studio-header-status { gap: .45rem; color: var(--ink-soft); font-family: var(--font-utility), monospace; font-size: .62rem; }
 .studio-condition-badge { padding: .32rem .58rem; font-size: .5rem; }
 .status-dot, .pulse-dot { display: inline-block; width: .45rem; height: .45rem; border-radius: 50%; background: var(--signal); }
@@ -1166,20 +1176,6 @@ button {
 .studio-app .graph-measure-line { stroke: #898989; stroke-dasharray: 4 4; stroke-width: 1.15; }
 .studio-app .graph-measure-value { fill: #717171; font-family: var(--font-utility), monospace; font-size: 9px; font-weight: 600; letter-spacing: .02em; }
 
-.polarity-popover { position: fixed; z-index: 31; width: 274px; border: 1px solid #e4e4e4; border-radius: 12px; background: rgba(255,255,255,.98); padding: .8rem; box-shadow: 0 14px 32px rgba(31,31,31,.14); }
-.polarity-popover-head { display: flex; align-items: flex-start; justify-content: space-between; gap: .7rem; }
-.polarity-popover-head strong { display: block; margin-top: .25rem; color: var(--ink); font-size: .85rem; font-weight: 650; letter-spacing: -.02em; }
-.polarity-popover-head .icon-button { width: 2rem; height: 2rem; margin: -.2rem -.2rem 0 0; }
-.polarity-popover > p { margin: .65rem 0 .7rem; color: var(--ink-soft); font-size: .68rem; line-height: 1.45; }
-.polarity-options { display: grid; gap: .4rem; }
-.polarity-option { display: grid; grid-template-columns: 1.65rem 1fr; align-items: center; justify-content: start; gap: .55rem; width: 100%; height: auto; min-height: 2.8rem; padding: .45rem .55rem; text-align: left; }
-.polarity-option:hover { border-color: var(--signal-deep); background: #fafafa; }
-.polarity-symbol { display: grid; width: 1.55rem; height: 1.55rem; place-items: center; border: 1px solid #d4d4d4; border-radius: 50%; color: var(--ink); font-family: var(--font-utility), monospace; font-size: .9rem; font-weight: 650; line-height: 1; }
-.polarity-option--positive .polarity-symbol { color: var(--signal-deep); }
-.polarity-option--negative .polarity-symbol { color: #6a6a6a; }
-.polarity-option strong, .polarity-option small { display: block; }
-.polarity-option strong { color: var(--ink); font-size: .7rem; font-weight: 650; }
-.polarity-option small { margin-top: .15rem; color: var(--ink-soft); font-size: .59rem; font-weight: 400; line-height: 1.3; }
 
 .node-dropdown-anchor { position: fixed; z-index: 89; width: 1px; height: 1px; border: 0; padding: 0; pointer-events: none; opacity: 0; }
 .dropdown-menu-content { z-index: 90; min-width: 214px; overflow: hidden; border: 1px solid #e4e4e4; border-radius: 10px; background: rgba(255,255,255,.98); padding: .28rem; color: var(--ink); box-shadow: 0 12px 28px rgba(31,31,31,.14); transform-origin: var(--radix-dropdown-menu-content-transform-origin); }
@@ -1322,11 +1318,25 @@ button {
 .studio-app .react-flow__edge-path { stroke-linecap: round; }
 .studio-app .react-flow__edge-text { fill: #111111; font-family: var(--font-utility), monospace; font-size: 20px; font-weight: 700; }
 .studio-app .react-flow__edge-textbg { fill: #fff; fill-opacity: .9; }
+/* Vensim-style flow: hollow pipe, upright valve, rate name beneath. */
+.studio-app .flow-valve { position: absolute; display: grid; justify-items: center; gap: 1px; pointer-events: none; }
+.studio-app .flow-valve svg { display: block; overflow: visible; }
+/* Causal arrow midpoint: a small circle to bend the arrow, with the polarity sign beside it. */
+.studio-app .causal-arrow-mid { position: absolute; display: grid; place-items: center; pointer-events: none; }
+.studio-app .causal-arrow-curve-handle { width: 12px; height: 12px; padding: 0; border: 1.5px solid #8a8a8a; border-radius: 50%; background: #fff; cursor: grab; pointer-events: auto; opacity: .55; transition: opacity 150ms ease, transform 150ms ease; }
+.studio-app .react-flow__edge:hover .causal-arrow-curve-handle, .studio-app .causal-arrow-mid.is-selected .causal-arrow-curve-handle, .studio-app .causal-arrow-curve-handle:focus-visible { opacity: 1; border-color: var(--ink); transform: scale(1.15); }
+.studio-app .causal-arrow-mid.is-dragging .causal-arrow-curve-handle { cursor: grabbing; opacity: 1; border-color: var(--ink); }
+.studio-app .causal-arrow-curve-handle:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.studio-app .causal-arrow-label { position: absolute; padding: 0 5px; border-radius: 5px; background: rgba(255,255,255,.96); font-family: var(--font-utility), monospace; font-size: 20px; font-weight: 700; line-height: 1.2; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .studio-app .causal-arrow-curve-handle { transition: none; } }
+.studio-app .flow-polarity { font-family: var(--font-utility), monospace; font-size: 20px; font-weight: 700; }
+.studio-app .flow-valve-label { padding: 1px 6px; border-radius: 5px; background: rgba(255,255,255,.96); font-family: var(--font-utility), monospace; font-size: 12px; font-weight: 600; line-height: 1.3; white-space: nowrap; }
+.studio-app .react-flow__edge.is-flow-edge .react-flow__edge-path { stroke-linecap: butt; }
 
 .studio-app .graph-node { position: relative; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .28rem; border: 1.5px solid #878787; background: #f8f8f8; color: var(--ink); outline: none; padding: .65rem 1.35rem; user-select: none; transition: border-color 180ms ease, background 180ms ease, box-shadow 180ms ease; }
 .studio-app .graph-node--variable { border-radius: 50%; }
 .studio-app .graph-node--stock { border-radius: 12px; }
-.studio-app .graph-node--cloud { border: 0; border-radius: 0; background: transparent; padding: .65rem 1.35rem; }
+.studio-app .graph-node--cloud { border: 0; border-radius: 0; background: transparent; padding: 0; min-width: 0; min-height: 0; }
 .studio-app .graph-node--loop { border-radius: 50%; border-style: dashed; }
 .studio-app .graph-node--flow { clip-path: polygon(13% 0, 87% 0, 100% 50%, 87% 100%, 13% 100%, 0 50%); padding-inline: 1.7rem; }
 .studio-app .graph-node:hover { border-color: #626262; background: #fcfcfc; box-shadow: 0 4px 10px rgba(31,31,31,.1); }
@@ -1372,6 +1382,17 @@ button {
 .studio-app .system-node-handle { width: 8px; height: 8px; border: 1px solid var(--signal-deep); border-radius: 50%; background: #fff; opacity: 0; transition: opacity 150ms ease, transform 150ms ease; }
 .studio-app .graph-node:hover .system-node-handle, .studio-app .graph-node.is-selected .system-node-handle, .studio-app .react-flow__node.connecting .system-node-handle { opacity: 1; }
 .studio-app .system-node-handle:hover { transform: scale(1.25); }
+.studio-app .system-node-handle--auto { opacity: 0 !important; pointer-events: none; }
+.studio-app .react-flow__node-valve { pointer-events: none; }
+.studio-app .graph-valve-anchor { box-sizing: border-box; }
+/* Simulate on each slider change: sliders under constants, axis-free sparklines on computed elements. */
+.studio-app .synthesim-slider { position: absolute; z-index: 6; display: grid; gap: 1px; pointer-events: auto; }
+.studio-app .synthesim-slider input[type="range"] { width: 100%; margin: 0; accent-color: var(--ink); cursor: pointer; }
+.studio-app .synthesim-slider-scale { display: grid; grid-template-columns: 1fr auto 1fr; align-items: start; color: #8a8a8a; font-family: var(--font-utility), monospace; font-size: 10px; line-height: 1.2; }
+.studio-app .synthesim-slider-scale > span:last-child { text-align: right; }
+.studio-app .synthesim-slider-value { display: grid; justify-items: center; padding: 0 6px; color: var(--ink); font-size: 11px; white-space: nowrap; }
+.studio-app .synthesim-slider-value small { color: #7a7a7a; font-size: 10px; }
+.studio-app .synthesim-sparkline { position: absolute; z-index: 5; overflow: visible; border-radius: 4px; background: rgba(255,255,255,.9); pointer-events: none; }
 
 .studio-app .graph-node-drag-preview { position: absolute; z-index: 12; box-sizing: border-box; display: flex; align-items: flex-end; justify-content: center; border: 1.5px dashed var(--signal-deep); background: rgba(255,255,255,.34); opacity: .9; pointer-events: none; }
 .studio-app .graph-node-drag-preview--variable { border-radius: 50%; }
@@ -1563,7 +1584,7 @@ button {
   overscroll-behavior: contain;
   position: fixed;
   z-index: 32;
-  width: 288px;
+  width: 360px;
   border: 1px solid #e4e4e4;
   border-radius: 12px;
   background: rgba(255, 255, 255, .98);
@@ -1576,6 +1597,42 @@ button {
 .edge-flow-fields { display: grid; gap: .65rem; margin-top: .9rem; }
 .edge-flow-field label { display: block; margin-bottom: .3rem; color: #7a7a7a; font-size: .68rem; font-weight: 650; }
 .edge-flow-field .input { min-height: 2.1rem; padding: .4rem .55rem; font-size: .72rem; }
+.edge-flow-field-label { display: block; margin-bottom: .3rem; color: #7a7a7a; font-size: .68rem; font-weight: 650; }
+.edge-flow-units { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(5.5rem, auto); align-items: center; gap: .4rem; }
+.edge-flow-units .simulation-select { height: 2.1rem; font-size: .72rem; }
+.edge-flow-units-per { color: #7a7a7a; font-size: .68rem; }
+.unit-choice-custom { display: grid; gap: .25rem; min-width: 0; }
+.edge-menu-check { display: inline-block; width: 1rem; color: var(--ink); font-size: .7rem; }
+.edge-menu-group { padding-top: .3rem; color: #8a8a8a; font-size: .62rem; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; }
+.unit-choice-custom .edge-edit-link { justify-self: start; font-size: .66rem; }
+.edge-edit-error, .inspector-field-error { margin: .35rem 0 0; color: #b42318; font-size: .68rem; line-height: 1.4; font-weight: 600; }
+.inspector-field-help { margin: .35rem 0 0; color: #7a7a7a; font-size: .68rem; line-height: 1.4; }
+.edge-edit-link { padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-weight: 650; text-decoration: underline; cursor: pointer; }
+.edge-edit-link:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 2px; }
+/* Vensim-style equation editor shared by the inspector and the flow popover. */
+.equation-editor { display: grid; gap: .55rem; margin-top: .6rem; }
+.equation-editor-row { display: grid; grid-template-columns: 6.2rem minmax(0, 1fr); align-items: start; gap: .5rem; }
+.equation-editor-row > label, .equation-editor-row-label { padding-top: .5rem; color: #6f6f6f; font-size: .68rem; font-weight: 650; }
+.equation-editor-row .input, .equation-editor-row input { min-height: 2.1rem; padding: .4rem .55rem; font-size: .74rem; }
+.equation-editor-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(7rem, 38%); gap: .6rem; margin-top: .25rem; padding: .6rem; border: 1px solid var(--mist); border-radius: .6rem; background: #fafafa; }
+.equation-editor-main { display: grid; gap: .35rem; min-width: 0; }
+.equation-editor-prefix { color: var(--ink); font-family: var(--font-utility), monospace; font-size: .74rem; font-weight: 650; }
+.equation-editor-input { min-height: 4.2rem; padding: .45rem .55rem; border: 1px solid var(--mist); border-radius: .45rem; background: #fff; font-family: var(--font-utility), monospace; font-size: .74rem; line-height: 1.45; resize: vertical; }
+.equation-editor-suffix { color: var(--ink); font-family: var(--font-utility), monospace; font-size: .74rem; font-weight: 650; }
+.equation-editor-initial { display: grid; gap: .3rem; margin-top: .4rem; padding-top: .5rem; border-top: 1px solid var(--mist); }
+.equation-editor-initial label { color: #6f6f6f; font-size: .68rem; font-weight: 650; }
+.equation-editor-initial input { min-height: 2.1rem; font-family: var(--font-utility), monospace; font-size: .74rem; }
+.equation-editor-causes { display: grid; align-content: start; gap: .3rem; min-width: 0; padding: .1rem 0 0 .2rem; }
+.equation-editor-cause { padding: 0; border: 0; background: none; color: var(--ink); font-family: var(--font-utility), monospace; font-size: .7rem; line-height: 1.35; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.equation-editor-cause:hover { text-decoration: underline; }
+.equation-editor-cause:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 2px; }
+.equation-editor-cause.is-unknown { color: #b42318; cursor: default; }
+.equation-editor-causes-title { color: #6f6f6f; font-size: .66rem; font-weight: 650; }
+.equation-editor-causes ul { display: grid; gap: .2rem; margin: 0; padding: 0; list-style: none; }
+.equation-editor-causes li { overflow-wrap: anywhere; color: var(--ink); font-family: var(--font-utility), monospace; font-size: .7rem; line-height: 1.35; }
+.equation-editor-causes li small { color: #8a8a8a; font-family: var(--font-interface), sans-serif; font-size: .62rem; }
+.equation-editor .inspector-field-help code { font-family: var(--font-utility), monospace; }
+.edge-edit-popover .equation-editor-body { grid-template-columns: minmax(0, 1fr) minmax(7rem, 38%); }
 .edge-edit-note { margin: .85rem 0 0; color: #5d5d5d; font-size: .72rem; line-height: 1.45; }
 .edge-edit-section-label { display: block; margin-bottom: .4rem; color: #7a7a7a; font-size: .68rem; font-weight: 650; }
 .edge-choice-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem; }
@@ -1590,7 +1647,7 @@ button {
 .edge-delete-button:hover { background: #f6f6f6; color: #444444; }
 
 @media (max-width: 680px) {
-  .edge-edit-popover { width: min(288px, calc(100vw - 1.5rem)); }
+  .edge-edit-popover { width: min(360px, calc(100vw - 1.5rem)); }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1722,12 +1779,20 @@ button {
   from { opacity: 0; transform: translate(-50%, -3px) scale(.98); }
   to { opacity: 1; transform: translate(-50%, 0) scale(1); }
 }
-.studio-header-actions .studio-simulate-button,
-.studio-header-actions .studio-simulate-button:hover {
+/* Three run buttons after Vensim's toolbar: Simulate, Simulate on each slider change, Simulate on sensitivity. */
+.studio-header-actions .studio-run-group { display: inline-flex; align-items: center; gap: .25rem; }
+.studio-header-actions .studio-run-button { width: 2.1rem; height: 2.1rem; border: 1px solid var(--mist); border-radius: .55rem; background: var(--panel); color: var(--ink); }
+.studio-header-actions .studio-run-button:hover { background: #f3f3f3; }
+.studio-header-actions .studio-run-button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.studio-header-actions .studio-run-button--primary,
+.studio-header-actions .studio-run-button--primary:hover {
   border-color: #1f1f1f;
   background: #1f1f1f;
   color: #fff;
 }
+.studio-header-actions .studio-run-button[disabled] { opacity: .7; }
+.studio-run-group .t-tt { flex-direction: column; align-items: flex-start; gap: 2px; width: max-content; max-width: 240px; white-space: normal; text-align: left; }
+.t-tt .tooltip-hint { display: block; margin-top: .15rem; color: rgba(255,255,255,.75); font-weight: 500; }
 
 @media (max-width: 680px) {
   .studio-app .react-flow__controls {
@@ -1749,14 +1814,8 @@ button {
     max-width: calc(100vw - 2rem);
     text-align: left;
   }
-  .studio-header-actions .studio-simulate-button {
-    display: inline-flex !important;
-    width: auto;
-    min-width: 5.8rem;
-    padding-right: .7rem;
-    padding-left: .7rem;
-    font-size: .68rem;
-  }
+  .studio-header-actions .studio-run-group { display: inline-flex !important; }
+  .studio-header-actions .studio-run-button { width: 2rem; height: 2rem; }
 }
 
 /* Presence avatars stay circular even when the compact header applies icon-button sizing. */

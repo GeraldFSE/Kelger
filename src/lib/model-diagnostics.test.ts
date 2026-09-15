@@ -181,3 +181,33 @@ describe("simulationIssueDiagnostics", () => {
     expect(diagnostics).toEqual([{ code: "simulation_error", severity: "error", message: "Rate: Division by zero at time 0.", nodeIds: ["rate"], linkIds: [] }]);
   });
 });
+
+describe("arrows into flows", () => {
+  it("treats an arrow ending on a flow as connected, closes loops through the flow's stock, and keeps the flow's causes equation-driven", async () => {
+    const { diagnoseModel } = await import("@/lib/model-diagnostics");
+    const { equationCauses } = await import("@/lib/equation-causes");
+    const { parseSessionFile } = await import("@/lib/session-file");
+    const nodes = [
+      { id: "inv", label: "Inventory", kind: "stock" as const, x: 0, y: 0, detail: "", units: "units", initialValue: 100 },
+      { id: "src", label: "Supplier", kind: "cloud" as const, x: 0, y: 0, detail: "" },
+      { id: "orders", label: "Orders", kind: "variable" as const, x: 0, y: 0, detail: "", units: "units/day", equation: "(200 - Inventory) / 4" },
+    ];
+    const edges = [
+      { id: "deliveries", from: "src", to: "inv", kind: "flow" as const, label: "Deliveries", units: "units/day", equation: "Orders" },
+      { id: "inv-orders", from: "inv", to: "orders", polarity: "-" as const },
+      { id: "orders-deliveries", from: "orders", to: "deliveries", polarity: "+" as const },
+      { id: "loop", label: "B", kind: undefined, from: "", to: "" },
+    ].slice(0, 3);
+    const diagnostics = diagnoseModel(nodes, edges);
+    expect(diagnostics.find((diagnostic) => diagnostic.code === "edge_missing_node")).toBeUndefined();
+    expect(diagnostics.find((diagnostic) => diagnostic.code === "node_disconnected")).toBeUndefined();
+    const withLoopMarker = diagnoseModel([...nodes, { id: "b", label: "B", kind: "loop" as const, x: 0, y: 0, detail: "" }], edges);
+    expect(withLoopMarker.find((diagnostic) => diagnostic.code === "loop_without_cycle")).toBeUndefined();
+    // The arrow itself is not a cause; only what the rate equation reads is.
+    expect(equationCauses("Orders", nodes, edges).map((cause) => cause.label)).toEqual(["Orders"]);
+    const file = parseSessionFile({ format: "utc2704-session", version: 1, sessionId: "s", title: "t", nodes, edges });
+    expect(file.ok).toBe(true);
+    const dangling = parseSessionFile({ format: "utc2704-session", version: 1, sessionId: "s", title: "t", nodes, edges: [{ id: "x", from: "orders", to: "nope" }] });
+    expect(dangling.ok).toBe(false);
+  });
+});

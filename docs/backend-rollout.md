@@ -81,3 +81,22 @@ Do not enable research recording until the approved consent/protocol supports it
 Signed-in end-to-end checks (cross-account project access, live notifications,
 idempotent operations and revision-conflict recovery) still require verified app
 accounts. No test accounts, participant records or fabricated outcomes were added.
+
+## Model settings (2026-09-16)
+
+Apply `migrations/20260916090000_model-settings.sql` to add
+`studio_projects.model_settings` and the updated `studio_create_project`,
+`studio_load_project` and `studio_configure_project` functions. Until it is
+applied, project creation still succeeds (the client calls the old
+two-argument `studio_create_project`), the time bounds live only in the
+creator's browser, and the Studio shows a warning toast at creation. Not yet
+applied to the hosted `nodal` project as of this note.
+
+## Arrows into flows (2026-09-16)
+
+Apply `migrations/20260916120000_arrows-into-flows.sql` before cloud projects
+can store a causal arrow whose target is a flow edge (`to_node_id` = the flow's
+id). It replaces the node foreign key on `studio_edges.to_node_id` with a
+validation trigger (node or flow edge in the same project) and a cascade that
+deletes arrows into a deleted flow. Until it is applied, such arrows are
+rejected by the backend on save. Not yet applied to the hosted `nodal` project.

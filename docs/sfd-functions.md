@@ -19,7 +19,7 @@ metrics, guide summary), `src/lib/inventory-task-model.ts` (the frozen task).
 | `INITIAL_TIME` / `INITIAL TIME` | First time point. |
 | `FINAL_TIME` / `FINAL TIME` | Last time point. `FINAL TIME − INITIAL TIME` must be a positive whole multiple of the time step; invalid windows are rejected. |
 | `TIME_STEP` / `TIME STEP` / `DT` | Integration step (`> 0`). |
-| `SAVEPER` | Output interval (a whole multiple of the time step; defaults to the time step). Integration always uses `TIME STEP`. |
+| `SAVEPER` | Output interval. In the Studio it always equals `TIME STEP` (results are saved every step); the engine still accepts any whole multiple for programmatic runs. |
 | `TIME` | Current time, exact on the grid (`INITIAL TIME + n × TIME STEP`, rounded to 1e-9). |
 
 At each grid point the engine evaluates every equation in dependency order
@@ -29,6 +29,13 @@ with explicit Euler (`INTEG`):
 ```text
 stock(t + dt) = stock(t) + (Σ inflows(t) − Σ outflows(t)) × dt
 ```
+
+A stock may also carry its own **INTEG equation** (Vensim: `Stock =
+INTEG(net rate, initial)`), entered in the equation editor's `= INTEG (` box.
+When it is empty the net rate is the diagram's `Σ inflows − Σ outflows`; when
+it is set it defines the net rate itself and the connected flows are still
+drawn and evaluated but not summed. Its units are checked as the stock's units
+per time, and its names are validated like any other equation.
 
 Stocks follow ordinary Euler accounting, including negative levels. No stock
 is silently clamped, since clamping one end of a transfer creates material.
@@ -41,6 +48,22 @@ Both endpoints count toward the saved-point limit. An off-save-grid final
 endpoint is still included. Explicit NaN/infinite controls, nonpositive steps,
 and save intervals that are not whole step multiples are errors; controls that
 are omitted use defaults. Settings never silently change to make a run valid.
+
+## Model settings (time bounds)
+
+A project's time bounds are chosen when it is created — **Units for Time**
+(second … year), **INITIAL TIME**, **FINAL TIME** and **TIME STEP** (a
+power-of-two dropdown, 1 … 1/32, as in Vensim) — and can be changed later from
+the studio menu (**Model settings…**, the same fields) or the Simulate panel. `src/lib/model-settings.ts` validates them (finite,
+`FINAL > INITIAL`, window a whole multiple of the step, at most 5 000 saved
+points) and converts them to `SimulationSettings` with `savePer = timeStep`.
+They are stored per project on the device (`utc2704:session-settings:<id>`,
+`model` field) and, with the backend, in `studio_projects.model_settings`
+(migration `20260916090000_model-settings.sql`: `studio_create_project` gains
+an optional `model_settings` argument, `studio_load_project` returns
+`modelSettings`, and editors may update it through `studio_configure_project`).
+The client stores the settings through a second call so a backend that has not
+run the migration still creates the project and falls back to the device copy.
 
 ## Enter equations
 
@@ -143,6 +166,24 @@ as model notes. Codes: `missing_stock`, `missing_name`, `duplicate_name`,
 
 ## Runs, variations and summary metrics
 
+The Studio header offers three run kinds — `simulate`, `slider` and
+`sensitivity` (a batch across a parameter range; not built yet).
+
+**Simulate on each slider change** (`src/lib/synthesim.ts`, Vensim's
+SyntheSim): pressing the button turns the canvas live. Every constant gets a
+slider beneath it (only constants that no causal arrow points into), seeded with its `=` value and ranging −2·|v| … 4·|v| (0 →
+±10) in 1-2-5 steps; every stock, flow and computed variable shows a small
+axis-free sparkline of its trajectory over the project's time bounds. Moving
+a slider re-runs the whole model (once per animation frame) with all slider
+values as `parameterOverrides`; model edits while the mode is on re-run too.
+The button becomes Pause; pressing it (or Esc) hides the overlays. Slider
+values are never written to the model. While the mode is on, constants that
+are deleted lose their slider, constants that are added gain one at their
+value, and an edit that breaks the run is reported once as a toast. A level
+function is not allowed inside a stock's INTEG box (put it in a flow or
+variable). `src/lib/simulation-integration.test.ts` pins these behaviours
+and checks that slider mode, comparison runs and the Simulate button agree.
+
 `simulate(nodes, edges, settings, variation)` runs one labelled variation:
 `{ parameterId, parameterValue }`, `{ delayId, delayValue }`, or `{ globalDelay }`.
 `createSimulationRun` wraps a result with `runId`, `kind` (`base` /
@@ -180,6 +221,16 @@ identify the numerical semantics used to generate the output.
 
 ## Dimensional checks
 
+Stocks declare the quantity they count (`rabbit`); a flow declares that
+quantity per unit of time, entered as two fields — quantity and a time-unit
+dropdown — and stored as `rabbit/day`. When a flow is created on a stock that
+has units, its units are prefilled as `<stock units>/<model time unit>`; a
+stock with no units is offered the quantity part of a connected flow's units.
+A mismatch is a `units_invalid` error naming both elements and the expected
+units, shown in the flow editor, the stock inspector and the Issues panel,
+with a one-click "Use …" fix (`src/lib/unit-suggestions.ts`). Projects created
+before time bounds existed infer the model time unit from their own units.
+
 - Stock `kg` -> flow `kg/day`; stock `people` -> flow `people/year`.
 - Use `dmnl` for dimensionless values; `1/year` for a fractional annual rate.
 - Addition/subtraction require matching known dimensions. Products, quotients,
@@ -188,11 +239,38 @@ identify the numerical semantics used to generate the output.
 - Delay functions return their input's units; the delay time must be a time.
 - Select a time unit under global simulation settings, or leave it inferred.
   Accepted: second, minute, hour, day, week, month, year, time.
-- Do not mix years and days, or kg and grams: conversions are not automatic.
+- Kilograms and grams are never converted. Time units are scaled only at two
+  places (see below); inside one equation all operands must share a time unit.
 - Missing units produce incomplete-check warnings, preserving legacy models.
 - Bare numeric literals take contextual units. For stronger auditing, declare
   named parameters with units; a passing check cannot validate unlabelled data.
-- Unit errors block SFD runs and carry affected node/edge IDs in diagnostics.
+- Only two unit problems block a run: a unit string that cannot be parsed,
+  and a flow whose units do not match the stock it changes (stock units per
+  time). Units inside equations (a variable adding `people` to `dollars`, or
+  a variable whose units differ from the stocks and flows around it) are
+  reported as warnings and never stop a simulation.
+
+### Time-unit scaling
+
+When the project has a time unit (chosen at creation), an element declared
+in another time unit is scaled into it where the engine reads it as time:
+
+- a rate that changes a stock: `stock += rate × (len(model) / len(declared))^(−k) × dt`,
+  where `k` is the time exponent of the rate's units (`units/month` in a yearly
+  model → ×12; `kg/day^2` in a weekly model → ×49);
+- a delay time given as a bare constant (`DELAY3(Orders, Delivery_delay)` with
+  `Delivery delay` in months in a yearly model → ÷12). A compound delay
+  expression is not scaled.
+
+Lengths: second, minute, hour, day, week = 7 d, month = 365.25/12 d, year =
+365.25 d (`TIME_UNIT_SECONDS`, `timeScaleFactor` in `src/lib/dimensions.ts`).
+The stock/flow units rule compares after scaling, so `Sales` in `units/month`
+still matches `Inventory` in `units` for a yearly model, and the Issues panel
+shows a warning naming the factor. An equation that adds `units/month` to
+`units/year` is a warning. A project with no chosen time unit scales nothing:
+the checker then infers a unit only for comparison, reports mixed time units
+as an error, and never claims a scaling factor. `STEP`/`PULSE`/`RAMP` times are
+always in model time.
 
 ## The frozen inventory task (`inventory-v1`)
 

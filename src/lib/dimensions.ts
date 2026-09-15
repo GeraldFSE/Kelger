@@ -14,7 +14,45 @@ const combine = (a: Dimension, b: Dimension, sign = 1) => {
   return clean(result);
 };
 
-/** Deliberately no implicit conversion: use one time scale throughout the model. */
+/** Length of each time unit in seconds, for scaling a rate declared per month into a model that runs in years. */
+export const TIME_UNIT_SECONDS: Record<string, number> = { second: 1, minute: 60, hour: 3600, day: 86400, week: 604800, month: 31556952 / 12, year: 31556952 };
+
+export function normalizeTimeUnit(unit: string | undefined): string | null {
+  const text = unit?.trim().toLowerCase();
+  if (!text) return null;
+  const name = aliases[text] ?? text;
+  return times.has(name) ? name : null;
+}
+
+/** The time token (and its exponent) in a dimension, if any; `time` itself is the model's own unit. */
+export function timeTokenOf(dim: Dimension): { unit: string; exponent: number } | null {
+  for (const [unit, exponent] of Object.entries(dim)) if (times.has(unit) && unit !== "time") return { unit, exponent };
+  return null;
+}
+
+/**
+ * Factor that converts a value declared in `declaredUnits` into the model's
+ * time unit: units/month in a yearly model → 12; a delay of months → 1/12.
+ * Null when the units carry no time, already use the model's unit, or cannot
+ * be parsed; throws like `parseUnits` on malformed strings.
+ */
+export function timeScaleFactor(declaredUnits: string | undefined, modelTimeUnit: string | undefined): number | null {
+  const model = normalizeTimeUnit(modelTimeUnit);
+  if (!model || !declaredUnits?.trim() || model === "time") return null;
+  const token = timeTokenOf(parseUnits(declaredUnits));
+  if (!token || token.unit === model) return null;
+  return (TIME_UNIT_SECONDS[model] / TIME_UNIT_SECONDS[token.unit]) ** -token.exponent;
+}
+
+/** Replaces any time token in a dimension by the model's, so scaled quantities compare like-for-like. */
+function retime(dim: Dimension, selectedTime: string): Dimension {
+  const token = timeTokenOf(dim);
+  if (!token || token.unit === selectedTime) return dim;
+  const { [token.unit]: exponent, ...rest } = dim;
+  return clean({ ...rest, [selectedTime]: (rest[selectedTime] ?? 0) + exponent });
+}
+
+/** Units are parsed exactly; time scaling between units happens only where a rate changes a stock or a delay time is read. */
 export function parseUnits(units: string): Dimension {
   const text = units.trim().toLowerCase();
   if (["1", "dmnl", "dimensionless"].includes(text)) return {};
@@ -55,7 +93,15 @@ export function checkModelDimensions(nodes: GraphNode[], edges: GraphEdge[], tim
   }
   const selectedTime = timeUnit?.trim() ? (aliases[timeUnit.trim().toLowerCase()] ?? timeUnit.trim().toLowerCase()) : [...usedTimes][0] ?? "time";
   if (!times.has(selectedTime)) issues.push({ severity: "error", message: "Time unit must be second, minute, hour, day, week, month, year or time.", nodeIds: [], linkIds: [] });
-  if ([...usedTimes].some((t) => t !== selectedTime)) issues.push({ severity: "error", message: `Mixed time units: use ${selectedTime} consistently. Automatic time-unit conversion is not supported.`, nodeIds: [], linkIds: [] });
+  // Scaling happens in the engine only when the project chose its time unit; an inferred unit cannot scale anything.
+  const scalingActive = Boolean(normalizeTimeUnit(timeUnit)) && selectedTime !== "time";
+  const offUnits = [...usedTimes].filter((t) => t !== selectedTime);
+  if (offUnits.length && scalingActive) {
+    const factor = TIME_UNIT_SECONDS[selectedTime] / TIME_UNIT_SECONDS[offUnits[0]];
+    issues.push({ severity: "warning", message: `Some elements use ${offUnits.join(" and ")} while the model runs in ${selectedTime}s: rates are scaled ×${Number(factor.toPrecision(4))} where they change a stock and delay times ÷${Number(factor.toPrecision(4))}. Equations must still use one time unit each.`, nodeIds: [], linkIds: [] });
+  } else if (offUnits.length) {
+    issues.push({ severity: "error", message: `Mixed time units: use ${selectedTime} consistently, or choose the model's time unit in the project settings so rates can be scaled.`, nodeIds: [], linkIds: [] });
+  }
   const time = { [selectedTime]: 1 };
   for (const name of ["time", "dt", "time_step", "initial_time", "final_time", "saveper"]) units.set(name, time);
 
@@ -84,7 +130,8 @@ export function checkModelDimensions(nodes: GraphNode[], edges: GraphEdge[], tim
     const args = tree.args.map(infer), [a, b, c, d] = args;
     if (["IF", "IF_THEN_ELSE"].includes(tree.name)) { requireSame(a, {}); return requireSame(b, c); }
     // Level-based functions return the input's units; the delay time is a time and any initial value matches the input.
-    if (isStatefulFunction(tree.name)) { requireSame(b, time); return requireSame(a, c ?? null); }
+    // A delay time may be declared in any time unit; the engine scales it into the model's.
+    if (isStatefulFunction(tree.name)) { requireSame(b && scalingActive ? retime(b, selectedTime) : b, time); return requireSame(a, c ?? null); }
     if (tree.name === "ZIDZ") return a || b ? combine(a ?? {}, b ?? {}, -1) : null;
     if (tree.name === "XIDZ") return requireSame(a || b ? combine(a ?? {}, b ?? {}, -1) : null, c);
     if (tree.name === "POWER") {
@@ -109,20 +156,32 @@ export function checkModelDimensions(nodes: GraphNode[], edges: GraphEdge[], tim
   }
   for (const entity of entities) {
     if (!entity.equation?.trim()) continue;
+    let tree: Expression;
+    // A syntax error is reported by the equation diagnostics; here we only judge dimensions.
+    try { tree = parseExpression(entity.equation); } catch { continue; }
     try {
-      const derived = infer(parseExpression(entity.equation));
-      requireSame(derived, units.get(key(entity.id)) ?? null);
+      const derived = infer(tree);
+      const declared = units.get(key(entity.id)) ?? null;
+      // A stock's INTEG equation is a rate: its units are the stock's units per time (any declared time unit is accepted after scaling).
+      const isStock = "kind" in entity && entity.kind === "stock";
+      requireSame(derived && isStock && scalingActive ? retime(derived, selectedTime) : derived, isStock && declared ? combine(declared, time, -1) : declared);
     } catch (error) {
-      issues.push({ severity: "error", message: `${entity.label}: ${error instanceof Error ? error.message : "Invalid equation units"}.`, ...target(entity.id) });
+      // Units inside an equation are advisory: learners may mix units between variables; only the stock/flow rule below blocks a run.
+      issues.push({ severity: "warning", message: `${entity.label}: ${error instanceof Error ? error.message : "Invalid equation units"} (checked, not enforced).`, ...target(entity.id) });
     }
   }
   for (const edge of edges) {
     const source = nodes.find((n) => n.id === edge.from), dest = nodes.find((n) => n.id === edge.to);
     const flowId = edge.kind === "flow" ? edge.id : source?.kind === "flow" ? source.id : dest?.kind === "flow" ? dest.id : null;
     if (!flowId) continue;
+    const flow = edge.kind === "flow" ? edge : nodes.find((n) => n.id === flowId);
     for (const stock of [source, dest].filter((n) => n?.kind === "stock")) {
       const stockDim = units.get(key(stock!.id)), rateDim = units.get(key(flowId));
-      if (stockDim && rateDim && !same(combine(rateDim, time), stockDim)) issues.push({ severity: "error", message: `${stock!.label}: connected flow must have stock units divided by ${selectedTime}.`, nodeIds: [stock!.id], linkIds: [edge.id] });
+      // A rate declared per month still matches a stock in a yearly model: it is scaled when it changes the stock.
+      if (stockDim && rateDim && !same(combine(scalingActive ? retime(rateDim, selectedTime) : rateDim, time), stockDim)) {
+        const flowLabel = flow?.label?.trim() || "Flow";
+        issues.push({ severity: "error", message: `${flowLabel}: units “${flow?.units?.trim()}” do not match ${stock!.label} (“${stock!.units?.trim()}”). A flow into or out of ${stock!.label} needs ${stock!.units?.trim()}/${selectedTime}.`, nodeIds: [stock!.id], linkIds: [edge.id] });
+      }
     }
   }
   return issues;

@@ -9,15 +9,17 @@ import { toast } from "sonner";
 import { useAuth } from "@/app/providers";
 import { useAdminAccess } from "@/lib/admin-access";
 import { CloudProjectList } from "@/components/studio/cloud-project-list";
-import { cloudRpc } from "@/lib/cloud-projects";
+import { createCloudProject } from "@/lib/cloud-projects";
 import { SiteNav } from "@/components/site-nav";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { DEFAULT_MODEL_SETTINGS, toModelSettingsDraft, validateModelSettings, type ModelSettingsDraft, type ModelSettingsField } from "@/lib/model-settings";
+import { TimeBoundsFields } from "@/components/studio/time-bounds-fields";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import type { GraphNode } from "@/lib/demo-model";
-import { deleteLocalSession, listLocalSessions, rememberLocalSession, setLocalSessionPrivacy, type LocalSession } from "@/lib/session-registry";
+import { deleteLocalSession, listLocalSessions, rememberLocalSession, setLocalSessionPrivacy, writeLocalModelSettings, type LocalSession } from "@/lib/session-registry";
 
 function createProjectId() {
   const token = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
@@ -181,6 +183,13 @@ export function StudioEntry() {
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [projectTitle, setProjectTitle] = useState("");
   const [projectTitleError, setProjectTitleError] = useState("");
+  const [settingsDraft, setSettingsDraft] = useState<ModelSettingsDraft>(() => toModelSettingsDraft(DEFAULT_MODEL_SETTINGS));
+  const [settingsErrors, setSettingsErrors] = useState<Partial<Record<ModelSettingsField, string>>>({});
+
+  function updateSetting(field: ModelSettingsField, value: string) {
+    setSettingsDraft((current) => ({ ...current, [field]: value }));
+    if (settingsErrors[field]) setSettingsErrors((current) => ({ ...current, [field]: undefined }));
+  }
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => setSessions(listLocalSessions()));
@@ -190,6 +199,8 @@ export function StudioEntry() {
   function openCreateProject() {
     setProjectTitle("");
     setProjectTitleError("");
+    setSettingsDraft(toModelSettingsDraft(DEFAULT_MODEL_SETTINGS));
+    setSettingsErrors({});
     setIsCreateOpen(true);
   }
 
@@ -204,12 +215,21 @@ export function StudioEntry() {
       setProjectTitleError("Keep the project name under 80 characters.");
       return;
     }
+    const validation = validateModelSettings(settingsDraft);
+    if (!validation.ok) {
+      setSettingsErrors(validation.errors);
+      return;
+    }
+    const modelSettings = validation.settings;
 
     const sessionId = createProjectId();
+    // The device copy is written first so the editor reads the chosen time bounds even if the cloud save lags or fails.
+    writeLocalModelSettings(sessionId, modelSettings);
     if (backendEnabled) {
       setCreating(true);
       try {
-        await cloudRpc("studio_create_project", { project_id: sessionId, project_title: title });
+        const { settingsSaved } = await createCloudProject(sessionId, title, modelSettings);
+        if (!settingsSaved) toast.warning("Time bounds are saved on this device only until the backend is updated.");
         router.push("/studio/" + sessionId);
       } catch (error) { setProjectTitleError(error instanceof Error ? error.message : "Could not create project."); }
       finally { setCreating(false); }
@@ -297,6 +317,7 @@ export function StudioEntry() {
               />
               {projectTitleError ? <p className="dialog-field-error" id="project-name-error" role="alert">{projectTitleError}</p> : <span className="dialog-field-help" id="project-name-help">Up to 80 characters.</span>}
             </div>
+            <TimeBoundsFields draft={settingsDraft} errors={settingsErrors} onChange={updateSetting} />
             <DialogFooter>
               <DialogClose asChild>
                 <Button type="button" variant="secondary">Cancel</Button>

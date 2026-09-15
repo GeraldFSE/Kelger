@@ -1,13 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import {
   Background,
   BackgroundVariant,
   ConnectionLineType,
+  BaseEdge,
   ConnectionMode,
   Controls,
   ControlButton,
+  EdgeLabelRenderer,
+  getBezierPath,
+  getSmoothStepPath,
+  getStraightPath,
   Handle,
   MarkerType,
   MiniMap,
@@ -19,6 +24,7 @@ import {
   useReactFlow,
   type Connection,
   type Edge,
+  type EdgeProps,
   type Node,
   type NodeChange,
   type NodeProps,
@@ -29,10 +35,11 @@ import {
 import "@xyflow/react/dist/style.css";
 import { Focus, Maximize2, Minimize2, Minus, Plus } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
-import { isPhysicalFlowConnection, type GraphEdge, type GraphNode } from "@/lib/demo-model";
+import { isPhysicalFlowConnection, MAX_ARROW_CURVE, type GraphEdge, type GraphNode } from "@/lib/demo-model";
 import { CANVAS_HEIGHT, CANVAS_WIDTH, GRID_SIZE, getCanvasBoundarySides, snapCanvasPoint, type CanvasBoundarySide } from "@/lib/canvas";
 import { getPresenceTextColor, type RemoteCursor } from "@/lib/collaborative-session";
 import { getNodeLayout } from "@/lib/node-layout";
+import { sparklinePoints, type SliderRange } from "@/lib/synthesim";
 import type { VisibleCanvasBounds } from "@/lib/node-placement";
 import { horizontalScrollDelta } from "@/lib/canvas-scroll";
 
@@ -67,6 +74,10 @@ type GraphCanvasProps = {
   /** Changing `token` pans/zooms the viewport to fit the listed nodes. */
   focusRequest?: { nodeIds: string[]; token: number } | null;
   onSelectedNodePositionChange?: (position: { x: number; y: number; width: number; height: number } | null) => void;
+  /** A causal arrow's curvature handle was dragged. */
+  onEdgeCurveChange?: (id: string, curve: number) => void;
+  /** Live slider simulation: sliders under constants, sparklines on every computed element. */
+  synthesim?: { overrides: Record<string, number>; series: Record<string, number[]>; onSlide: (id: string, value: number) => void; ranges: Record<string, SliderRange> };
 };
 
 type SystemNodeData = {
@@ -83,7 +94,9 @@ type SystemNodeData = {
 };
 
 type FlowNode = Node<SystemNodeData, "system">;
-type FlowEdge = Edge<{ kind?: GraphEdge["kind"]; polarity?: GraphEdge["polarity"]; connectionStyle?: GraphEdge["connectionStyle"] }>;
+type ValveFlowNode = Node<Record<string, never>, "valve">;
+type CanvasNode = FlowNode | ValveFlowNode;
+type FlowEdge = Edge<{ kind?: GraphEdge["kind"]; polarity?: GraphEdge["polarity"]; connectionStyle?: GraphEdge["connectionStyle"]; curve?: number; onCurveChange?: (id: string, curve: number) => void }>;
 
 type DragPreview = {
   nodeId: string;
@@ -188,7 +201,7 @@ function SystemNode({ data, selected }: NodeProps<FlowNode>) {
       style={{ width, height }}
       role="button"
       tabIndex={0}
-      aria-label={`Select ${graphNode.label}`}
+      aria-label={graphNode.kind === "cloud" ? "Select cloud (source or sink)" : `Select ${graphNode.label}`}
       onClick={(event) => {
         event.stopPropagation();
         data.onSelect(graphNode.id, { x: event.clientX, y: event.clientY });
@@ -204,13 +217,18 @@ function SystemNode({ data, selected }: NodeProps<FlowNode>) {
       <Handle type="target" position={Position.Left} id="target-left" className="system-node-handle" />
       <Handle type="source" position={Position.Bottom} id="source-bottom" className="system-node-handle" />
       <Handle type="source" position={Position.Right} id="source-right" className="system-node-handle" />
+      {/* Hidden handles so a flow pipe can leave or enter on any side; learners still drag from the four visible ones. */}
+      <Handle type="source" position={Position.Top} id="source-top" className="system-node-handle system-node-handle--auto" />
+      <Handle type="source" position={Position.Left} id="source-left" className="system-node-handle system-node-handle--auto" />
+      <Handle type="target" position={Position.Right} id="target-right" className="system-node-handle system-node-handle--auto" />
+      <Handle type="target" position={Position.Bottom} id="target-bottom" className="system-node-handle system-node-handle--auto" />
       {graphNode.kind === "cloud" ? (
         <svg className="graph-cloud-shape" viewBox="0 0 160 94" aria-hidden="true" focusable="false">
           <path d="M24 72C14 72 8 66 8 57c0-9 7-16 16-16 4 0 8 1 11 3 3-15 15-26 31-26 12 0 23 6 29 16 4-5 11-8 19-8 14 0 25 11 26 24 7 0 12 5 12 12 0 6-5 10-12 10H24Z" />
         </svg>
       ) : null}
       {data.isErrorHighlighted ? <span className="graph-node-error-tag" aria-hidden="true">Error</span> : null}
-      {data.isEditing ? (
+      {graphNode.kind === "cloud" ? null : data.isEditing ? (
         <Textarea
           ref={labelInputRef}
           className="graph-node-inline-input"
@@ -242,12 +260,233 @@ function SystemNode({ data, selected }: NodeProps<FlowNode>) {
           }}
         />
       ) : <span className="graph-node-label">{graphNode.label}</span>}
-      {graphNode.value ? <span className="graph-node-value">{graphNode.value}</span> : null}
+      {/* Elements show only their name on the diagram, as in Vensim; values and equations live in the equation editor. */}
     </div>
   );
 }
 
-const nodeTypes = { system: SystemNode };
+const SPARK_W = 64;
+const SPARK_H = 24;
+
+/**
+ * "Simulate on each slider change" overlay: a slider under every constant and
+ * an axis-free sparkline on every stock, flow and computed variable, all in
+ * canvas coordinates so they pan and zoom with the graph.
+ */
+function SynthesimOverlay({ nodes, edges, valveCenters, synthesim }: { nodes: GraphNode[]; edges: GraphEdge[]; valveCenters: Map<string, { x: number; y: number }>; synthesim: NonNullable<GraphCanvasProps["synthesim"]> }) {
+  const format = (value: number) => new Intl.NumberFormat("en-US", { maximumFractionDigits: 3 }).format(value);
+  return (
+    <>
+      {nodes.map((node) => {
+        const value = synthesim.overrides[node.id];
+        const range = synthesim.ranges[node.id];
+        if (value === undefined || !range) return null;
+        const { width: nodeWidth, height } = getNodeLayout(node);
+        const width = Math.max(150, nodeWidth);
+        return (
+          <div key={`slider-${node.id}`} className="synthesim-slider" style={{ left: node.x - width / 2, top: node.y + height / 2 + 6, width }} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}>
+            <input type="range" min={range.min} max={range.max} step={range.step} value={value} aria-label={`${node.label} slider`} aria-valuetext={`${format(value)}${node.units ? ` ${node.units}` : ""}`} onChange={(event) => synthesim.onSlide(node.id, Number(event.target.value))} onKeyDown={(event) => event.stopPropagation()} />
+            {/* Vensim layout: range ends beneath the track, the current value and units centred between them. */}
+            <div className="synthesim-slider-scale" aria-hidden="true">
+              <span>{format(range.min)}</span>
+              <span className="synthesim-slider-value"><strong>{format(value)}</strong>{node.units ? <small>{node.units}</small> : null}</span>
+              <span>{format(range.max)}</span>
+            </div>
+          </div>
+        );
+      })}
+      {nodes.map((node) => {
+        const values = synthesim.series[node.id];
+        if (!values || node.kind === "cloud" || node.kind === "loop") return null;
+        const { width, height } = getNodeLayout(node);
+        return <Sparkline key={`spark-${node.id}`} label={node.label} values={values} left={node.x + width / 2 - SPARK_W - 6} top={node.y - height / 2 + 4} />;
+      })}
+      {edges.map((edge) => {
+        const values = synthesim.series[edge.id];
+        const center = valveCenters.get(edge.id);
+        if (!values || !center) return null;
+        return <Sparkline key={`spark-${edge.id}`} label={edge.label?.trim() || "Flow"} values={values} left={center.x + 34} top={center.y - SPARK_H / 2} />;
+      })}
+    </>
+  );
+}
+
+function Sparkline({ label, values, left, top }: { label: string; values: number[]; left: number; top: number }) {
+  return (
+    <svg className="synthesim-sparkline" style={{ left, top }} width={SPARK_W} height={SPARK_H} viewBox={`0 0 ${SPARK_W} ${SPARK_H}`} role="img" aria-label={`${label} over time`}>
+      <polyline points={sparklinePoints(values, SPARK_W, SPARK_H)} fill="none" stroke="#111111" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** Invisible anchor at a flow's valve so a causal arrow can end on the flow (an information link into the rate). */
+export const VALVE_NODE_PREFIX = "valve:";
+export const valveNodeId = (edgeId: string) => `${VALVE_NODE_PREFIX}${edgeId}`;
+export const flowIdFromValve = (nodeId: string) => nodeId.startsWith(VALVE_NODE_PREFIX) ? nodeId.slice(VALVE_NODE_PREFIX.length) : null;
+/** The valve block is the glyph (30 × 22) plus the rate name beneath; the anchor adds this margin so an arrowhead stops just outside the text. */
+const VALVE_MARGIN = 14;
+const VALVE_BLOCK_HEIGHT = 44;
+/** Approximate width of the label (12 px monospace at ~7.3 px per character plus its padding). */
+function valveAnchorSize(label: string | undefined) {
+  const text = label?.trim() || "Flow";
+  const labelWidth = Math.round(text.length * 7.6) + 14;
+  return { width: Math.max(30, labelWidth) + VALVE_MARGIN * 2, height: VALVE_BLOCK_HEIGHT + VALVE_MARGIN * 2 };
+}
+
+function ValveNode({ width, height }: NodeProps<ValveFlowNode>) {
+  return (
+    <div className="graph-valve-anchor" style={{ width, height }} aria-hidden="true">
+      <Handle type="target" position={Position.Top} id="target-top" className="system-node-handle system-node-handle--auto" />
+      <Handle type="target" position={Position.Left} id="target-left" className="system-node-handle system-node-handle--auto" />
+      <Handle type="target" position={Position.Right} id="target-right" className="system-node-handle system-node-handle--auto" />
+      <Handle type="target" position={Position.Bottom} id="target-bottom" className="system-node-handle system-node-handle--auto" />
+    </div>
+  );
+}
+
+const nodeTypes = { system: SystemNode, valve: ValveNode };
+
+type FlowPipeEdgeData = { connectionStyle?: GraphEdge["connectionStyle"]; label?: string; polarity?: GraphEdge["polarity"]; stroke?: string; strokeWidth?: number; errorHighlighted?: boolean };
+
+/**
+ * Vensim-style flow: a hollow double-line pipe, an upright valve at the
+ * midpoint with the rate name beneath it, and a filled arrowhead at the stock
+ * or cloud it feeds. The path shape follows the arrow's connection style.
+ */
+/** Filled arrowhead pointing into the target along the side its handle faces. */
+function flowArrowhead(x: number, y: number, side: Position, length = 18, width = 16) {
+  const half = width / 2;
+  switch (side) {
+    case Position.Top: return `${x},${y} ${x - half},${y - length} ${x + half},${y - length}`;
+    case Position.Bottom: return `${x},${y} ${x - half},${y + length} ${x + half},${y + length}`;
+    case Position.Left: return `${x},${y} ${x - length},${y - half} ${x - length},${y + half}`;
+    default: return `${x},${y} ${x + length},${y - half} ${x + length},${y + half}`;
+  }
+}
+
+function FlowPipeEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data, selected }: EdgeProps<Edge<FlowPipeEdgeData>>) {
+  const params = { sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition };
+  // A pipe runs straight between the facing sides of its endpoints, as in Vensim; a stepped fallback keeps it readable when they are offset.
+  const aligned = Math.abs(sourceX - targetX) < 1 || Math.abs(sourceY - targetY) < 1;
+  const [path, labelX, labelY] = aligned ? getStraightPath(params) : getSmoothStepPath({ ...params, borderRadius: 8 });
+  const stroke = data?.stroke ?? "#8a8a8a";
+  const outer = data?.strokeWidth ?? 2;
+  return (
+    <>
+      {/* Outer stroke is the pipe wall; the white inner stroke hollows it out. */}
+      <BaseEdge id={id} path={path} style={{ stroke, strokeWidth: outer + 6, strokeDasharray: data?.errorHighlighted ? "7 4" : undefined }} />
+      <path d={path} className="flow-pipe-inner" fill="none" stroke="#ffffff" strokeWidth={outer + 6 - 2 * outer} pointerEvents="none" />
+      <polygon points={flowArrowhead(targetX, targetY, targetPosition)} fill={stroke} stroke={stroke} strokeWidth={1} strokeLinejoin="round" pointerEvents="none" />
+      {data?.polarity ? (() => {
+        // The sign sits to the right of the arrowhead's midpoint (the head is 18 px long, tip at the target).
+        const vertical = targetPosition === Position.Top || targetPosition === Position.Bottom;
+        const back = targetPosition === Position.Top || targetPosition === Position.Left ? -1 : 1;
+        const midX = vertical ? targetX : targetX - back * 9;
+        const midY = vertical ? targetY - back * 9 : targetY;
+        // A horizontal pipe's right side is inside the target for a left-to-right flow, so lift the sign slightly there.
+        const x = midX + 15;
+        const y = vertical ? midY : midY - 12;
+        return <text x={x} y={y} className="flow-polarity" textAnchor="middle" dominantBaseline="middle" fill={stroke} pointerEvents="none" aria-label={data.polarity === "+" ? "positive" : "negative"}>{data.polarity === "-" ? "−" : "+"}</text>;
+      })() : null}
+      <EdgeLabelRenderer>
+        <div className={`flow-valve ${selected ? "is-selected" : ""}`} style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }} aria-hidden="true">
+          {/* The valve's pinch is perpendicular to the pipe: an hourglass on a horizontal pipe, a bowtie on a vertical one. */}
+          {Math.abs(targetX - sourceX) >= Math.abs(targetY - sourceY) ? (
+            <svg width="22" height="30" viewBox="0 0 22 30" focusable="false">
+              <path d="M2 2 L11 15 L20 2 Z M2 28 L11 15 L20 28 Z" fill="#ffffff" stroke={stroke} strokeWidth={outer} strokeLinejoin="round" />
+            </svg>
+          ) : (
+            <svg width="30" height="22" viewBox="0 0 30 22" focusable="false">
+              <path d="M2 2 L15 11 L2 20 Z M28 2 L15 11 L28 20 Z" fill="#ffffff" stroke={stroke} strokeWidth={outer} strokeLinejoin="round" />
+            </svg>
+          )}
+          {data?.label ? <span className="flow-valve-label" style={{ color: data.errorHighlighted ? "#b42318" : "#111111" }}>{data.label}</span> : null}
+        </div>
+      </EdgeLabelRenderer>
+    </>
+  );
+}
+
+type CausalArrowEdgeData = { label?: string; polarity?: GraphEdge["polarity"]; curve?: number; stroke?: string; strokeWidth?: number; errorHighlighted?: boolean; onCurveChange?: (id: string, curve: number) => void };
+
+/**
+ * Causal arrow: a straight line between the facing sides of its ends, bent
+ * into a quadratic curve by dragging the small circle at its midpoint. The
+ * polarity sign sits beside that midpoint.
+ */
+function CausalArrowEdge({ id, sourceX, sourceY, targetX, targetY, markerEnd, data, selected }: EdgeProps<Edge<CausalArrowEdgeData>>) {
+  const { screenToFlowPosition } = useReactFlow();
+  const [dragCurve, setDragCurve] = useState<number | null>(null);
+  const curve = dragCurve ?? data?.curve ?? 0;
+  const dx = targetX - sourceX;
+  const dy = targetY - sourceY;
+  const length = Math.hypot(dx, dy) || 1;
+  // Unit normal to the chord; the curve offset is measured along it.
+  const nx = -dy / length;
+  const ny = dx / length;
+  const midX = (sourceX + targetX) / 2;
+  const midY = (sourceY + targetY) / 2;
+  // A quadratic curve passes through mid + n·curve/2 when its control point is mid + n·curve.
+  const controlX = midX + nx * curve;
+  const controlY = midY + ny * curve;
+  const path = `M ${sourceX} ${sourceY} Q ${controlX} ${controlY} ${targetX} ${targetY}`;
+  const apexX = midX + nx * curve / 2;
+  const apexY = midY + ny * curve / 2;
+  const stroke = data?.stroke ?? "#8a8a8a";
+
+  function startCurveDrag(event: ReactPointerEvent<HTMLButtonElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    const button = event.currentTarget;
+    button.setPointerCapture(event.pointerId);
+    let latest = curve;
+    const move = (moveEvent: PointerEvent) => {
+      const point = screenToFlowPosition({ x: moveEvent.clientX, y: moveEvent.clientY });
+      // Project the pointer onto the normal; the apex sits at half the control offset.
+      const offset = ((point.x - midX) * nx + (point.y - midY) * ny) * 2;
+      latest = Math.max(-MAX_ARROW_CURVE, Math.min(MAX_ARROW_CURVE, Math.round(offset)));
+      setDragCurve(latest);
+    };
+    const finish = () => {
+      button.removeEventListener("pointermove", move);
+      button.removeEventListener("pointerup", finish);
+      button.removeEventListener("pointercancel", finish);
+      setDragCurve(null);
+      data?.onCurveChange?.(id, Math.abs(latest) < 4 ? 0 : latest);
+    };
+    button.addEventListener("pointermove", move);
+    button.addEventListener("pointerup", finish);
+    button.addEventListener("pointercancel", finish);
+  }
+
+  return (
+    <>
+      <BaseEdge id={id} path={path} markerEnd={markerEnd} style={{ stroke, strokeWidth: data?.strokeWidth ?? 1.6, strokeDasharray: data?.errorHighlighted ? "7 4" : undefined }} />
+      <EdgeLabelRenderer>
+        <div className={`causal-arrow-mid ${selected ? "is-selected" : ""} ${dragCurve !== null ? "is-dragging" : ""}`} style={{ transform: `translate(-50%, -50%) translate(${apexX}px, ${apexY}px)` }}>
+          <button type="button" className="causal-arrow-curve-handle" aria-label={`Bend ${data?.label?.replace(/\s·\sError$/, "") || "arrow"}`} title="Drag to bend the arrow" onPointerDown={startCurveDrag} onClick={(event) => event.stopPropagation()} onKeyDown={(event) => {
+            const step = event.shiftKey ? 40 : 10;
+            if (event.key === "ArrowUp" || event.key === "ArrowRight") { event.preventDefault(); data?.onCurveChange?.(id, Math.min(MAX_ARROW_CURVE, curve + step)); }
+            if (event.key === "ArrowDown" || event.key === "ArrowLeft") { event.preventDefault(); data?.onCurveChange?.(id, Math.max(-MAX_ARROW_CURVE, curve - step)); }
+            if (event.key === "0") { event.preventDefault(); data?.onCurveChange?.(id, 0); }
+          }} />
+          {data?.polarity || data?.errorHighlighted ? <span className="causal-arrow-label" style={{ color: data?.errorHighlighted ? "#b42318" : "#111111", transform: `translate(${nx * 16}px, ${ny * 16}px)` }}>{data?.errorHighlighted && !data?.polarity ? "Error" : data?.polarity === "-" ? "−" : "+"}{data?.errorHighlighted && data?.polarity ? " · Error" : ""}</span> : null}
+        </div>
+      </EdgeLabelRenderer>
+    </>
+  );
+}
+
+const edgeTypes = { flow: FlowPipeEdge, causal: CausalArrowEdge };
+
+/** Facing handles for two points, so a pipe (or an arrow into a valve) leaves and enters on the sides that face each other. */
+function flowHandles(source: { x: number; y: number } | undefined, target: { x: number; y: number } | undefined): { sourceHandle?: string; targetHandle?: string } {
+  if (!source || !target) return {};
+  const dx = target.x - source.x;
+  const dy = target.y - source.y;
+  if (Math.abs(dx) >= Math.abs(dy)) return dx >= 0 ? { sourceHandle: "source-right", targetHandle: "target-left" } : { sourceHandle: "source-left", targetHandle: "target-right" };
+  return dy >= 0 ? { sourceHandle: "source-bottom", targetHandle: "target-top" } : { sourceHandle: "source-top", targetHandle: "target-bottom" };
+}
 
 export function GraphCanvas(props: GraphCanvasProps) {
   return (
@@ -257,7 +496,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
   );
 }
 
-function GraphCanvasInner({ viewportBoundsRef, nodes, edges, selectedId, onNodeDoubleClick, editingNodeId = "", onSelect, onNodeEditCancel, onNodeLabelSave, onNodeLabelDraftChange, onCanvasClick, onNodesMove, onNodeContextMenu, onConnect, selectedEdgeId, onEdgeSelect, onEdgeContextMenu, onNodesDelete, onEdgesDelete, cursors = {}, onCursorMove, highlightedNodeIds = [], highlightedEdgeIds = [], simulationNodeIds = [], simulationEdgeIds = [], errorNodeIds = [], errorEdgeIds = [], focusRequest = null, onSelectedNodePositionChange }: GraphCanvasProps) {
+function GraphCanvasInner({ synthesim, onEdgeCurveChange, viewportBoundsRef, nodes, edges, selectedId, onNodeDoubleClick, editingNodeId = "", onSelect, onNodeEditCancel, onNodeLabelSave, onNodeLabelDraftChange, onCanvasClick, onNodesMove, onNodeContextMenu, onConnect, selectedEdgeId, onEdgeSelect, onEdgeContextMenu, onNodesDelete, onEdgesDelete, cursors = {}, onCursorMove, highlightedNodeIds = [], highlightedEdgeIds = [], simulationNodeIds = [], simulationEdgeIds = [], errorNodeIds = [], errorEdgeIds = [], focusRequest = null, onSelectedNodePositionChange }: GraphCanvasProps) {
   const { fitView, getZoom, screenToFlowPosition, zoomIn, zoomOut } = useReactFlow();
   const canvasRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -468,6 +707,32 @@ function GraphCanvasInner({ viewportBoundsRef, nodes, edges, selectedId, onNodeD
     };
   }), [dragPositions, draftLabels, editingNodeId, errorNodeIds, handleDraftLabelChange, handleEditCancel, handleLabelSave, highlightedNodeIds, nodes, onNodeContextMenu, onSelect, selectedIds, simulationNodeIds]);
 
+  // One anchor per flow at the pipe's midpoint (where the valve is drawn) so arrows can target the flow.
+  const valveNodes = useMemo<ValveFlowNode[]>(() => edges.filter((edge) => edge.kind === "flow").flatMap((edge) => {
+    const source = nodeMap.get(edge.from);
+    const target = nodeMap.get(edge.to);
+    if (!source || !target) return [];
+    const from = dragPositions.get(source.id) ?? { x: source.x, y: source.y };
+    const to = dragPositions.get(target.id) ?? { x: target.x, y: target.y };
+    const center = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
+    const { width, height } = valveAnchorSize(edge.label);
+    return [{
+      id: valveNodeId(edge.id),
+      type: "valve",
+      position: { x: center.x - width / 2, y: center.y - height / 2 },
+      width,
+      height,
+      measured: { width, height },
+      data: {},
+      draggable: false,
+      selectable: false,
+      focusable: false,
+      connectable: true,
+    }];
+  }), [dragPositions, edges, nodeMap]);
+  const canvasNodes = useMemo<CanvasNode[]>(() => [...flowNodes, ...valveNodes], [flowNodes, valveNodes]);
+  const valveCenters = useMemo(() => new Map(valveNodes.map((node) => [flowIdFromValve(node.id)!, { x: node.position.x + (node.width ?? 0) / 2, y: node.position.y + (node.height ?? 0) / 2 }])), [valveNodes]);
+
   const reportSelectedNodePosition = useCallback(() => {
     if (!onSelectedNodePositionChange) return;
     const selectedFlowNode = flowNodes.find((node) => node.id === selectedId);
@@ -508,36 +773,42 @@ function GraphCanvasInner({ viewportBoundsRef, nodes, edges, selectedId, onNodeD
     scheduleSelectedNodePositionReport();
   }, [scheduleSelectedNodePositionReport]);
 
+  const flowEdgeIds = useMemo(() => new Set(edges.filter((edge) => edge.kind === "flow").map((edge) => edge.id)), [edges]);
   const flowEdges = useMemo<FlowEdge[]>(() => edges.map((edge) => {
     const selected = selectedEdgeIds.has(edge.id);
     const highlighted = highlightedEdgeIds.includes(edge.id);
     const simulationActive = simulationEdgeIds.includes(edge.id);
     const errorHighlighted = errorEdgeIds.includes(edge.id);
     const stroke = errorHighlighted ? "#b42318" : selected || highlighted || simulationActive ? "#111111" : "#8a8a8a";
-    const edgeType = edge.connectionStyle === "straight" ? "straight" : edge.connectionStyle === "bezier" ? "default" : "smoothstep";
     const showPolarity = edge.kind !== "flow" && !isPhysicalFlowConnection(nodeMap.get(edge.from), nodeMap.get(edge.to));
     const displayLabel = edge.kind === "flow" ? edge.label ?? "Flow" : showPolarity ? edge.polarity ?? "" : "";
     const visibleLabel = errorHighlighted ? `${displayLabel || "Arrow"} · Error` : displayLabel;
+    // Pipes and arrows leave and enter on the sides that face each other, so a straight line joins them directly.
+    const handles = flowHandles(dragPositions.get(edge.from) ?? nodeMap.get(edge.from), dragPositions.get(edge.to) ?? nodeMap.get(edge.to));
+    const intoFlow = edge.kind !== "flow" && flowEdgeIds.has(edge.to);
+    // An arrow into a flow re-routes as the node and the valve move relative to each other, like a pipe does.
+    const valve = intoFlow ? valveCenters.get(edge.to) : undefined;
+    const arrowHandles = intoFlow ? flowHandles(dragPositions.get(edge.from) ?? nodeMap.get(edge.from), valve) : {};
     return {
       id: edge.id,
       source: edge.from,
-      target: edge.to,
-      // React Flow's built-in `default` renderer is its Bezier edge.
-      type: edgeType,
-      label: visibleLabel,
-      data: { polarity: showPolarity ? edge.polarity : undefined, kind: edge.kind, connectionStyle: edge.connectionStyle },
+      target: intoFlow ? valveNodeId(edge.to) : edge.to,
+      ...handles,
+      ...arrowHandles,
+      // A pipe is the primary element where it crosses a causal arrow, so it takes the click.
+      ...(edge.kind === "flow" ? { zIndex: 1 } : {}),
+      // Flows use the pipe-and-valve renderer; every other arrow is a straight line with a bendable midpoint.
+      type: edge.kind === "flow" ? "flow" : "causal",
+      data: { polarity: showPolarity || edge.kind === "flow" ? edge.polarity : undefined, kind: edge.kind, connectionStyle: edge.connectionStyle, curve: edge.curve, onCurveChange: onEdgeCurveChange, label: visibleLabel, stroke, strokeWidth: errorHighlighted ? 3.2 : simulationActive ? 3 : selected ? 2.8 : highlighted ? 2.9 : 2, errorHighlighted },
       className: [edge.kind === "flow" ? "is-flow-edge" : "", dragPositions.has(edge.from) || dragPositions.has(edge.to) ? "is-dragging" : "", highlightedEdgeIds.includes(edge.id) ? "is-ai-highlighted" : "", simulationActive ? "is-simulation-active" : "", errorHighlighted ? "is-error-highlighted" : ""].filter(Boolean).join(" ") || undefined,
       selected,
-      markerEnd: { type: MarkerType.ArrowClosed, color: stroke, width: 17, height: 17 },
+      // A causal arrow's head is scaled by its stroke, so it stays clearly visible at the thinnest stroke.
+      markerEnd: edge.kind === "flow" ? undefined : { type: MarkerType.ArrowClosed, color: stroke, width: 26, height: 26, strokeWidth: 1 },
       style: { stroke, strokeWidth: errorHighlighted ? 3.2 : simulationActive ? 3 : edge.kind === "flow" ? (selected ? 2.8 : highlighted ? 2.9 : 2) : selected ? 2.2 : highlighted ? 2.4 : 1.6, strokeDasharray: errorHighlighted ? "7 4" : undefined },
-      labelStyle: { fill: errorHighlighted ? "#b42318" : "#111111", fontSize: edge.kind === "flow" ? 12 : 20, fontWeight: edge.kind === "flow" ? 600 : 700, fontFamily: "var(--font-utility), monospace" },
-      labelBgStyle: { fill: "#ffffff", fillOpacity: 0.96, stroke: "#ffffff" },
-      labelBgPadding: edge.kind === "flow" ? [4, 7] : [6, 10],
-      labelBgBorderRadius: edge.kind === "flow" ? 5 : 6,
     };
   // Recreate the edge descriptors while nodes are being dragged so React Flow
   // recalculates every connected path for a multi-node drag frame.
-  }), [dragPositions, edges, errorEdgeIds, highlightedEdgeIds, nodeMap, selectedEdgeIds, simulationEdgeIds]);
+  }), [dragPositions, edges, errorEdgeIds, flowEdgeIds, highlightedEdgeIds, nodeMap, onEdgeCurveChange, selectedEdgeIds, simulationEdgeIds, valveCenters]);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => setSelectedEdgeIds(new Set(selectedEdgeId ? [selectedEdgeId] : [])));
@@ -557,14 +828,14 @@ function GraphCanvasInner({ viewportBoundsRef, nodes, edges, selectedId, onNodeD
     });
   };
 
-  function getCenter(flowNode: FlowNode) {
+  function getCenter(flowNode: CanvasNode) {
     const graphNode = nodeMap.get(flowNode.id);
     if (!graphNode) return { x: flowNode.position.x, y: flowNode.position.y };
     const { width, height } = getNodeLayout(graphNode);
     return { x: flowNode.position.x + width / 2, y: flowNode.position.y + height / 2 };
   }
 
-  function updateDragPreview(flowNode: FlowNode, dragging: boolean) {
+  function updateDragPreview(flowNode: CanvasNode, dragging: boolean) {
     if (!dragging) {
       setDragPreview(null);
       return;
@@ -576,7 +847,7 @@ function GraphCanvasInner({ viewportBoundsRef, nodes, edges, selectedId, onNodeD
     setDragPreview({ nodeId: flowNode.id, ...position });
   }
 
-  const handleNodesChange: OnNodesChange<FlowNode> = (changes: NodeChange<FlowNode>[]) => {
+  const handleNodesChange: OnNodesChange<CanvasNode> = (changes: NodeChange<CanvasNode>[]) => {
     const completedMoves = new Map<string, { x: number; y: number }>();
     let positionsChanged = false;
     let selectionChanged = false;
@@ -622,7 +893,7 @@ function GraphCanvasInner({ viewportBoundsRef, nodes, edges, selectedId, onNodeD
     if (completedMoves.size) onNodesMove?.([...completedMoves.entries()].map(([nodeId, position]) => ({ nodeId, position })));
   };
 
-  const handleNodeDragStart: OnNodeDrag<FlowNode> = (_event, flowNode) => {
+  const handleNodeDragStart: OnNodeDrag<CanvasNode> = (_event, flowNode) => {
     dragSessionActiveRef.current = true;
     pendingDragCommitRef.current.clear();
     dragPositionsRef.current.clear();
@@ -630,7 +901,7 @@ function GraphCanvasInner({ viewportBoundsRef, nodes, edges, selectedId, onNodeD
     updateDragPreview(flowNode, true);
   };
 
-  const handleNodeDragStop: OnNodeDrag<FlowNode> = (_event, flowNode, draggedFlowNodes) => {
+  const handleNodeDragStop: OnNodeDrag<CanvasNode> = (_event, flowNode, draggedFlowNodes) => {
     updateDragPreview(flowNode, false);
 
     // React Flow gives us the complete, final group in the drag-stop callback.
@@ -698,9 +969,10 @@ function GraphCanvasInner({ viewportBoundsRef, nodes, edges, selectedId, onNodeD
   return (
     <div ref={canvasRef} className={`studio-canvas ${isFullscreen ? "is-fullscreen" : ""}`} aria-label="Model canvas" onMouseMove={handlePointerMove} onMouseLeave={handlePointerLeave}>
       <ReactFlow
-        nodes={flowNodes}
+        nodes={canvasNodes}
         edges={flowEdges}
         nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
         onNodesChange={handleNodesChange}
         onEdgesChange={handleEdgesChange}
         onNodeDragStart={handleNodeDragStart}
@@ -716,7 +988,7 @@ function GraphCanvasInner({ viewportBoundsRef, nodes, edges, selectedId, onNodeD
         connectionMode={ConnectionMode.Loose}
         connectionLineType={ConnectionLineType.SmoothStep}
         connectionLineStyle={{ stroke: "#111111", strokeWidth: 1.5 }}
-        isValidConnection={(connection) => Boolean(connection.source && connection.target && connection.source !== connection.target && !edges.some((edge) => edge.from === connection.source && edge.to === connection.target))}
+        isValidConnection={(connection) => { const target = connection.target ? (flowIdFromValve(connection.target) ?? connection.target) : ""; return Boolean(connection.source && target && connection.source !== target && !connection.source.startsWith(VALVE_NODE_PREFIX) && !edges.some((edge) => edge.from === connection.source && edge.to === target)); }}
         snapToGrid
         snapGrid={[GRID_SIZE, GRID_SIZE]}
         selectionOnDrag
@@ -754,6 +1026,7 @@ function GraphCanvasInner({ viewportBoundsRef, nodes, edges, selectedId, onNodeD
           {dragBoundaryHit ? <CanvasBoundary sides={dragBoundarySides} /> : null}
           {dragPreview ? <DragPreview nodes={nodes} nodeId={dragPreview.nodeId} position={{ x: dragPreview.x, y: dragPreview.y }} /> : null}
           {dragPreview ? <DragMeasurements nodes={nodes} nodeId={dragPreview.nodeId} position={{ x: dragPreview.x, y: dragPreview.y }} /> : null}
+          {synthesim && !dragPositions.size ? <SynthesimOverlay nodes={nodes} edges={edges} valveCenters={valveCenters} synthesim={synthesim} /> : null}
           {Object.entries(cursors).map(([id, cursor]) => (
             <div className="remote-cursor" key={id} style={{ left: cursor.x, top: cursor.y }} aria-hidden="true">
               <svg className="remote-cursor-arrow" viewBox="0 0 24 32" aria-hidden="true">
