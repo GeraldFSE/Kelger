@@ -1,3 +1,4 @@
+import { MAX_ARROW_CURVE } from "@/lib/demo-model";
 import type { GraphConnectionStyle, GraphEdge, GraphEdgeKind, GraphNode, GraphNodeKind } from "@/lib/demo-model";
 
 export const SESSION_FILE_FORMAT = "utc2704-session";
@@ -83,7 +84,7 @@ export function parseSessionFile(input: unknown): { ok: true; value: ParsedSessi
   const edges: GraphEdge[] = [];
   for (const [index, rawEdge] of input.edges.entries()) {
     if (!isRecord(rawEdge)) return invalid(`arrow ${index + 1} is not valid.`);
-    const { id, from, to, kind, polarity, label, units, equation, connectionStyle } = rawEdge;
+    const { id, from, to, kind, polarity, label, units, equation, connectionStyle, curve } = rawEdge;
     if (typeof id !== "string" || !id.trim()) return invalid(`arrow ${index + 1} needs an ID.`);
     if (edgeIds.has(id)) return invalid(`arrow ID "${id}" is repeated.`);
     // A causal arrow may end on a flow (by the flow's id); flows themselves must join nodes.
@@ -97,6 +98,7 @@ export function parseSessionFile(input: unknown): { ok: true; value: ParsedSessi
     if (label !== undefined && typeof label !== "string") return invalid(`arrow "${id}" has invalid label text.`);
     if (units !== undefined && typeof units !== "string") return invalid(`arrow "${id}" has invalid units.`);
     if (equation !== undefined && typeof equation !== "string") return invalid(`arrow "${id}" has an invalid equation.`);
+    if (curve !== undefined && (typeof curve !== "number" || !Number.isFinite(curve))) return invalid(`arrow "${id}" has an invalid curve.`);
     if (connectionStyle !== undefined || connectionStyle === null) {
       if (typeof connectionStyle !== "string" || !CONNECTION_STYLES.has(connectionStyle as GraphConnectionStyle)) return invalid(`arrow "${id}" has an unsupported connection style.`);
     }
@@ -113,6 +115,7 @@ export function parseSessionFile(input: unknown): { ok: true; value: ParsedSessi
       ...(units !== undefined ? { units } : {}),
       ...(equation !== undefined ? { equation } : {}),
       ...(connectionStyle !== undefined ? { connectionStyle: connectionStyle as GraphConnectionStyle } : {}),
+      ...(typeof curve === "number" ? { curve: Math.max(-MAX_ARROW_CURVE, Math.min(MAX_ARROW_CURVE, curve)) } : {}),
     });
   }
 

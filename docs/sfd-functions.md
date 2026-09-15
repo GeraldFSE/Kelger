@@ -171,7 +171,7 @@ The Studio header offers three run kinds — `simulate`, `slider` and
 
 **Simulate on each slider change** (`src/lib/synthesim.ts`, Vensim's
 SyntheSim): pressing the button turns the canvas live. Every constant gets a
-slider beneath it, seeded with its `=` value and ranging −2·|v| … 4·|v| (0 →
+slider beneath it (only constants that no causal arrow points into), seeded with its `=` value and ranging −2·|v| … 4·|v| (0 →
 ±10) in 1-2-5 steps; every stock, flow and computed variable shows a small
 axis-free sparkline of its trajectory over the project's time bounds. Moving
 a slider re-runs the whole model (once per animation frame) with all slider

@@ -60,7 +60,7 @@ type SessionSnapshot = {
 type HistorySnapshot = Pick<SessionSnapshot, "title" | "nodes" | "edges">;
 
 type NodePatch = Partial<Pick<GraphNode, "label" | "detail" | "units" | "value" | "initialValue" | "equation">>;
-type EdgePatch = Partial<Pick<GraphEdge, "kind" | "polarity" | "label" | "units" | "equation" | "connectionStyle">>;
+type EdgePatch = Partial<Pick<GraphEdge, "kind" | "polarity" | "label" | "units" | "equation" | "connectionStyle" | "curve">>;
 
 type SessionOperation = {
   id: string;

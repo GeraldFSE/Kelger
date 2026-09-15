@@ -1108,7 +1108,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     });
   }
 
-  function handleEdgeChange(patch: Pick<GraphEdge, "kind" | "polarity" | "label" | "units" | "equation" | "connectionStyle">) {
+  function handleEdgeChange(patch: Partial<Pick<GraphEdge, "kind" | "polarity" | "label" | "units" | "equation" | "connectionStyle" | "curve">>) {
     if (!edgeMenu) return;
     const edge = edges.find((item) => item.id === edgeMenu.edgeId);
     if (!edge) return;
@@ -1122,7 +1122,6 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     if (patch.label) announce(`Flow renamed to ${patch.label}`);
     if (patch.equation !== undefined) announce("Flow rate updated");
     if (patch.units !== undefined) announce("Flow units updated");
-    if (patch.connectionStyle) announce(`Arrow connection changed to ${patch.connectionStyle === "smoothstep" ? "stepped" : patch.connectionStyle === "bezier" ? "curved" : "straight"}`);
   }
 
   function handleDeleteEdge(edgeId: string) {
@@ -1236,6 +1235,11 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     setSynthesim(null);
     announce("Live simulation paused; slider values were not saved to the model");
   }
+
+  /** The circle at an arrow's midpoint was dragged (or nudged with the keyboard). */
+  const handleEdgeCurveChange = useCallback((edgeId: string, curve: number) => {
+    updateEdge(edgeId, { curve: curve === 0 ? undefined : curve });
+  }, [updateEdge]);
 
   /** A slider moved: re-run once per frame with every slider value as an override. */
   const handleSlide = useCallback((id: string, value: number) => {
@@ -1542,7 +1546,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
         </aside>
 
         <section className="studio-canvas-shell" aria-label="Model editor">
-          <GraphCanvas synthesim={synthesim ? { overrides: synthesim.overrides, series: synthesim.result.series, onSlide: handleSlide, range: sliderRange } : undefined} viewportBoundsRef={viewportBoundsRef} nodes={nodes} edges={edges} selectedId={selectedId} editingNodeId={editingNodeId} selectedEdgeId={selectedEdgeId} onSelect={handleNodeSelect} onNodeDoubleClick={startInlineNodeEdit} onNodeEditCancel={cancelInlineNodeEdit} onNodeLabelSave={saveNodeLabel} onCanvasClick={handleCanvasClick} onNodesMove={moveNodes} onNodeContextMenu={handleNodeContextMenu} onConnect={handleConnect} onEdgeSelect={openEdgeEditor} onEdgeContextMenu={(edgeId, position) => openEdgeEditor(edgeId, position, "context")} onNodesDelete={handleDeleteNodes} onEdgesDelete={handleDeleteEdges} cursors={cursors} onCursorMove={updateCursor} highlightedNodeIds={highlightedNodeIds} highlightedEdgeIds={highlightedEdgeIds} simulationNodeIds={simulationPlaybackFrame.nodeIds} simulationEdgeIds={simulationPlaybackFrame.edgeIds} errorNodeIds={assistantErrorNodeIds} errorEdgeIds={assistantErrorEdgeIds} focusRequest={focusRequest} onSelectedNodePositionChange={handleSelectedNodePositionChange} />
+          <GraphCanvas onEdgeCurveChange={handleEdgeCurveChange} synthesim={synthesim ? { overrides: synthesim.overrides, series: synthesim.result.series, onSlide: handleSlide, range: sliderRange } : undefined} viewportBoundsRef={viewportBoundsRef} nodes={nodes} edges={edges} selectedId={selectedId} editingNodeId={editingNodeId} selectedEdgeId={selectedEdgeId} onSelect={handleNodeSelect} onNodeDoubleClick={startInlineNodeEdit} onNodeEditCancel={cancelInlineNodeEdit} onNodeLabelSave={saveNodeLabel} onCanvasClick={handleCanvasClick} onNodesMove={moveNodes} onNodeContextMenu={handleNodeContextMenu} onConnect={handleConnect} onEdgeSelect={openEdgeEditor} onEdgeContextMenu={(edgeId, position) => openEdgeEditor(edgeId, position, "context")} onNodesDelete={handleDeleteNodes} onEdgesDelete={handleDeleteEdges} cursors={cursors} onCursorMove={updateCursor} highlightedNodeIds={highlightedNodeIds} highlightedEdgeIds={highlightedEdgeIds} simulationNodeIds={simulationPlaybackFrame.nodeIds} simulationEdgeIds={simulationPlaybackFrame.edgeIds} errorNodeIds={assistantErrorNodeIds} errorEdgeIds={assistantErrorEdgeIds} focusRequest={focusRequest} onSelectedNodePositionChange={handleSelectedNodePositionChange} />
           <div className="canvas-helper">{activeTool === "flow" ? "Flow mode: select a stock or cloud, then another stock or cloud." : activeTool === "link" ? "Causal link mode: select a source and target, then choose its polarity." : "Tip: drag the background to select an area; hold Space and drag to pan."}</div>
         </section>
 
@@ -1716,7 +1720,6 @@ function EdgeEditPopover({ edge, position, isPhysicalConnection, isFlowConnectio
   }
 
   if (!edge) return null;
-  const connectionStyle = edge.connectionStyle ?? "smoothstep";
 
   return (
     <div ref={popoverRef} className="edge-edit-popover" style={placement} role="dialog" aria-label="Modify arrow" onPointerDown={(event) => event.stopPropagation()} onContextMenu={(event) => event.preventDefault()}>
@@ -1766,14 +1769,6 @@ function EdgeEditPopover({ edge, position, isPhysicalConnection, isFlowConnectio
         </div>
       )}
 
-      {isFlowConnection ? null : <div className="edge-edit-section">
-        <span className="edge-edit-section-label">Connection style</span>
-        <div className="edge-style-grid">
-          <Button type="button" size="sm" variant={connectionStyle === "smoothstep" ? "dark" : "secondary"} className="edge-style-button" aria-pressed={connectionStyle === "smoothstep"} onClick={() => onChange({ connectionStyle: "smoothstep" })}><span className="edge-style-swatch edge-style-swatch--smoothstep" />Stepped</Button>
-          <Button type="button" size="sm" variant={connectionStyle === "bezier" ? "dark" : "secondary"} className="edge-style-button" aria-pressed={connectionStyle === "bezier"} onClick={() => onChange({ connectionStyle: "bezier" })}><span className="edge-style-swatch edge-style-swatch--bezier" />Curved</Button>
-          <Button type="button" size="sm" variant={connectionStyle === "straight" ? "dark" : "secondary"} className="edge-style-button" aria-pressed={connectionStyle === "straight"} onClick={() => onChange({ connectionStyle: "straight" })}><span className="edge-style-swatch edge-style-swatch--straight" />Straight</Button>
-        </div>
-      </div>}
 
       <Button type="button" variant="ghost" size="sm" className="edge-delete-button" onClick={onDelete}>
         Delete arrow
@@ -1786,7 +1781,6 @@ function EdgeEditPopover({ edge, position, isPhysicalConnection, isFlowConnectio
 function EdgeContextMenu({ edge, position, isPhysicalConnection, onEdit, onChange, onDelete, onClose }: { edge: GraphEdge | null; position: { x: number; y: number }; isPhysicalConnection: boolean; onEdit: () => void; onChange: (patch: Pick<GraphEdge, "polarity" | "connectionStyle">) => void; onDelete: () => void; onClose: () => void }) {
   if (!edge) return null;
   const isFlow = edge.kind === "flow";
-  const style = edge.connectionStyle ?? "smoothstep";
   const check = (active: boolean) => <span className="edge-menu-check" aria-hidden="true">{active ? "✓" : ""}</span>;
   return (
     <DropdownMenu open onOpenChange={(open) => { if (!open) onClose(); }} modal={false}>
@@ -1803,13 +1797,6 @@ function EdgeContextMenu({ edge, position, isPhysicalConnection, onEdit, onChang
           <DropdownMenuItem onSelect={() => onChange({ polarity: "+" })} aria-checked={edge.polarity === "+"} role="menuitemradio">{check(edge.polarity === "+")}<span>+ Positive</span></DropdownMenuItem>
           <DropdownMenuItem onSelect={() => onChange({ polarity: "-" })} aria-checked={edge.polarity === "-"} role="menuitemradio">{check(edge.polarity === "-")}<span>− Negative</span></DropdownMenuItem>
           {isFlow ? <DropdownMenuItem onSelect={() => onChange({ polarity: undefined })} aria-checked={!edge.polarity} role="menuitemradio">{check(!edge.polarity)}<span>No sign</span></DropdownMenuItem> : null}
-        </>}
-        {isFlow ? null : <>
-          <DropdownMenuSeparator />
-          <DropdownMenuLabel className="edge-menu-group">Connector style</DropdownMenuLabel>
-          <DropdownMenuItem onSelect={() => onChange({ connectionStyle: "smoothstep" })} aria-checked={style === "smoothstep"} role="menuitemradio">{check(style === "smoothstep")}<span>Stepped</span></DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => onChange({ connectionStyle: "bezier" })} aria-checked={style === "bezier"} role="menuitemradio">{check(style === "bezier")}<span>Curved</span></DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => onChange({ connectionStyle: "straight" })} aria-checked={style === "straight"} role="menuitemradio">{check(style === "straight")}<span>Straight</span></DropdownMenuItem>
         </>}
         <DropdownMenuSeparator />
         <DropdownMenuItem className="is-danger" onSelect={onDelete}><span>Delete arrow</span><DropdownMenuShortcut>⌫</DropdownMenuShortcut></DropdownMenuItem>

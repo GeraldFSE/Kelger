@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import {
   Background,
   BackgroundVariant,
@@ -35,7 +35,7 @@ import {
 import "@xyflow/react/dist/style.css";
 import { Focus, Maximize2, Minimize2, Minus, Plus } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
-import { isPhysicalFlowConnection, type GraphEdge, type GraphNode } from "@/lib/demo-model";
+import { isPhysicalFlowConnection, MAX_ARROW_CURVE, type GraphEdge, type GraphNode } from "@/lib/demo-model";
 import { CANVAS_HEIGHT, CANVAS_WIDTH, GRID_SIZE, getCanvasBoundarySides, snapCanvasPoint, type CanvasBoundarySide } from "@/lib/canvas";
 import { getPresenceTextColor, type RemoteCursor } from "@/lib/collaborative-session";
 import { getNodeLayout } from "@/lib/node-layout";
@@ -74,6 +74,8 @@ type GraphCanvasProps = {
   /** Changing `token` pans/zooms the viewport to fit the listed nodes. */
   focusRequest?: { nodeIds: string[]; token: number } | null;
   onSelectedNodePositionChange?: (position: { x: number; y: number; width: number; height: number } | null) => void;
+  /** A causal arrow's curvature handle was dragged. */
+  onEdgeCurveChange?: (id: string, curve: number) => void;
   /** Live slider simulation: sliders under constants, sparklines on every computed element. */
   synthesim?: { overrides: Record<string, number>; series: Record<string, number[]>; onSlide: (id: string, value: number) => void; range: (value: number) => SliderRange };
 };
@@ -94,7 +96,7 @@ type SystemNodeData = {
 type FlowNode = Node<SystemNodeData, "system">;
 type ValveFlowNode = Node<Record<string, never>, "valve">;
 type CanvasNode = FlowNode | ValveFlowNode;
-type FlowEdge = Edge<{ kind?: GraphEdge["kind"]; polarity?: GraphEdge["polarity"]; connectionStyle?: GraphEdge["connectionStyle"] }>;
+type FlowEdge = Edge<{ kind?: GraphEdge["kind"]; polarity?: GraphEdge["polarity"]; connectionStyle?: GraphEdge["connectionStyle"]; curve?: number; onCurveChange?: (id: string, curve: number) => void }>;
 
 type DragPreview = {
   nodeId: string;
@@ -400,7 +402,77 @@ function FlowPipeEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, 
   );
 }
 
-const edgeTypes = { flow: FlowPipeEdge };
+type CausalArrowEdgeData = { label?: string; polarity?: GraphEdge["polarity"]; curve?: number; stroke?: string; strokeWidth?: number; errorHighlighted?: boolean; onCurveChange?: (id: string, curve: number) => void };
+
+/**
+ * Causal arrow: a straight line between the facing sides of its ends, bent
+ * into a quadratic curve by dragging the small circle at its midpoint. The
+ * polarity sign sits beside that midpoint.
+ */
+function CausalArrowEdge({ id, sourceX, sourceY, targetX, targetY, markerEnd, data, selected }: EdgeProps<Edge<CausalArrowEdgeData>>) {
+  const { screenToFlowPosition } = useReactFlow();
+  const [dragCurve, setDragCurve] = useState<number | null>(null);
+  const curve = dragCurve ?? data?.curve ?? 0;
+  const dx = targetX - sourceX;
+  const dy = targetY - sourceY;
+  const length = Math.hypot(dx, dy) || 1;
+  // Unit normal to the chord; the curve offset is measured along it.
+  const nx = -dy / length;
+  const ny = dx / length;
+  const midX = (sourceX + targetX) / 2;
+  const midY = (sourceY + targetY) / 2;
+  // A quadratic curve passes through mid + n·curve/2 when its control point is mid + n·curve.
+  const controlX = midX + nx * curve;
+  const controlY = midY + ny * curve;
+  const path = `M ${sourceX} ${sourceY} Q ${controlX} ${controlY} ${targetX} ${targetY}`;
+  const apexX = midX + nx * curve / 2;
+  const apexY = midY + ny * curve / 2;
+  const stroke = data?.stroke ?? "#8a8a8a";
+
+  function startCurveDrag(event: ReactPointerEvent<HTMLButtonElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    const button = event.currentTarget;
+    button.setPointerCapture(event.pointerId);
+    let latest = curve;
+    const move = (moveEvent: PointerEvent) => {
+      const point = screenToFlowPosition({ x: moveEvent.clientX, y: moveEvent.clientY });
+      // Project the pointer onto the normal; the apex sits at half the control offset.
+      const offset = ((point.x - midX) * nx + (point.y - midY) * ny) * 2;
+      latest = Math.max(-MAX_ARROW_CURVE, Math.min(MAX_ARROW_CURVE, Math.round(offset)));
+      setDragCurve(latest);
+    };
+    const finish = () => {
+      button.removeEventListener("pointermove", move);
+      button.removeEventListener("pointerup", finish);
+      button.removeEventListener("pointercancel", finish);
+      setDragCurve(null);
+      data?.onCurveChange?.(id, Math.abs(latest) < 4 ? 0 : latest);
+    };
+    button.addEventListener("pointermove", move);
+    button.addEventListener("pointerup", finish);
+    button.addEventListener("pointercancel", finish);
+  }
+
+  return (
+    <>
+      <BaseEdge id={id} path={path} markerEnd={markerEnd} style={{ stroke, strokeWidth: data?.strokeWidth ?? 1.6, strokeDasharray: data?.errorHighlighted ? "7 4" : undefined }} />
+      <EdgeLabelRenderer>
+        <div className={`causal-arrow-mid ${selected ? "is-selected" : ""} ${dragCurve !== null ? "is-dragging" : ""}`} style={{ transform: `translate(-50%, -50%) translate(${apexX}px, ${apexY}px)` }}>
+          <button type="button" className="causal-arrow-curve-handle" aria-label={`Bend ${data?.label?.replace(/\s·\sError$/, "") || "arrow"}`} title="Drag to bend the arrow" onPointerDown={startCurveDrag} onClick={(event) => event.stopPropagation()} onKeyDown={(event) => {
+            const step = event.shiftKey ? 40 : 10;
+            if (event.key === "ArrowUp" || event.key === "ArrowRight") { event.preventDefault(); data?.onCurveChange?.(id, Math.min(MAX_ARROW_CURVE, curve + step)); }
+            if (event.key === "ArrowDown" || event.key === "ArrowLeft") { event.preventDefault(); data?.onCurveChange?.(id, Math.max(-MAX_ARROW_CURVE, curve - step)); }
+            if (event.key === "0") { event.preventDefault(); data?.onCurveChange?.(id, 0); }
+          }} />
+          {data?.polarity || data?.errorHighlighted ? <span className="causal-arrow-label" style={{ color: data?.errorHighlighted ? "#b42318" : "#111111", transform: `translate(${nx * 16}px, ${ny * 16}px)` }}>{data?.errorHighlighted && !data?.polarity ? "Error" : data?.polarity === "-" ? "−" : "+"}{data?.errorHighlighted && data?.polarity ? " · Error" : ""}</span> : null}
+        </div>
+      </EdgeLabelRenderer>
+    </>
+  );
+}
+
+const edgeTypes = { flow: FlowPipeEdge, causal: CausalArrowEdge };
 
 /** Facing handles for two points, so a pipe (or an arrow into a valve) leaves and enters on the sides that face each other. */
 function flowHandles(source: { x: number; y: number } | undefined, target: { x: number; y: number } | undefined): { sourceHandle?: string; targetHandle?: string } {
@@ -419,7 +491,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
   );
 }
 
-function GraphCanvasInner({ synthesim, viewportBoundsRef, nodes, edges, selectedId, onNodeDoubleClick, editingNodeId = "", onSelect, onNodeEditCancel, onNodeLabelSave, onNodeLabelDraftChange, onCanvasClick, onNodesMove, onNodeContextMenu, onConnect, selectedEdgeId, onEdgeSelect, onEdgeContextMenu, onNodesDelete, onEdgesDelete, cursors = {}, onCursorMove, highlightedNodeIds = [], highlightedEdgeIds = [], simulationNodeIds = [], simulationEdgeIds = [], errorNodeIds = [], errorEdgeIds = [], focusRequest = null, onSelectedNodePositionChange }: GraphCanvasProps) {
+function GraphCanvasInner({ synthesim, onEdgeCurveChange, viewportBoundsRef, nodes, edges, selectedId, onNodeDoubleClick, editingNodeId = "", onSelect, onNodeEditCancel, onNodeLabelSave, onNodeLabelDraftChange, onCanvasClick, onNodesMove, onNodeContextMenu, onConnect, selectedEdgeId, onEdgeSelect, onEdgeContextMenu, onNodesDelete, onEdgesDelete, cursors = {}, onCursorMove, highlightedNodeIds = [], highlightedEdgeIds = [], simulationNodeIds = [], simulationEdgeIds = [], errorNodeIds = [], errorEdgeIds = [], focusRequest = null, onSelectedNodePositionChange }: GraphCanvasProps) {
   const { fitView, getZoom, screenToFlowPosition, zoomIn, zoomOut } = useReactFlow();
   const canvasRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -703,12 +775,11 @@ function GraphCanvasInner({ synthesim, viewportBoundsRef, nodes, edges, selected
     const simulationActive = simulationEdgeIds.includes(edge.id);
     const errorHighlighted = errorEdgeIds.includes(edge.id);
     const stroke = errorHighlighted ? "#b42318" : selected || highlighted || simulationActive ? "#111111" : "#8a8a8a";
-    const edgeType = edge.connectionStyle === "straight" ? "straight" : edge.connectionStyle === "bezier" ? "default" : "smoothstep";
     const showPolarity = edge.kind !== "flow" && !isPhysicalFlowConnection(nodeMap.get(edge.from), nodeMap.get(edge.to));
     const displayLabel = edge.kind === "flow" ? edge.label ?? "Flow" : showPolarity ? edge.polarity ?? "" : "";
     const visibleLabel = errorHighlighted ? `${displayLabel || "Arrow"} · Error` : displayLabel;
-    // A pipe leaves and enters on the sides that face each other, so it runs straight between stock and cloud like a Vensim flow.
-    const handles = edge.kind === "flow" ? flowHandles(nodeMap.get(edge.from), nodeMap.get(edge.to)) : {};
+    // Pipes and arrows leave and enter on the sides that face each other, so a straight line joins them directly.
+    const handles = flowHandles(dragPositions.get(edge.from) ?? nodeMap.get(edge.from), dragPositions.get(edge.to) ?? nodeMap.get(edge.to));
     const intoFlow = edge.kind !== "flow" && flowEdgeIds.has(edge.to);
     // An arrow into a flow re-routes as the node and the valve move relative to each other, like a pipe does.
     const valve = intoFlow ? valveCenters.get(edge.to) : undefined;
@@ -721,23 +792,18 @@ function GraphCanvasInner({ synthesim, viewportBoundsRef, nodes, edges, selected
       ...arrowHandles,
       // A pipe is the primary element where it crosses a causal arrow, so it takes the click.
       ...(edge.kind === "flow" ? { zIndex: 1 } : {}),
-      // React Flow's built-in `default` renderer is its Bezier edge; flows use the pipe-and-valve renderer.
-      type: edge.kind === "flow" ? "flow" : edgeType,
-      label: edge.kind === "flow" ? undefined : visibleLabel,
-      data: { polarity: showPolarity || edge.kind === "flow" ? edge.polarity : undefined, kind: edge.kind, connectionStyle: edge.connectionStyle, label: visibleLabel, stroke, strokeWidth: errorHighlighted ? 3.2 : simulationActive ? 3 : selected ? 2.8 : highlighted ? 2.9 : 2, errorHighlighted },
+      // Flows use the pipe-and-valve renderer; every other arrow is a straight line with a bendable midpoint.
+      type: edge.kind === "flow" ? "flow" : "causal",
+      data: { polarity: showPolarity || edge.kind === "flow" ? edge.polarity : undefined, kind: edge.kind, connectionStyle: edge.connectionStyle, curve: edge.curve, onCurveChange: onEdgeCurveChange, label: visibleLabel, stroke, strokeWidth: errorHighlighted ? 3.2 : simulationActive ? 3 : selected ? 2.8 : highlighted ? 2.9 : 2, errorHighlighted },
       className: [edge.kind === "flow" ? "is-flow-edge" : "", dragPositions.has(edge.from) || dragPositions.has(edge.to) ? "is-dragging" : "", highlightedEdgeIds.includes(edge.id) ? "is-ai-highlighted" : "", simulationActive ? "is-simulation-active" : "", errorHighlighted ? "is-error-highlighted" : ""].filter(Boolean).join(" ") || undefined,
       selected,
       // A causal arrow's head is scaled by its stroke, so it stays clearly visible at the thinnest stroke.
       markerEnd: edge.kind === "flow" ? undefined : { type: MarkerType.ArrowClosed, color: stroke, width: 26, height: 26, strokeWidth: 1 },
       style: { stroke, strokeWidth: errorHighlighted ? 3.2 : simulationActive ? 3 : edge.kind === "flow" ? (selected ? 2.8 : highlighted ? 2.9 : 2) : selected ? 2.2 : highlighted ? 2.4 : 1.6, strokeDasharray: errorHighlighted ? "7 4" : undefined },
-      labelStyle: { fill: errorHighlighted ? "#b42318" : "#111111", fontSize: edge.kind === "flow" ? 12 : 20, fontWeight: edge.kind === "flow" ? 600 : 700, fontFamily: "var(--font-utility), monospace" },
-      labelBgStyle: { fill: "#ffffff", fillOpacity: 0.96, stroke: "#ffffff" },
-      labelBgPadding: edge.kind === "flow" ? [4, 7] : [6, 10],
-      labelBgBorderRadius: edge.kind === "flow" ? 5 : 6,
     };
   // Recreate the edge descriptors while nodes are being dragged so React Flow
   // recalculates every connected path for a multi-node drag frame.
-  }), [dragPositions, edges, errorEdgeIds, flowEdgeIds, highlightedEdgeIds, nodeMap, selectedEdgeIds, simulationEdgeIds, valveCenters]);
+  }), [dragPositions, edges, errorEdgeIds, flowEdgeIds, highlightedEdgeIds, nodeMap, onEdgeCurveChange, selectedEdgeIds, simulationEdgeIds, valveCenters]);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => setSelectedEdgeIds(new Set(selectedEdgeId ? [selectedEdgeId] : [])));

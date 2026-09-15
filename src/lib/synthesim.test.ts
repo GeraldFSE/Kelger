@@ -14,6 +14,9 @@ describe("simulate on each slider change", () => {
   it("seeds sliders from the constants and returns a trajectory for every computed element", () => {
     const overrides = initialOverrides(inventoryTaskNodes, inventoryTaskEdges);
     expect(overrides).toEqual({ "base-demand": 10, "demand-increase": 5, "target-inventory": 100, "adjustment-time": 4, "delivery-delay": 3 });
+    // A constant that something points into is not an input, so it gets no slider.
+    const informed = initialOverrides(inventoryTaskNodes, [...inventoryTaskEdges, { id: "x", from: "base-demand", to: "target-inventory", polarity: "+" }]);
+    expect(Object.keys(informed)).not.toContain("target-inventory");
     const result = runSynthesim(inventoryTaskNodes, inventoryTaskEdges, INVENTORY_TASK_SETTINGS, overrides);
     expect(result.errors).toEqual([]);
     expect(Object.keys(result.series).sort()).toEqual(["customer-demand", "deliveries", "inventory", "order-rate", "sales"]);

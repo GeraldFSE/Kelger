@@ -1321,6 +1321,14 @@ button {
 /* Vensim-style flow: hollow pipe, upright valve, rate name beneath. */
 .studio-app .flow-valve { position: absolute; display: grid; justify-items: center; gap: 1px; pointer-events: none; }
 .studio-app .flow-valve svg { display: block; overflow: visible; }
+/* Causal arrow midpoint: a small circle to bend the arrow, with the polarity sign beside it. */
+.studio-app .causal-arrow-mid { position: absolute; display: grid; place-items: center; pointer-events: none; }
+.studio-app .causal-arrow-curve-handle { width: 12px; height: 12px; padding: 0; border: 1.5px solid #8a8a8a; border-radius: 50%; background: #fff; cursor: grab; pointer-events: auto; opacity: .55; transition: opacity 150ms ease, transform 150ms ease; }
+.studio-app .react-flow__edge:hover .causal-arrow-curve-handle, .studio-app .causal-arrow-mid.is-selected .causal-arrow-curve-handle, .studio-app .causal-arrow-curve-handle:focus-visible { opacity: 1; border-color: var(--ink); transform: scale(1.15); }
+.studio-app .causal-arrow-mid.is-dragging .causal-arrow-curve-handle { cursor: grabbing; opacity: 1; border-color: var(--ink); }
+.studio-app .causal-arrow-curve-handle:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.studio-app .causal-arrow-label { position: absolute; padding: 0 5px; border-radius: 5px; background: rgba(255,255,255,.96); font-family: var(--font-utility), monospace; font-size: 20px; font-weight: 700; line-height: 1.2; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .studio-app .causal-arrow-curve-handle { transition: none; } }
 .studio-app .flow-polarity { font-family: var(--font-utility), monospace; font-size: 20px; font-weight: 700; }
 .studio-app .flow-valve-label { padding: 1px 6px; border-radius: 5px; background: rgba(255,255,255,.96); font-family: var(--font-utility), monospace; font-size: 12px; font-weight: 600; line-height: 1.3; white-space: nowrap; }
 .studio-app .react-flow__edge.is-flow-edge .react-flow__edge-path { stroke-linecap: butt; }

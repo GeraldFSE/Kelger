@@ -30,9 +30,14 @@ export type SynthesimResult = {
   errors: string[];
 };
 
-/** The constants that get sliders, seeded with their current values. */
+/**
+ * The constants that get sliders, seeded with their current values: only
+ * "end" constants, with no causal arrow pointing into them, are inputs a
+ * learner can vary.
+ */
 export function initialOverrides(nodes: GraphNode[], edges: GraphEdge[]): Record<string, number> {
-  return Object.fromEntries(listSimulationParameters(nodes, edges).parameters.map((parameter) => [parameter.id, parameter.value]));
+  const informed = new Set(edges.filter((edge) => edge.kind !== "flow").map((edge) => edge.to));
+  return Object.fromEntries(listSimulationParameters(nodes, edges).parameters.filter((parameter) => !informed.has(parameter.id)).map((parameter) => [parameter.id, parameter.value]));
 }
 
 export function runSynthesim(nodes: GraphNode[], edges: GraphEdge[], settings: Partial<SimulationSettings>, overrides: Record<string, number>): SynthesimResult {
