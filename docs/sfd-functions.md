@@ -226,11 +226,33 @@ before time bounds existed infer the model time unit from their own units.
 - Delay functions return their input's units; the delay time must be a time.
 - Select a time unit under global simulation settings, or leave it inferred.
   Accepted: second, minute, hour, day, week, month, year, time.
-- Do not mix years and days, or kg and grams: conversions are not automatic.
+- Kilograms and grams are never converted. Time units are scaled only at two
+  places (see below); inside one equation all operands must share a time unit.
 - Missing units produce incomplete-check warnings, preserving legacy models.
 - Bare numeric literals take contextual units. For stronger auditing, declare
   named parameters with units; a passing check cannot validate unlabelled data.
 - Unit errors block SFD runs and carry affected node/edge IDs in diagnostics.
+
+### Time-unit scaling
+
+When the project has a time unit (chosen at creation), an element declared
+in another time unit is scaled into it where the engine reads it as time:
+
+- a rate that changes a stock: `stock += rate × (len(model) / len(declared))^(−k) × dt`,
+  where `k` is the time exponent of the rate's units (`units/month` in a yearly
+  model → ×12; `kg/day^2` in a weekly model → ×49);
+- a delay time given as a bare constant (`DELAY3(Orders, Delivery_delay)` with
+  `Delivery delay` in months in a yearly model → ÷12). A compound delay
+  expression is not scaled.
+
+Lengths: second, minute, hour, day, week = 7 d, month = 365.25/12 d, year =
+365.25 d (`TIME_UNIT_SECONDS`, `timeScaleFactor` in `src/lib/dimensions.ts`).
+The stock/flow units rule compares after scaling, so `Sales` in `units/month`
+still matches `Inventory` in `units` for a yearly model, and the Issues panel
+shows a warning naming the factor. An equation that adds `units/month` to
+`units/year` is still an error, and a project with no time unit (created
+before time bounds existed) scales nothing. `STEP`/`PULSE`/`RAMP` times are
+always in model time.
 
 ## The frozen inventory task (`inventory-v1`)
 

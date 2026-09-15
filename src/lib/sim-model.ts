@@ -1,6 +1,6 @@
 import { canCreateFlowConnection, type GraphEdge, type GraphNode } from "@/lib/demo-model";
 import { EquationError, expressionReferences, immediateReferences, isStatefulFunction, parseExpression, stateInputReferences, type Expression } from "@/lib/equation";
-import { checkModelDimensions } from "@/lib/dimensions";
+import { checkModelDimensions, timeScaleFactor } from "@/lib/dimensions";
 
 /**
  * Internal simulation model. The canvas graph (nodes, edges, positions) is
@@ -76,6 +76,8 @@ export type SimulationVariation = {
   /** Override one delay-time parameter for this run. */
   delayId?: string;
   delayValue?: number;
+  /** Override many constants at once (live slider simulation); not a labelled comparison. */
+  parameterOverrides?: Record<string, number>;
   /**
    * Legacy global delay: every flow's effect on its stocks is delayed by this
    * many time units (a DELAY FIXED on each rate). Kept for models with no
@@ -90,9 +92,9 @@ export type SimStock = {
   label: string;
   initialValue: number;
   units?: string;
-  /** IDs of equations (flow nodes or flow edges) that add to / drain the stock. */
-  inflowIds: string[];
-  outflowIds: string[];
+  /** Equations (flow nodes or flow edges) that add to / drain the stock, with the factor that scales each rate into the model's time unit. */
+  inflows: Array<{ id: string; scale: number }>;
+  outflows: Array<{ id: string; scale: number }>;
   /** Optional INTEG net-rate equation; when present it replaces `Σ inflows − Σ outflows` for this stock. */
   netEquation?: { expression: string; tree: Expression };
 };
@@ -113,6 +115,8 @@ export type SimEquation = {
   nodeIds: string[];
   linkIds: string[];
   units?: string;
+  /** For a constant read as a delay time: factor into the model's time unit (months in a yearly model → 1/12). */
+  delayTimeScale?: number;
 };
 
 export type SimParameter = { id: string; label: string; value: number; units?: string };
@@ -261,16 +265,18 @@ export function compileSimulationModel(nodes: GraphNode[], edges: GraphEdge[], s
   for (const node of stockNodes) {
     const initialValue = parseNumeric(node.initialValue) ?? parseNumeric(node.value);
     if (initialValue === null) issues.push(issue("missing_initial_value", `${node.label.trim() || "This stock"} needs an initial value, such as 100.`, { nodeIds: [node.id], variableId: node.id }));
-    stocks.push({ id: node.id, name: normalizeIdentifier(node.id), label: node.label.trim(), initialValue: initialValue ?? 0, ...(node.units?.trim() ? { units: node.units.trim() } : {}), inflowIds: [], outflowIds: [] });
+    stocks.push({ id: node.id, name: normalizeIdentifier(node.id), label: node.label.trim(), initialValue: initialValue ?? 0, ...(node.units?.trim() ? { units: node.units.trim() } : {}), inflows: [], outflows: [] });
   }
   const stockById = new Map(stocks.map((stock) => [stock.id, stock]));
 
   // Flow structure: legacy flow nodes attach through causal-style edges; flow-tool edges connect stocks and clouds directly.
+  // A rate declared in another time unit is scaled into the model's when it changes a stock.
+  const rateScale = (units: string | undefined) => { try { return timeScaleFactor(units, settings.timeUnit) ?? 1; } catch { return 1; } };
   for (const edge of edges) {
     const source = nodeMap.get(edge.from);
     const target = nodeMap.get(edge.to);
-    if (source?.kind === "flow" && target?.kind === "stock") stockById.get(target.id)?.inflowIds.push(source.id);
-    if (source?.kind === "stock" && target?.kind === "flow") stockById.get(source.id)?.outflowIds.push(target.id);
+    if (source?.kind === "flow" && target?.kind === "stock") stockById.get(target.id)?.inflows.push({ id: source.id, scale: rateScale(source.units) });
+    if (source?.kind === "stock" && target?.kind === "flow") stockById.get(source.id)?.outflows.push({ id: target.id, scale: rateScale(target.units) });
   }
   for (const edge of flowEdges) {
     const source = nodeMap.get(edge.from);
@@ -280,8 +286,8 @@ export function compileSimulationModel(nodes: GraphNode[], edges: GraphEdge[], s
       issues.push(issue("invalid_stock_flow", `${label} must connect a stock to a stock or cloud.`, { linkIds: [edge.id], nodeIds: [edge.from, edge.to].filter((id) => nodeMap.has(id)), variableId: edge.id }));
       continue;
     }
-    if (source?.kind === "stock") stockById.get(source.id)?.outflowIds.push(edge.id);
-    if (target?.kind === "stock") stockById.get(target.id)?.inflowIds.push(edge.id);
+    if (source?.kind === "stock") stockById.get(source.id)?.outflows.push({ id: edge.id, scale: rateScale(edge.units) });
+    if (target?.kind === "stock") stockById.get(target.id)?.inflows.push({ id: edge.id, scale: rateScale(edge.units) });
   }
 
   // Equations: flow edges, flow nodes, and variables. Constants are numeric-only variables.
@@ -356,6 +362,11 @@ export function compileSimulationModel(nodes: GraphNode[], edges: GraphEdge[], s
   // Parameters and delays.
   const parameters: SimParameter[] = equations.filter((equation) => equation.role === "constant").map((equation) => ({ id: equation.id, label: equation.label, value: parseNumeric(equation.expression) ?? 0, ...(equation.units ? { units: equation.units } : {}) }));
   const delayTimeIds = new Set(equations.flatMap((equation) => toEquationIds(delayTimeReferences(equation.tree))));
+  for (const equation of equations) {
+    if (!delayTimeIds.has(equation.id) || equation.role !== "constant") continue;
+    const scale = rateScale(equation.units);
+    if (scale !== 1) equation.delayTimeScale = scale;
+  }
   const delays = parameters.filter((parameter) => delayTimeIds.has(parameter.id) || DELAY_NAME.test(parameter.label));
 
   // Variation overrides.
@@ -371,6 +382,7 @@ export function compileSimulationModel(nodes: GraphNode[], edges: GraphEdge[], s
   };
   applyOverride(variation.parameterId, variation.parameterValue, "parameter");
   applyOverride(variation.delayId, variation.delayValue, "delay");
+  for (const [id, value] of Object.entries(variation.parameterOverrides ?? {})) applyOverride(id, value, "parameter");
   const variationCount = Number(variation.parameterId !== undefined || variation.parameterValue !== undefined)
     + Number(variation.delayId !== undefined || variation.delayValue !== undefined) + Number(variation.globalDelay !== undefined && variation.globalDelay !== 0);
   if (variationCount > 1) issues.push(issue("invalid_argument", "Vary only one parameter or delay per comparison run."));
@@ -407,14 +419,14 @@ export function compileSimulationModel(nodes: GraphNode[], edges: GraphEdge[], s
 function structureWarnings(nodes: GraphNode[], stocks: SimStock[], equations: SimEquation[]): SimulationIssue[] {
   const warnings: SimulationIssue[] = [];
   const flowNodes = nodes.filter((node) => node.kind === "flow");
-  const connectedFlowIds = new Set(stocks.flatMap((stock) => [...stock.inflowIds, ...stock.outflowIds]));
+  const connectedFlowIds = new Set(stocks.flatMap((stock) => [...stock.inflows, ...stock.outflows].map((flow) => flow.id)));
   const hasFlows = equations.some((equation) => equation.role === "flow");
   if (!hasFlows) warnings.push(issue("invalid_stock_flow", "Add a flow and connect it to a stock to see the level change over time.", {}, "warning"));
   for (const flow of flowNodes) {
     if (!connectedFlowIds.has(flow.id)) warnings.push(issue("invalid_stock_flow", `${flow.label} is not connected to a stock, so it will not change a level.`, { nodeIds: [flow.id] }, "warning"));
   }
   for (const stock of stocks) {
-    if (!stock.netEquation && !stock.inflowIds.length && !stock.outflowIds.length) warnings.push(issue("invalid_stock_flow", `${stock.label} has no connected flow, so it will remain flat.`, { nodeIds: [stock.id] }, "warning"));
+    if (!stock.netEquation && !stock.inflows.length && !stock.outflows.length) warnings.push(issue("invalid_stock_flow", `${stock.label} has no connected flow, so it will remain flat.`, { nodeIds: [stock.id] }, "warning"));
   }
   return warnings;
 }

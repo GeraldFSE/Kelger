@@ -52,7 +52,10 @@ describe("SFD functions", () => {
     const { nodes, edges } = parsed.value;
     expect(parseUnits("kg/day^2")).toEqual({ kg: 1, day: -2 });
     expect(checkModelDimensions(nodes, edges.map((e) => ({ ...e, units: "kg" }))).some((i) => i.severity === "error")).toBe(true);
-    expect(simulateModel(nodes, edges, 2, 1, { timeUnit: "year" }).errors.join()).toContain("Mixed time units");
+    // Rates declared per day still run in a yearly model: they are scaled, and the learner is told so.
+    const yearly = simulateModel(nodes, edges, 2, 1, { timeUnit: "year" });
+    expect(yearly.errors).toEqual([]);
+    expect(yearly.warnings.join()).toContain("scaled ×365.2");
     const bad = [...nodes, { id: "bad", label: "Bad", kind: "variable" as const, x: 0, y: 0, detail: "", units: "kg", equation: "step_sand + TIME" }];
     expect(simulateModel(bad, edges).errors.join()).toContain("Incompatible dimensions");
   });

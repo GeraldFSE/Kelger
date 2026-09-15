@@ -290,7 +290,7 @@ describe("structural diagnostics", () => {
     const nodes = [stock("Inventory", 10), variable("Demand", "4"), variable("Lag", "3"), variable("Orders", "Demand + (20 - Inventory) / 2"), variable("Arrivals", "DELAY3(Orders, Lag)"), ...clouds];
     const { model, issues } = compileSimulationModel(nodes, [inflow("Deliveries", "Inventory", "Arrivals"), outflow("Sales", "Inventory", "Demand")], { finalTime: 10 });
     expect(issues.filter((issue) => issue.severity === "error")).toEqual([]);
-    expect(model?.stocks[0]).toMatchObject({ id: "Inventory", initialValue: 10, inflowIds: ["Deliveries"], outflowIds: ["Sales"] });
+    expect(model?.stocks[0]).toMatchObject({ id: "Inventory", initialValue: 10, inflows: [{ id: "Deliveries", scale: 1 }], outflows: [{ id: "Sales", scale: 1 }] });
     expect(model?.parameters.map((parameter) => parameter.id)).toEqual(["Demand", "Lag"]);
     expect(model?.delays.map((parameter) => parameter.id)).toEqual(["Lag"]);
     expect(model?.dependencies.Arrivals).toEqual(["Lag"]);
@@ -362,5 +362,41 @@ describe("stock INTEG equation", () => {
     expect(simulate([rabbits, variable("Births", "5", { units: "rabbit/day" }), ...clouds], [], { finalTime: 2, timeUnit: "day" }).errors).toEqual([]);
     const wrong = simulate([rabbits, variable("Births", "5", { units: "rabbit" }), ...clouds], [], { finalTime: 2, timeUnit: "day" });
     expect(errorOf(wrong, "units_invalid")?.message).toContain("Rabbits");
+  });
+});
+
+describe("time-unit scaling", () => {
+  it("scales a rate declared per month into a yearly model where it changes the stock", () => {
+    const tank = stock("Tank", 0, { units: "litre" });
+    const monthly = simulate([tank, ...clouds], [{ ...inflow("Fill", "Tank", "1"), units: "litre/month" }], { finalTime: 2, timeStep: 1, timeUnit: "year" });
+    expect(monthly.errors).toEqual([]);
+    close(series(monthly, "Tank"), [0, 12, 24]);
+    expect(monthly.warnings.join()).toContain("scaled ×12");
+    const yearly = simulate([tank, ...clouds], [{ ...inflow("Fill", "Tank", "12"), units: "litre/year" }], { finalTime: 2, timeStep: 1, timeUnit: "year" });
+    close(series(yearly, "Tank"), [0, 12, 24]);
+    expect(yearly.warnings).toEqual([]);
+  });
+
+  it("scales a delay time declared in months when a delay function reads it in a yearly model", () => {
+    const nodes = (delayUnits: string, delayValue: string) => [stock("Level", 0), variable("Input", "STEP(10, 0)"), variable("Lag", delayValue, { units: delayUnits }), variable("Out", "DELAY1(Input, Lag)"), ...clouds];
+    const edges = [inflow("in", "Level", "Out")];
+    const settings = { finalTime: 4, timeStep: 0.25, timeUnit: "year" };
+    const inMonths = simulate(nodes("month", "24"), edges, settings);
+    const inYears = simulate(nodes("year", "2"), edges, settings);
+    expect(inMonths.errors).toEqual([]);
+    expect(value(inMonths, "out")).toEqual(value(inYears, "out"));
+  });
+
+  it("does not scale anything when the project has no time unit", () => {
+    const tank = stock("Tank", 0, { units: "litre" });
+    const result = simulate([tank, ...clouds], [{ ...inflow("Fill", "Tank", "1"), units: "litre/month" }], { finalTime: 2, timeStep: 1 });
+    close(series(result, "Tank"), [0, 1, 2]);
+  });
+
+  it("applies many parameter overrides at once", () => {
+    const nodes = [stock("Level", 0), variable("A", "1"), variable("B", "2"), ...clouds];
+    const result = simulate(nodes, [inflow("in", "Level", "A + B")], { finalTime: 1, timeStep: 1 }, { parameterOverrides: { A: 10, B: 20 } });
+    close(series(result, "Level"), [0, 30]);
+    expect(errorOf(simulate(nodes, [inflow("in", "Level", "A + B")], { finalTime: 1 }, { parameterOverrides: { Level: 1 } }), "unknown_parameter")).toBeTruthy();
   });
 });

@@ -148,6 +148,8 @@ export type StatefulCall = {
   site: number;
   argCount: number;
   arg: (index: number) => number;
+  /** The identifier when an argument is a bare name (so a delay time can be scaled by that constant's units). */
+  argName: (index: number) => string | null;
 };
 
 export type EvaluationContext = {
@@ -182,7 +184,7 @@ export function evaluateTree(tree: Expression, values: Map<string, number>, cont
     if (node.name === "IF" || node.name === "IF_THEN_ELSE") return run(node.args[run(node.args[0]) !== 0 ? 1 : 2]);
     if (isStatefulFunction(node.name)) {
       if (!context.stateful) throw new EquationError("unsupported_function", `${node.name.replace("_", " ")} can only be used inside a simulation run`);
-      return context.stateful({ name: node.name, site: node.site, argCount: node.args.length, arg: (index) => run(node.args[index]) });
+      return context.stateful({ name: node.name, site: node.site, argCount: node.args.length, arg: (index) => run(node.args[index]), argName: (index) => { const arg = node.args[index]; return arg?.kind === "name" ? arg.name : null; } });
     }
     if (node.name === "ZIDZ" || node.name === "XIDZ") {
       const divisor = run(node.args[1]);
