@@ -450,8 +450,15 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
       return position;
     });
   }, []);
+  /** Visible toast: errors, guidance and mode changes. */
   const announce = useCallback((message: string) => {
     toast(message);
+  }, []);
+  /** Routine edit confirmations go to a screen-reader live region only; the canvas already shows the change. */
+  const [liveNote, setLiveNote] = useState("");
+  const note = useCallback((message: string) => {
+    setLiveNote("");
+    window.requestAnimationFrame(() => setLiveNote(message));
   }, []);
 
   const focusHighlight = useCallback(() => {
@@ -815,7 +822,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
       addEdge(suggestion ? { ...flow, units: suggestion.units } : flow);
       setPendingLinkId(null);
       setActiveTool("select");
-      announce("Flow added; select its label to edit the rate equation");
+      note("Flow added; select its label to edit the rate equation");
       return;
     }
 
@@ -823,7 +830,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
       addEdge({ id: `${from}-${to}`, from, to });
       setPendingLinkId(null);
       setActiveTool("select");
-      announce(sourceNode.kind === "flow" || targetNode.kind === "flow"
+      note(sourceNode.kind === "flow" || targetNode.kind === "flow"
         ? "Physical flow connection added; direction controls inflow or outflow"
         : "Connection added");
       return;
@@ -833,7 +840,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     addEdge({ id: `${from}-${to}`, from, to });
     setPendingLinkId(null);
     setActiveTool("select");
-    announce(targetFlow ? "Arrow added to the flow; right-click it to set + or −" : "Arrow added; right-click it to set + or −");
+    note(targetFlow ? "Arrow added to the flow; right-click it to set + or −" : "Arrow added; right-click it to set + or −");
   }
 
   function handleNodeSelect(id: string, position?: { x: number; y: number }) {
@@ -919,7 +926,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
       setPendingLinkId(null);
       setActiveTool("select");
     }
-    announce(`${nodeIds.length} ${nodeIds.length === 1 ? "node" : "nodes"} deleted for everyone in this project`);
+    note(`${nodeIds.length} ${nodeIds.length === 1 ? "node" : "nodes"} deleted for everyone in this project`);
   }
 
   function handleDeleteEdges(edgeIds: string[]) {
@@ -927,7 +934,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     deleteEdges(edgeIds);
     if (edgeMenu && edgeIds.includes(edgeMenu.edgeId)) setEdgeMenu(null);
     if (edgeIds.includes(selectedEdgeId)) setSelectedEdgeId("");
-    announce(`${edgeIds.length} ${edgeIds.length === 1 ? "arrow" : "arrows"} deleted for everyone in this project`);
+    note(`${edgeIds.length} ${edgeIds.length === 1 ? "arrow" : "arrows"} deleted for everyone in this project`);
   }
 
   function handleCanvasClick(point: { x: number; y: number }) {
@@ -944,7 +951,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     setFocusRequest((current) => ({ nodeIds: [node.id], token: (current?.token ?? 0) + 1 }));
     setEditingNodeId(node.id);
     setActiveTool("select");
-    announce("Variable added for everyone in this project");
+    note("Variable added for everyone in this project");
   }
 
   const handleAddNode = useCallback((kind: GraphNode["kind"]) => {
@@ -960,8 +967,8 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     setNodeMenu(null);
     setEdgeMenu(null);
     setSelectedEdgeId("");
-    announce(`${MODEL_NODE_COPY[kind].label.replace(/^New /, "")} added for everyone in this project`);
-  }, [addNode, announce, nodes]);
+    note(`${MODEL_NODE_COPY[kind].label.replace(/^New /, "")} added for everyone in this project`);
+  }, [addNode, nodes, note]);
 
   const handleAddVariable = useCallback(() => handleAddNode("variable"), [handleAddNode]);
 
@@ -983,16 +990,16 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     setSelectedEdgeId("");
     setPendingLinkId(null);
     setActiveTool("select");
-    announce("Nodes formatted into a tidy layout for everyone in this project");
-  }, [announce, edges, formatSessionNodes, nodes]);
+    note("Nodes formatted into a tidy layout for everyone in this project");
+  }, [announce, edges, formatSessionNodes, nodes, note]);
 
   const handleUndo = useCallback(() => {
-    if (undo()) announce("Undid the last change");
-  }, [announce, undo]);
+    if (undo()) note("Undid the last change");
+  }, [note, undo]);
 
   const handleRedo = useCallback(() => {
-    if (redo()) announce("Redid the last change");
-  }, [announce, redo]);
+    if (redo()) note("Redid the last change");
+  }, [note, redo]);
 
   useEffect(() => {
     function isTextEntryTarget(target: EventTarget | null) {
@@ -1122,10 +1129,10 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
       return;
     }
     updateEdge(edge.id, patch);
-    if (patch.polarity) announce(`Arrow polarity changed to ${patch.polarity === "+" ? "positive" : "negative"}`);
-    if (patch.label) announce(`Flow renamed to ${patch.label}`);
-    if (patch.equation !== undefined) announce("Flow rate updated");
-    if (patch.units !== undefined) announce("Flow units updated");
+    if (patch.polarity) note(`Arrow polarity changed to ${patch.polarity === "+" ? "positive" : "negative"}`);
+    if (patch.label) note(`Flow renamed to ${patch.label}`);
+    if (patch.equation !== undefined) note("Flow rate updated");
+    if (patch.units !== undefined) note("Flow units updated");
   }
 
   function handleDeleteEdge(edgeId: string) {
@@ -1178,7 +1185,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     }
     updateNode(nodeId, { label: nextLabel });
     setNodeMenu(null);
-    announce(`Renamed to ${nextLabel} for everyone in this project`);
+    note(`Renamed to ${nextLabel} for everyone in this project`);
   }
 
   function openNodeInspector(nodeId: string) {
@@ -1521,6 +1528,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
         </div>
       </header>
 
+      <p className="sr-only" role="status" aria-live="polite">{liveNote}</p>
       <Input ref={importInputRef} className="studio-file-input" type="file" accept="application/json,.json" onChange={(event) => void handleImportFile(event)} aria-label="Import model JSON file" />
 
       <main className={cn("studio-stage", isUtilityPanelOpen && "has-utility-panel")} id="main-content">
@@ -1629,8 +1637,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
         setSimulationSettings(settings);
         persistModelSettings(settings);
         setModelSettingsOpen(false);
-        toast.success("Model settings saved");
-        announce(`Time bounds set to ${settings.initialTime} to ${settings.finalTime} ${settings.timeUnit}s, time step ${settings.timeStep}`);
+        note(`Time bounds set to ${settings.initialTime} to ${settings.finalTime} ${settings.timeUnit}s, time step ${settings.timeStep}`);
       }} /> : null}
       <Dialog open={clearCanvasOpen} onOpenChange={setClearCanvasOpen}>
         <DialogContent aria-describedby="clear-canvas-description">
