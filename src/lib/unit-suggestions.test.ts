@@ -46,3 +46,14 @@ describe("unit dropdown options", () => {
     expect(stockUnitOptions(bare, [{ ...births, to: "bare" }])).toEqual([]);
   });
 });
+
+describe("project unit options", () => {
+  it("collects the project's units and quantities, preferred ones first", async () => {
+    const { projectUnitOptions, projectQuantityOptions, mergeUnitOptions } = await import("@/lib/unit-suggestions");
+    const nodes = [rabbits, { ...bare, id: "money", label: "Money", units: "dollar" }, cloud];
+    const edges = [{ ...births, units: "rabbit/day" }];
+    expect(projectUnitOptions(nodes, edges)).toEqual(["rabbit", "dollar", "rabbit/day"]);
+    expect(projectQuantityOptions(nodes, edges)).toEqual(["rabbit", "dollar"]);
+    expect(mergeUnitOptions(["dollar"], ["rabbit", "dollar"])).toEqual(["dollar", "rabbit"]);
+  });
+});

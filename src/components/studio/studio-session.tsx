@@ -32,7 +32,7 @@ import { normalizeGuideRequest, type GuideChatTurn, type GuideResponse, type Gui
 import { diagnoseModel, simulationIssueDiagnostics, type Diagnostic } from "@/lib/model-diagnostics";
 import { createSessionFile, parseSessionFile } from "@/lib/session-file";
 import { readLocalModelSettings, setLocalSessionPrivacy, updateLocalSessionParticipants, writeLocalModelSettings, type SessionPerson } from "@/lib/session-registry";
-import { flowQuantityOptions, inferModelTimeUnit, joinFlowUnits, splitFlowUnits, stockUnitOptions, suggestFlowUnits, suggestStockUnits } from "@/lib/unit-suggestions";
+import { flowQuantityOptions, inferModelTimeUnit, joinFlowUnits, mergeUnitOptions, projectQuantityOptions, projectUnitOptions, splitFlowUnits, stockUnitOptions, suggestFlowUnits, suggestStockUnits } from "@/lib/unit-suggestions";
 import { equationCauses, stockCauses, structuralNetFlow, variableCauses, type Cause } from "@/lib/equation-causes";
 import { initialOverrides, runSynthesim, sliderRange, type SynthesimResult } from "@/lib/synthesim";
 import { DEFAULT_MODEL_SETTINGS, fromSimulationSettings, parseModelSettings, TIME_STEP_OPTIONS, TIME_UNITS, toModelSettingsDraft, toSimulationSettings, validateModelSettings, type ModelSettingsDraft, type ModelSettingsField } from "@/lib/model-settings";
@@ -1781,7 +1781,7 @@ function EdgeEditPopover({ edge, position, isPhysicalConnection, isFlowConnectio
           onNameChange={(label) => { setFlowLabel(label); onChange({ label }); }}
           unitsField={<>
             <div className="edge-flow-units" role="group" aria-label="Units">
-              <UnitChoice id={`flow-units-${edge.id}`} value={flowQuantity} options={flowQuantityOptions(edge, nodes)} placeholder="e.g. rabbit" ariaLabel="Quantity units" invalid={unitIssues.length > 0} onChange={setFlowQuantity} onCommit={(value) => commitFlowUnits({ quantity: value, time: flowTime })} />
+              <UnitChoice id={`flow-units-${edge.id}`} value={flowQuantity} options={mergeUnitOptions(flowQuantityOptions(edge, nodes), projectQuantityOptions(nodes, edges))} placeholder="e.g. rabbit" ariaLabel="Quantity units" invalid={unitIssues.length > 0} onChange={setFlowQuantity} onCommit={(value) => commitFlowUnits({ quantity: value, time: flowTime })} />
               <span className="edge-flow-units-per" aria-hidden="true">per</span>
               <select id={`flow-units-time-${edge.id}`} className="simulation-select" value={flowTime} aria-label="Time units" onChange={(event) => { setFlowTime(event.target.value); commitFlowUnits({ quantity: flowQuantity, time: event.target.value }); }}>
                 <option value="">—</option>
@@ -2563,9 +2563,8 @@ function InspectorPanel({ node, errors, unitIssues = [], equationIssues = [], un
           name={node.label}
           onNameChange={(label) => onRename(node.id, label)}
           unitsField={<>
-            {node.kind === "stock"
-              ? <UnitChoice id={`units-${node.id}`} value={unitsDraft} options={stockUnitOptions(node, edges)} placeholder="e.g. rabbit" ariaLabel="Units" invalid={unitIssues.length > 0} describedBy={`units-help-${node.id}`} onChange={setUnitsDraft} onCommit={(value) => commitUnits(value)} />
-              : <Input id={`units-${node.id}`} value={unitsDraft} maxLength={40} placeholder="e.g. people, dollars, people/day" aria-label="Units" aria-describedby={`units-help-${node.id}`} aria-invalid={unitIssues.length > 0} onChange={(event) => setUnitsDraft(event.target.value)} onBlur={() => commitUnits()} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); commitUnits(); event.currentTarget.blur(); } }} />}
+            {/* Units already used elsewhere in the project are one click away; the connected element's come first. */}
+            <UnitChoice id={`units-${node.id}`} value={unitsDraft} options={node.kind === "stock" ? mergeUnitOptions(stockUnitOptions(node, edges), projectQuantityOptions(nodes, edges)) : projectUnitOptions(nodes, edges)} placeholder={node.kind === "stock" ? "e.g. rabbit" : "e.g. people, dollars, people/day"} ariaLabel="Units" invalid={unitIssues.length > 0} describedBy={`units-help-${node.id}`} onChange={setUnitsDraft} onCommit={(value) => commitUnits(value)} />
             {unitIssues.length ? <p className="inspector-field-error" id={`units-help-${node.id}`} role="alert">{unitIssues[0]}</p>
               : unitSuggestion && !unitsDraft.trim() ? <p className="inspector-field-help" id={`units-help-${node.id}`}>{unitSuggestion.from.label?.trim() || "A connected flow"} is measured in “{unitSuggestion.from.units}”, so this stock is usually in {unitSuggestion.units}. <button type="button" className="edge-edit-link" onClick={() => commitUnits(unitSuggestion.units)}>Use {unitSuggestion.units}</button></p>
               : <p className="inspector-field-help" id={`units-help-${node.id}`}>{node.kind === "stock" ? "What the stock counts, such as rabbit or dollars. Flows in and out use these units per time unit." : "Use kg/day for a rate, dmnl for a dimensionless value, and one time unit throughout."}</p>}

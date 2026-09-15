@@ -86,3 +86,28 @@ export function stockUnitOptions(stock: GraphNode, edges: GraphEdge[]): string[]
   }
   return options;
 }
+
+/** Every distinct unit string already used in the project, so a new element can pick one instead of retyping it. */
+export function projectUnitOptions(nodes: GraphNode[], edges: GraphEdge[]): string[] {
+  const options: string[] = [];
+  for (const entity of [...nodes, ...edges]) {
+    const units = entity.units?.trim();
+    if (units && !options.includes(units)) options.push(units);
+  }
+  return options;
+}
+
+/** The quantity parts of every unit in the project (`rabbit/day` contributes `rabbit`), for stocks and flow quantities. */
+export function projectQuantityOptions(nodes: GraphNode[], edges: GraphEdge[]): string[] {
+  const options: string[] = [];
+  for (const units of projectUnitOptions(nodes, edges)) {
+    const { quantity } = splitFlowUnits(units);
+    if (quantity && !options.includes(quantity)) options.push(quantity);
+  }
+  return options;
+}
+
+/** Preferred options first (from the connected element), then the rest of the project's, without repeats. */
+export function mergeUnitOptions(preferred: string[], rest: string[]): string[] {
+  return [...preferred, ...rest.filter((option) => !preferred.includes(option))];
+}
