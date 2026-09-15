@@ -210,6 +210,11 @@ function SystemNode({ data, selected }: NodeProps<FlowNode>) {
       <Handle type="target" position={Position.Left} id="target-left" className="system-node-handle" />
       <Handle type="source" position={Position.Bottom} id="source-bottom" className="system-node-handle" />
       <Handle type="source" position={Position.Right} id="source-right" className="system-node-handle" />
+      {/* Hidden handles so a flow pipe can leave or enter on any side; learners still drag from the four visible ones. */}
+      <Handle type="source" position={Position.Top} id="source-top" className="system-node-handle system-node-handle--auto" />
+      <Handle type="source" position={Position.Left} id="source-left" className="system-node-handle system-node-handle--auto" />
+      <Handle type="target" position={Position.Right} id="target-right" className="system-node-handle system-node-handle--auto" />
+      <Handle type="target" position={Position.Bottom} id="target-bottom" className="system-node-handle system-node-handle--auto" />
       {graphNode.kind === "cloud" ? (
         <svg className="graph-cloud-shape" viewBox="0 0 160 94" aria-hidden="true" focusable="false">
           <path d="M24 72C14 72 8 66 8 57c0-9 7-16 16-16 4 0 8 1 11 3 3-15 15-26 31-26 12 0 23 6 29 16 4-5 11-8 19-8 14 0 25 11 26 24 7 0 12 5 12 12 0 6-5 10-12 10H24Z" />
@@ -303,8 +308,8 @@ function flowHandles(source: GraphNode | undefined, target: GraphNode | undefine
   if (!source || !target) return {};
   const dx = target.x - source.x;
   const dy = target.y - source.y;
-  if (Math.abs(dx) >= Math.abs(dy)) return dx >= 0 ? { sourceHandle: "source-right", targetHandle: "target-left" } : { sourceHandle: "target-left", targetHandle: "source-right" };
-  return dy >= 0 ? { sourceHandle: "source-bottom", targetHandle: "target-top" } : { sourceHandle: "target-top", targetHandle: "source-bottom" };
+  if (Math.abs(dx) >= Math.abs(dy)) return dx >= 0 ? { sourceHandle: "source-right", targetHandle: "target-left" } : { sourceHandle: "source-left", targetHandle: "target-right" };
+  return dy >= 0 ? { sourceHandle: "source-bottom", targetHandle: "target-top" } : { sourceHandle: "source-top", targetHandle: "target-bottom" };
 }
 
 export function GraphCanvas(props: GraphCanvasProps) {
@@ -576,8 +581,7 @@ function GraphCanvasInner({ viewportBoundsRef, nodes, edges, selectedId, onNodeD
     const showPolarity = edge.kind !== "flow" && !isPhysicalFlowConnection(nodeMap.get(edge.from), nodeMap.get(edge.to));
     const displayLabel = edge.kind === "flow" ? edge.label ?? "Flow" : showPolarity ? edge.polarity ?? "" : "";
     const visibleLabel = errorHighlighted ? `${displayLabel || "Arrow"} · Error` : displayLabel;
-    // A pipe leaves and enters on the sides that face each other, so it runs straight between stock and cloud
-    // like a Vensim flow; loose connection mode lets either handle type serve either end.
+    // A pipe leaves and enters on the sides that face each other, so it runs straight between stock and cloud like a Vensim flow.
     const handles = edge.kind === "flow" ? flowHandles(nodeMap.get(edge.from), nodeMap.get(edge.to)) : {};
     return {
       id: edge.id,

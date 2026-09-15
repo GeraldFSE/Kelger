@@ -1387,6 +1387,7 @@ button {
 .studio-app .system-node-handle { width: 8px; height: 8px; border: 1px solid var(--signal-deep); border-radius: 50%; background: #fff; opacity: 0; transition: opacity 150ms ease, transform 150ms ease; }
 .studio-app .graph-node:hover .system-node-handle, .studio-app .graph-node.is-selected .system-node-handle, .studio-app .react-flow__node.connecting .system-node-handle { opacity: 1; }
 .studio-app .system-node-handle:hover { transform: scale(1.25); }
+.studio-app .system-node-handle--auto { opacity: 0 !important; pointer-events: none; }
 
 .studio-app .graph-node-drag-preview { position: absolute; z-index: 12; box-sizing: border-box; display: flex; align-items: flex-end; justify-content: center; border: 1.5px dashed var(--signal-deep); background: rgba(255,255,255,.34); opacity: .9; pointer-events: none; }
 .studio-app .graph-node-drag-preview--variable { border-radius: 50%; }
