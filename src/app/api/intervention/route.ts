@@ -4,14 +4,12 @@ import { createServerClient } from "@insforge/sdk/ssr";
 
 import { filterHighlightIds, normalizeGuideRequest, type GuideErrorResponse, type GuideRequest, type GuideResponse } from "@/lib/guide";
 import { checkLeak } from "@/lib/guide-leak";
-import { phraseGuide } from "@/lib/guide-phrase";
+import { GUIDE_TEMPERATURE, phraseGuide } from "@/lib/guide-phrase";
 import { diagnoseModel, MAX_DIAGNOSTICS, sortDiagnostics, type Diagnostic } from "@/lib/model-diagnostics";
 import { diagnoseTask, taskLeakPatterns } from "@/lib/task-keys";
 import { CONTEXT_BUDGET, prepareGuideContext } from "@/lib/assistant-context";
 
 export const runtime = "nodejs";
-
-export const GUIDE_TEMPERATURE = 0.3;
 
 /**
  * MVP guide route: question + chat history + live model in, one message and

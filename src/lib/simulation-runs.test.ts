@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { GraphNode } from "@/lib/demo-model";
 import { simulate, type SimulationResult } from "@/lib/simulation";
-import { createSimulationRun, summarizeSeries, toSimulationRunSummary } from "@/lib/simulation-runs";
+import { canCompareSimulationRun, createSimulationRun, createSimulationRunExport, SIMULATION_VERSION, summarizeSeries, toSimulationRunSummary } from "@/lib/simulation-runs";
 
 const nodes: GraphNode[] = [
   { id: "inventory", label: "Inventory", kind: "stock", x: 0, y: 0, detail: "", initialValue: 100 },
@@ -62,9 +62,31 @@ describe("createSimulationRun", () => {
   it("produces the PRD summary for the guide without series data or answer keys", () => {
     const run = createSimulationRun(base, { globalDelay: 2 }, { modelRevision: 3, nodes, runId: "r2", occurredAt: "2026-09-15T00:00:00.000Z" });
     const summary = toSimulationRunSummary(run);
-    expect(summary).toEqual({ runId: "r2", kind: "delay", changedVariable: "Delivery delay", value: 2, modelRevision: 3, occurredAt: "2026-09-15T00:00:00.000Z", stock: "Inventory", summaryMetrics: run.summaryMetrics });
+    expect(summary).toEqual({ simulationVersion: SIMULATION_VERSION, settings: run.settings, overshootReference: "final_sample", runId: "r2", kind: "delay", changedVariable: "Delivery delay", value: 2, modelRevision: 3, occurredAt: "2026-09-15T00:00:00.000Z", stock: "Inventory", summaryMetrics: run.summaryMetrics });
     expect(Object.keys(summary)).not.toContain("series");
     const failed = createSimulationRun(simulate(nodes, edges, settings, { delayId: "lag", delayValue: 0 }), {}, { modelRevision: 3, nodes });
     expect(toSimulationRunSummary(failed).errors?.length).toBeGreaterThan(0);
+  });
+
+  it("separates an explicit target overshoot from peak above the final sample", () => {
+    const run = createSimulationRun({ ...base, points: base.points.slice(0, 3), series: [{ id: "inventory", label: "Inventory", kind: "stock", values: [100, 113.5, 104.29] }] }, {}, { modelRevision: 3, nodes, stockId: "inventory", targetValue: 100 });
+    expect(run.summaryMetrics).toMatchObject({ overshoot: 9.21, target: 100, targetOvershoot: 13.5 });
+    expect(toSimulationRunSummary(run).overshootReference).toBe("final_sample");
+  });
+
+  it("requires the same baseline revision and time settings for a comparison", () => {
+    const run = createSimulationRun(base, {}, { modelRevision: 3, nodes });
+    expect(canCompareSimulationRun(run, 3, run.settings)).toBe(true);
+    expect(canCompareSimulationRun(run, 4, run.settings)).toBe(false);
+    expect(canCompareSimulationRun(run, 3, { ...run.settings, timeStep: 0.5 })).toBe(false);
+    expect(canCompareSimulationRun(run, 3, { ...run.settings, allowNegativeStocks: false })).toBe(false);
+  });
+
+  it("exports settings, version, results and revision without model equations", () => {
+    const run = createSimulationRun(base, {}, { modelRevision: 3, nodes });
+    const exported = createSimulationRunExport([run]);
+    expect(exported).toMatchObject({ schemaVersion: 1, simulationVersion: SIMULATION_VERSION });
+    expect(exported.runs[0]).toMatchObject({ settings: run.settings, modelRevision: 3, series: run.series });
+    expect(JSON.stringify(exported)).not.toContain("DELAY3(");
   });
 });

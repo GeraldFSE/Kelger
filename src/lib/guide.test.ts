@@ -1,7 +1,17 @@
 import { describe, expect, it } from "vitest";
 
 import type { GraphEdge, GraphNode } from "@/lib/demo-model";
-import { filterHighlightIds, isDirectAnswerRequest, MAX_GUIDE_HISTORY, MAX_GUIDE_NODES, normalizeGuideRequest } from "@/lib/guide";
+import { filterHighlightIds, isDirectAnswerRequest, MAX_GUIDE_HISTORY, MAX_GUIDE_NODES, normalizeGuideRequest, normalizeSimulationRuns } from "@/lib/guide";
+
+it("retains bounded simulation settings and metric meaning for the guide", () => {
+  const settings = { initialTime: 0, finalTime: 60, timeStep: 0.25, savePer: 1, timeUnit: "week" };
+  const input = { runId: "r", changedVariable: "Delivery delay", simulationVersion: "euler-v2", overshootReference: "final_sample", settings: { ...settings, answerKey: "hidden" }, summaryMetrics: { final: 104, max: 113, overshoot: 9 }, series: ["not context"] };
+  const [run] = normalizeSimulationRuns([input]);
+  expect(run).toMatchObject({ settings, simulationVersion: "euler-v2", overshootReference: "final_sample" });
+  expect(run).not.toHaveProperty("series");
+  expect(run.settings).not.toHaveProperty("answerKey");
+  expect(normalizeSimulationRuns([{ ...input, settings: { ...settings, timeStep: NaN } }])[0].settings).toBeUndefined();
+});
 
 function node(id: string, kind: GraphNode["kind"] = "variable"): GraphNode {
   return { id, label: id, kind, x: 0, y: 0, detail: "" };

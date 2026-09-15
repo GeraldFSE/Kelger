@@ -1,6 +1,6 @@
 import { isPhysicalFlowConnection, type GraphEdge, type GraphNode } from "@/lib/demo-model";
 import { evaluateTree, expressionReferences, parseExpression, type Expression } from "@/lib/equation";
-import { BUILTIN_IDENTIFIERS, compileSimulationModel, DEFAULT_SIMULATION_SETTINGS, normalizeIdentifier, type SimParameter, type SimulationIssue, type SimulationSettings, type SimulationVariation } from "@/lib/sim-model";
+import { BUILTIN_IDENTIFIERS, compileSimulationModel, DEFAULT_SIMULATION_SETTINGS, normalizeIdentifier, normalizeSettings, type SimParameter, type SimulationIssue, type SimulationSettings, type SimulationVariation } from "@/lib/sim-model";
 import { runSimulationModel } from "@/lib/sim-engine";
 
 export { normalizeIdentifier, DEFAULT_SIMULATION_SETTINGS, listSimulationParameters } from "@/lib/sim-model";
@@ -156,8 +156,8 @@ function simulateCausalLoop(nodes: GraphNode[], edges: GraphEdge[], settings: Si
  * for callers that predate `simulate()`.
  */
 export function simulateModel(nodes: GraphNode[], edges: GraphEdge[], steps = 24, timeStep = 1, options: SimulationOptions = {}): SimulationResult {
-  const safeSteps = Math.min(240, Math.max(1, Math.round(steps)));
-  const safeTimeStep = Number.isFinite(timeStep) && timeStep > 0 ? timeStep : 1;
+  const safeSteps = Math.min(240, Math.round(steps));
+  const safeTimeStep = timeStep;
   const initialTime = typeof options.startTime === "number" && Number.isFinite(options.startTime) ? options.startTime : 0;
   const { startTime: _startTime, savePer, timeUnit, allowNegativeStocks, delay, ...variation } = options;
   void _startTime;
@@ -170,7 +170,11 @@ export function simulate(nodes: GraphNode[], edges: GraphEdge[], settingsInput: 
   const timeStep = typeof provided.timeStep === "number" ? provided.timeStep : DEFAULT_SIMULATION_SETTINGS.timeStep;
   // SAVEPER defaults to the time step so every integration point is reported unless the caller asks for fewer.
   const settings: SimulationSettings = { ...DEFAULT_SIMULATION_SETTINGS, savePer: timeStep, ...provided };
-  if (isCausalLoopModel(nodes, edges)) return simulateCausalLoop(nodes, edges, settings);
+  if (isCausalLoopModel(nodes, edges)) {
+    const normalized = normalizeSettings(settings);
+    if (normalized.issues.some((issue) => issue.severity === "error")) return emptyResult(normalized.issues, normalized.settings, "cld");
+    return simulateCausalLoop(nodes, edges, normalized.settings);
+  }
 
   const compiled = compileSimulationModel(nodes, edges, settings, variation);
   if (!compiled.model) return emptyResult(compiled.issues, settings);

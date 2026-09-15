@@ -2,6 +2,7 @@ import type { ChatRole } from "@/lib/ai-provider";
 import type { GraphEdge, GraphNode } from "@/lib/demo-model";
 import { normalizeDiagnostics, type Diagnostic } from "@/lib/model-diagnostics";
 import type { PreparedContext } from "@/lib/assistant-context";
+import { normalizeSettings, type SimulationSettings } from "@/lib/sim-model";
 
 /**
  * MVP guide contract. The browser sends the learner's question (or none for
@@ -20,6 +21,9 @@ export type GuideChatTurn = { role: Extract<ChatRole, "user" | "assistant">; con
 
 /** What the guide learns about one simulation run: labels, values and numeric summary metrics only. */
 export type GuideSimulationRun = {
+  simulationVersion?: string;
+  settings?: SimulationSettings;
+  overshootReference?: "final_sample";
   runId: string;
   kind?: "base" | "parameter" | "delay";
   changedVariable: string;
@@ -119,7 +123,18 @@ export function normalizeSimulationRuns(value: unknown): GuideSimulationRun[] {
     const metrics = isRecord(item.summaryMetrics)
       ? Object.fromEntries(Object.entries(item.summaryMetrics).filter(([, metric]) => typeof metric === "number" && Number.isFinite(metric)).slice(0, MAX_RUN_METRICS)) as Record<string, number>
       : {};
+    const controls = isRecord(item.settings) ? normalizeSettings({
+      initialTime: typeof item.settings.initialTime === "number" ? item.settings.initialTime : NaN,
+      finalTime: typeof item.settings.finalTime === "number" ? item.settings.finalTime : NaN,
+      timeStep: typeof item.settings.timeStep === "number" ? item.settings.timeStep : NaN,
+      savePer: typeof item.settings.savePer === "number" ? item.settings.savePer : NaN,
+      ...(typeof item.settings.timeUnit === "string" ? { timeUnit: item.settings.timeUnit.slice(0, 40) } : {}),
+      ...(typeof item.settings.allowNegativeStocks === "boolean" ? { allowNegativeStocks: item.settings.allowNegativeStocks } : {}),
+    }) : null;
     runs.push({
+      ...(typeof item.simulationVersion === "string" ? { simulationVersion: item.simulationVersion.slice(0, 40) } : {}),
+      ...(controls && !controls.issues.length ? { settings: controls.settings } : {}),
+      ...(item.overshootReference === "final_sample" ? { overshootReference: "final_sample" as const } : {}),
       runId: item.runId.slice(0, 80),
       ...(item.kind === "base" || item.kind === "parameter" || item.kind === "delay" ? { kind: item.kind } : {}),
       changedVariable: item.changedVariable.slice(0, 120),

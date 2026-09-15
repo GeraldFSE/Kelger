@@ -4,6 +4,8 @@ import { buildGuideMessages, GUIDE_RESPONSE_SCHEMA, GUIDE_SCHEMA_NAME, parseGuid
 import { extractHighlightRequest, HIGHLIGHT_TOOL, HIGHLIGHT_TOOL_NAME, highlightToolResult } from "@/lib/guide-tools";
 import type { Diagnostic } from "@/lib/model-diagnostics";
 
+export const GUIDE_TEMPERATURE = 0.3;
+
 /**
  * SERVER-ONLY. One call that turns a validated guide request into a raw
  * reply, choosing the reply mode by provider: providers with tool support get

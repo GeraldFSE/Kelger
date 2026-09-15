@@ -1,5 +1,7 @@
 import type { GraphNode } from "@/lib/demo-model";
-import type { SimulationResult, SimulationSeries, SimulationVariation } from "@/lib/simulation";
+import type { SimulationResult, SimulationSeries, SimulationSettings, SimulationVariation } from "@/lib/simulation";
+
+export const SIMULATION_VERSION = "euler-v2" as const;
 
 /**
  * Labelled, comparable simulation runs. A run is one `SimulationResult` plus
@@ -21,8 +23,11 @@ export type SimulationSummaryMetrics = {
   /** Time at which the stock first reached its minimum. */
   minTime: number;
   netChange: number;
-  /** How far the stock rose above its final (settled) value; 0 when it never overshot. */
+  /** Legacy metric: peak above the final sample, which is not necessarily settled. */
   overshoot: number;
+  /** Optional explicit reference supplied by the caller, never inferred from an answer key. */
+  target?: number;
+  targetOvershoot?: number;
   /** Number of turning points (direction changes) in the stock trajectory. */
   turningPoints: number;
   /** 1 when the trajectory changes direction at least twice (rises, falls, rises again); 0 otherwise. */
@@ -30,6 +35,8 @@ export type SimulationSummaryMetrics = {
 };
 
 export type SimulationRun = SimulationResult & {
+  simulationVersion: typeof SIMULATION_VERSION;
+  summaryStockId?: string;
   runId: string;
   kind: SimulationRunKind;
   /** The label of the changed parameter or delay; "Baseline" for the base run. */
@@ -50,6 +57,9 @@ export type SimulationRun = SimulationResult & {
 
 /** The PRD's `SimulationRunSummary`: what the integrated guide receives about a run. */
 export type SimulationRunSummary = {
+  simulationVersion: typeof SIMULATION_VERSION;
+  settings: SimulationSettings;
+  overshootReference: "final_sample";
   runId: string;
   kind: SimulationRunKind;
   changedVariable: string;
@@ -70,7 +80,7 @@ function round(value: number) {
 
 /** Summary metrics for one series over the run's time points. */
 export function summarizeSeries(series: SimulationSeries | undefined, times: number[]): SimulationSummaryMetrics {
-  if (!series || !series.values.length) return EMPTY_METRICS;
+  if (!series || !series.values.length) return { ...EMPTY_METRICS };
   const values = series.values;
   const initial = values[0];
   const final = values[values.length - 1];
@@ -126,6 +136,8 @@ export type CreateRunOptions = {
   nodes: GraphNode[];
   occurredAt?: string;
   runId?: string;
+  stockId?: string;
+  targetValue?: number;
 };
 
 /** Wraps a result in run metadata, naming the variation by the label of the changed element. */
@@ -144,8 +156,17 @@ export function createSimulationRun(result: SimulationResult, variation: Simulat
     kind = "delay"; changedVariable = "Delivery delay"; value = globalDelay;
   }
   const variantLabel = kind === "base" ? "Baseline" : `${changedVariable} = ${value ?? "?"}`;
+  const stock = result.series.find((series) => series.kind === "stock" && series.id === options.stockId)
+    ?? result.series.find((series) => series.kind === "stock");
+  const summaryMetrics = summarizeSimulation(result, stock?.id);
+  if (stock && options.targetValue !== undefined && Number.isFinite(options.targetValue)) {
+    summaryMetrics.target = options.targetValue;
+    summaryMetrics.targetOvershoot = round(Math.max(0, summaryMetrics.max - options.targetValue));
+  }
   return {
     ...result,
+    simulationVersion: SIMULATION_VERSION,
+    ...(stock ? { summaryStockId: stock.id } : {}),
     runId: options.runId ?? createRunId(),
     kind,
     changedVariable,
@@ -154,7 +175,7 @@ export function createSimulationRun(result: SimulationResult, variation: Simulat
     variantLabel,
     modelRevision: options.modelRevision,
     occurredAt: options.occurredAt ?? new Date().toISOString(),
-    summaryMetrics: summarizeSimulation(result),
+    summaryMetrics,
     ...(kind === "parameter" ? { parameterValue: value } : {}),
     delay: globalDelay,
   };
@@ -162,8 +183,12 @@ export function createSimulationRun(result: SimulationResult, variation: Simulat
 
 /** The bounded, answer-key-free summary sent to the integrated guide. */
 export function toSimulationRunSummary(run: SimulationRun): SimulationRunSummary {
-  const stock = run.series.find((series) => series.kind === "stock");
+  const stock = run.series.find((series) => series.kind === "stock" && series.id === run.summaryStockId)
+    ?? run.series.find((series) => series.kind === "stock");
   return {
+    simulationVersion: run.simulationVersion,
+    settings: run.settings,
+    overshootReference: "final_sample",
     runId: run.runId,
     kind: run.kind,
     changedVariable: run.changedVariable,
@@ -174,4 +199,21 @@ export function toSimulationRunSummary(run: SimulationRun): SimulationRunSummary
     summaryMetrics: run.summaryMetrics,
     ...(run.errors.length ? { errors: run.errors.slice(0, 3) } : {}),
   };
+}
+
+/** A comparison may change one input, but must retain the baseline model and time controls. */
+export function canCompareSimulationRun(run: SimulationRun, modelRevision: number, settings: SimulationSettings) {
+  return !run.errors.length && run.modelRevision === modelRevision
+    && run.simulationVersion === SIMULATION_VERSION
+    && run.settings.initialTime === settings.initialTime && run.settings.finalTime === settings.finalTime
+    && run.settings.timeStep === settings.timeStep && run.settings.savePer === settings.savePer
+    && run.settings.timeUnit === settings.timeUnit
+    && (run.settings.allowNegativeStocks !== false) === (settings.allowNegativeStocks !== false);
+}
+
+/** Explicit local export; no model equations, transcripts, or account identity. */
+export function createSimulationRunExport(runs: SimulationRun[]) {
+  return { schemaVersion: 1, simulationVersion: SIMULATION_VERSION, runs: runs.slice(-6).map((run) => ({
+    ...toSimulationRunSummary(run), points: run.points.map((point) => ({ time: point.time })), series: run.series,
+  })) };
 }

@@ -1382,7 +1382,8 @@ button {
 .studio-app .graph-node-drag-preview span { position: absolute; top: calc(100% + .35rem); color: var(--signal-deep); font-family: var(--font-utility), monospace; font-size: 9px; letter-spacing: .05em; white-space: nowrap; }
 .studio-app .graph-drag-measurements { position: absolute; z-index: 13; top: 0; left: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
 .studio-app .graph-measure-line { vector-effect: non-scaling-stroke; }
-.studio-app .react-flow__selection { border: 1px solid #898989; background: rgba(137,137,137,.08); }
+.studio-app .react-flow__selection,
+.studio-app .react-flow__nodesselection-rect { border: 2px dotted #111; background: rgba(17,17,17,.05); }
 .studio-app .remote-cursor { position: absolute; z-index: 20; width: 0; height: 0; pointer-events: none; transition: left 90ms linear, top 90ms linear; will-change: left, top; }
 .studio-app .remote-cursor-arrow { position: absolute; top: 0; left: 0; display: block; width: 21px; height: 28px; overflow: visible; filter: drop-shadow(0 2px 3px rgba(31,31,31,.22)); }
 .studio-app .remote-cursor-arrow path { stroke: #fff; stroke-linejoin: round; stroke-width: 1.35px; vector-effect: non-scaling-stroke; }
@@ -2439,8 +2440,8 @@ button {
 .stock-chart-controls { display: flex; flex-wrap: wrap; gap: 6px; }
 .stock-chart-controls .button { height: 30px; padding: 0 10px; font-size: 12px; }
 .stock-chart-help { margin: 8px 0; color: #666; font-size: 11px; line-height: 1.5; }
-.stock-chart-tooltip { display: grid; gap: 4px; margin: 8px 0; border: 1px solid #ddd; border-radius: 8px; padding: 10px 12px; background: #fff; font-size: 12px; overflow-wrap: anywhere; }
-.stock-chart-tooltip span { color: #666; font-size: 11px; }
+.stock-chart-plot { position: relative; }
+.stock-chart-point-tooltip { position: absolute; z-index: 1; display: grid; gap: 3px; width: max-content; max-width: min(220px, 45%); pointer-events: none; border: 1px solid #ededed; border-radius: 8px; padding: 8px 10px; background: #fff; color: #171717; box-shadow: 0 3px 12px rgba(0, 0, 0, .08); font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
 .stock-chart-legend { display: flex; flex-wrap: wrap; gap: 6px; max-height: 180px; overflow-y: auto; padding: 4px; }
 .stock-chart-legend button { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; border: 1px solid #e5e5e5; border-radius: 6px; background: #fff; padding: 6px 8px; color: #333; font-size: 11px; text-align: left; cursor: pointer; }
 .stock-chart-legend button svg { flex-shrink: 0; }

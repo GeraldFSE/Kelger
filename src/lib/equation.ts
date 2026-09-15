@@ -133,6 +133,15 @@ export function stateInputReferences(tree: Expression): string[] {
   return [...new Set(isStatefulFunction(tree.name) ? [...expressionReferences(tree.args[0]), ...nested] : nested)];
 }
 
+/** References read in this step, preserving uses outside a delayed input. */
+export function immediateReferences(tree: Expression): string[] {
+  if (tree.kind === "number") return [];
+  if (tree.kind === "name") return [tree.name];
+  const children = tree.kind === "binary" ? [tree.left, tree.right]
+    : isStatefulFunction(tree.name) ? tree.args.slice(1) : tree.args;
+  return [...new Set(children.flatMap(immediateReferences))];
+}
+
 /** Everything a stateful function needs from the evaluator; args are lazy so the input can be probed safely. */
 export type StatefulCall = {
   name: StatefulFunctionName;
@@ -175,26 +184,29 @@ export function evaluateTree(tree: Expression, values: Map<string, number>, cont
       if (!context.stateful) throw new EquationError("unsupported_function", `${node.name.replace("_", " ")} can only be used inside a simulation run`);
       return context.stateful({ name: node.name, site: node.site, argCount: node.args.length, arg: (index) => run(node.args[index]) });
     }
+    if (node.name === "ZIDZ" || node.name === "XIDZ") {
+      const divisor = run(node.args[1]);
+      return Math.abs(divisor) < 1e-6 ? (node.name === "XIDZ" ? run(node.args[2]) : 0) : run(node.args[0]) / divisor;
+    }
     const args = node.args.map(run), [a, b, c, d] = args;
     const time = values.get("time") ?? 0;
+    const dt = values.get("time_step") ?? values.get("dt") ?? 0;
+    const timePlus = time + dt / 2;
     switch (node.name) {
       case "MIN": return Math.min(...args); case "MAX": return Math.max(...args);
       case "ABS": return Math.abs(a); case "SQRT": return Math.sqrt(a); case "LN": return Math.log(a);
       case "LOG": return args.length === 2 ? Math.log(a) / Math.log(b) : Math.log(a);
       case "EXP": return Math.exp(a); case "SIN": return Math.sin(a); case "COS": return Math.cos(a); case "TAN": return Math.tan(a);
       case "POWER": return a ** b;
-      // Vensim: ZIDZ returns 0 and XIDZ returns its third argument when the divisor is zero.
-      case "ZIDZ": return b === 0 ? 0 : a / b;
-      case "XIDZ": return b === 0 ? c : a / b;
-      case "STEP": return time >= b ? a : 0;
-      case "PULSE": if (b < 0) throw new EquationError("invalid_argument", "PULSE duration cannot be negative"); return time >= a && time < a + b ? 1 : 0;
+      case "STEP": return dt > 0 ? (timePlus > b ? a : 0) : (time >= b ? a : 0);
+      case "PULSE": if (b < 0) throw new EquationError("invalid_argument", "PULSE duration cannot be negative"); return timePlus > a && timePlus < a + (b || dt) ? 1 : 0;
       case "PULSE_TRAIN": {
         // PULSE TRAIN(start, duration, repeat time, end): one pulse of `duration` every `repeat time` from start until end.
         if (b < 0) throw new EquationError("invalid_argument", "PULSE TRAIN duration cannot be negative");
         if (c <= 0) throw new EquationError("invalid_argument", "PULSE TRAIN repeat time must be positive");
-        if (time < a || time > d) return 0;
-        const offset = (time - a) % c;
-        return offset < b ? 1 : 0;
+        if (timePlus <= a) return 0;
+        const pulseStart = a + Math.floor((timePlus - a) / c) * c;
+        return pulseStart <= d && timePlus > pulseStart && timePlus < pulseStart + Math.max(b, dt) ? 1 : 0;
       }
       case "RAMP": return Math.max(0, (args.length === 3 && c > (b ?? 0) ? Math.min(time, c) : time) - (b ?? 0)) * a;
       case "LOOKUP": {

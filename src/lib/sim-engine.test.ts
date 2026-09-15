@@ -83,9 +83,10 @@ describe("stock integration (INTEG)", () => {
     expect(temperature.at(-1)!).toBeCloseTo(75.37, 1);
   });
 
-  it("keeps stocks at zero by default and lets them go negative when asked", () => {
+  it("uses ordinary Euler accounting and reports negative levels when explicitly prohibited", () => {
     const nodes = [stock("Level", 5), ...clouds];
-    expect(series(simulate(nodes, [outflow("Drain", "Level", "10")], { finalTime: 2 }), "Level")).toEqual([5, 0, 0]);
+    expect(series(simulate(nodes, [outflow("Drain", "Level", "10")], { finalTime: 2 }), "Level")).toEqual([5, -5, -15]);
+    expect(errorOf(simulate(nodes, [outflow("Drain", "Level", "10")], { finalTime: 2, allowNegativeStocks: false }), "negative_stock")?.nodeIds).toEqual(["Level"]);
     expect(series(simulate(nodes, [outflow("Drain", "Level", "10")], { finalTime: 2, allowNegativeStocks: true }), "Level")).toEqual([5, -5, -15]);
   });
 });
@@ -163,10 +164,10 @@ describe("delays", () => {
     expect(deliveries.slice(6, 10)).toEqual([10, 10, 10, 10]);
   });
 
-  it("DELAY FIXED with a zero delay passes the input through", () => {
+  it("DELAY FIXED enforces a minimum delay of one TIME STEP", () => {
     const nodes = [stock("Level", 0), variable("Orders", "TIME"), variable("Now", "DELAY_FIXED(Orders, 0, 99)"), ...clouds];
     const result = simulate(nodes, [inflow("in", "Level", "Now")], { finalTime: 3, timeStep: 1 });
-    expect(value(result, "now")).toEqual([0, 1, 2, 3]);
+    expect(value(result, "now")).toEqual([99, 0, 1, 2]);
   });
 
   it("DELAY1 is a first-order exponential delay that conserves material", () => {

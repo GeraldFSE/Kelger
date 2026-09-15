@@ -36,6 +36,9 @@ export function SimulationChart({ runs, playbackTime }: { runs: Run[]; playbackT
   const y = (value: number) => TOP + PH - (value - min) / range * PH;
   const hoveredLine = visible.find((line) => line.key === hover?.key);
   const hoveredPoint = hoveredLine && hover ? hoveredLine.run.points[hover.index] : undefined;
+  const hoverX = hoveredPoint ? x(hoveredPoint.time) : 0;
+  const hoverY = hoveredLine && hover ? y(hoveredLine.series.values[hover.index]) : 0;
+  const showTooltip = hoveredPoint && hoveredLine && hover && hoverX >= LEFT && hoverX <= W - RIGHT && hoveredPoint.time <= playbackTime;
 
   function zoom(factor: number) {
     setView((current) => {
@@ -57,7 +60,8 @@ export function SimulationChart({ runs, playbackTime }: { runs: Run[]; playbackT
       <Button type="button" size="sm" variant="secondary" onClick={() => pan(1)} disabled={view.start + view.span >= 1} aria-label="Pan chart later">→</Button>
       <Button type="button" size="sm" variant="ghost" onClick={() => { setView({ start: 0, span: 1 }); setHidden([]); setHover(null); }}>Reset view</Button>
     </div>
-    <p className="stock-chart-help">Zoom in, then drag to pan. Hover a line for details. Click a legend item to hide or show it.</p>
+    <p className="stock-chart-help">Zoom in, then drag to pan. Hover over the graph for point values. Click a legend item to hide or show it.</p>
+    <div className="stock-chart-plot">
     <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Stock levels over time" style={{ width: "100%", display: "block", touchAction: "pan-y", cursor: view.span < 1 ? "grab" : "crosshair" }}
       onPointerDown={(event) => { if (event.button !== 0 || view.span === 1) return; drag.current = { x: event.clientX, start: view.start }; event.currentTarget.setPointerCapture(event.pointerId); }}
       onPointerUp={(event) => { drag.current = null; if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); }}
@@ -91,16 +95,21 @@ export function SimulationChart({ runs, playbackTime }: { runs: Run[]; playbackT
         <text x={LEFT + PW * i / 4} y={H - 12} textAnchor="middle" fontSize="10" fill="#666">{number.format(low + (high - low) * i / 4)}</text>
       </g>)}
       <g clipPath={`url(#${clipId})`}>
-        {visible.map((line) => <path key={line.key} d={line.series.values.map((value, i) => line.run.points[i]?.time <= playbackTime ? `${i ? "L" : "M"}${x(line.run.points[i].time)},${y(value)}` : "").join(" ")} fill="none" stroke={line.color} strokeWidth="2" strokeDasharray={line.dash} vectorEffect="non-scaling-stroke"><title>{line.series.label} — {line.run.variantLabel}</title></path>)}
+        {visible.map((line) => <path key={line.key} d={line.series.values.map((value, i) => line.run.points[i]?.time <= playbackTime ? `${i ? "L" : "M"}${x(line.run.points[i].time)},${y(value)}` : "").join(" ")} fill="none" stroke={line.color} strokeWidth="2" strokeDasharray={line.dash} vectorEffect="non-scaling-stroke" aria-label={`${line.series.label} — ${line.run.variantLabel}`} />)}
         <line x1={x(playbackTime)} x2={x(playbackTime)} y1={TOP} y2={TOP + PH} stroke="#999" strokeDasharray="3 4" />
         {hoveredLine && hoveredPoint && hover ? <circle cx={x(hoveredPoint.time)} cy={y(hoveredLine.series.values[hover.index])} r="4" fill={hoveredLine.color} stroke="#fff" strokeWidth="2" /> : null}
       </g>
     </svg>
-    {hoveredLine && hoveredPoint && hover ? <div className="stock-chart-tooltip" role="status">
-      <strong style={{ color: hoveredLine.color }}>{hoveredLine.series.label}</strong>
-      <span>{hoveredLine.run.variantLabel} · Time {number.format(hoveredPoint.time)}</span>
-      <b>{number.format(hoveredLine.series.values[hover.index])} {hoveredLine.series.units ?? ""}</b>
+    {showTooltip ? <div className="stock-chart-point-tooltip" role="status" style={{
+      left: `${hoverX / W * 100}%`, top: `${hoverY / H * 100}%`,
+      transform: `translate(${hoverX > W / 2 ? "calc(-100% - 12px)" : "12px"}, ${hoverY > H / 2 ? "calc(-100% - 12px)" : "12px"})`,
+    }}>
+      <strong>{hoveredLine.series.label}</strong>
+      {runs.length > 1 ? <span>{hoveredLine.run.variantLabel}</span> : null}
+      <span>Time: {number.format(hoveredPoint.time)}</span>
+      <span>Value: {number.format(hoveredLine.series.values[hover.index])}{hoveredLine.series.units ? ` ${hoveredLine.series.units}` : ""}</span>
     </div> : null}
+    </div>
     <div className="stock-chart-legend" aria-label="Chart series">
       {lines.map((line) => <button type="button" key={line.key} aria-pressed={!hidden.includes(line.key)} onFocus={() => { const index = line.run.points.findLastIndex((point) => point.time <= playbackTime); if (index >= 0) setHover({ key: line.key, index }); }} onBlur={() => setHover(null)} onClick={() => { setHidden((current) => current.includes(line.key) ? current.filter((key) => key !== line.key) : [...current, line.key]); setHover(null); }}>
         <svg width="20" height="10" aria-hidden="true"><line x1="0" x2="20" y1="5" y2="5" stroke={line.color} strokeWidth="2" strokeDasharray={line.dash} /></svg>

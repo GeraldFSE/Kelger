@@ -31,11 +31,13 @@ import { diagnoseModel, simulationIssueDiagnostics, type Diagnostic } from "@/li
 import { createSessionFile, parseSessionFile } from "@/lib/session-file";
 import { updateLocalSessionParticipants, type SessionPerson } from "@/lib/session-registry";
 import { DEFAULT_SIMULATION_SETTINGS, listSimulationParameters, simulate, type SimulationResult, type SimulationSettings, type SimulationVariation } from "@/lib/simulation";
-import { createSimulationRun, toSimulationRunSummary, type SimulationRun } from "@/lib/simulation-runs";
+import { canCompareSimulationRun, createSimulationRun, createSimulationRunExport, toSimulationRunSummary, type SimulationRun } from "@/lib/simulation-runs";
+import { normalizeSettings } from "@/lib/sim-model";
 import { playbackIndexAtTime } from "@/lib/simulation-playback";
 import { anchoredPopoverPosition } from "@/lib/popover-position";
 import { DEFAULT_TASK_VERSION, getStudyAssignment, getStudyCondition } from "@/lib/study-environments";
 import { cn } from "@/lib/utils";
+import { placeNodeInViewport, type VisibleCanvasBounds } from "@/lib/node-placement";
 
 type ContextPanel = "inspector" | "issues" | "assistant";
 type HighlightSource = "guide" | "issue";
@@ -70,13 +72,12 @@ const HOTKEY_GROUPS = [
     items: [
       { keys: ["Delete"], label: "Delete selected nodes", detail: "Remove the selected nodes and their connected arrows." },
       { keys: ["Esc"], label: "Cancel or close", detail: "Exit the current tool, menu, or open overlay." },
-      { keys: ["Shift", "drag"], label: "Select an area", detail: "Hold Shift and drag across empty canvas to select multiple nodes." },
+      { keys: ["Drag", "empty canvas"], label: "Select an area", detail: "Drag across empty canvas to select multiple elements with a dotted box." },
     ],
   },
   {
     label: "Navigation",
     items: [
-      { keys: ["Drag", "empty canvas"], label: "Pan the canvas", detail: "Drag the background to move around the map at any zoom level." },
       { keys: ["Space", "drag"], label: "Pan the canvas", detail: "Hold Space while dragging to move the view." },
       { keys: ["Middle mouse", "drag"], label: "Pan the canvas", detail: "Use the middle mouse button to move the view." },
       { keys: ["Scroll"], label: "Zoom the canvas", detail: "Scroll up or down over the canvas." },
@@ -241,6 +242,7 @@ function getFormattedNodePositions(nodes: GraphNode[], edges: GraphEdge[]) {
 }
 
 export function StudioSession({ sessionId, sharedAccess = false, cloudProject }: { sessionId: string; sharedAccess?: boolean; cloudProject?: CloudProject }) {
+  const viewportBoundsRef = useRef<(() => VisibleCanvasBounds | null) | null>(null);
   const { user } = useAuth();
   const [selectedId, setSelectedId] = useState("");
   const [inspectorAnchor, setInspectorAnchor] = useState<NodeScreenRect | null>(null);
@@ -937,20 +939,13 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     announce("Variable added for everyone in this project");
   }
 
-  const getNextVariablePosition = useCallback(() => {
-    const candidates = Array.from({ length: 48 }, (_, index) => {
-      const column = index % 8;
-      const row = Math.floor(index / 8);
-      return snapCanvasPoint({ x: 480 + column * 192, y: 320 + row * 168 });
-    });
-    return candidates.find((candidate) => nodes.every((node) => Math.hypot(node.x - candidate.x, node.y - candidate.y) > 170)) ?? candidates[0];
-  }, [nodes]);
-
   const handleAddNode = useCallback((kind: GraphNode["kind"]) => {
-    const node = createModelNode(kind, getNextVariablePosition());
+    const bounds = viewportBoundsRef.current?.();
+    if (!bounds) return;
+    const node = createModelNode(kind, { x: 0, y: 0 });
+    Object.assign(node, placeNodeInViewport(node, nodes, bounds));
     addNode(node);
     setSelectedId(node.id);
-    setFocusRequest((current) => ({ nodeIds: [node.id], token: (current?.token ?? 0) + 1 }));
     setEditingNodeId(node.id);
     setActiveTool("select");
     setPendingLinkId(null);
@@ -959,7 +954,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     setEdgeMenu(null);
     setSelectedEdgeId("");
     announce(`${MODEL_NODE_COPY[kind].label.replace(/^New /, "")} added for everyone in this project`);
-  }, [addNode, announce, getNextVariablePosition]);
+  }, [addNode, announce, nodes]);
 
   const handleAddVariable = useCallback(() => handleAddNode("variable"), [handleAddNode]);
 
@@ -1206,11 +1201,16 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
 
   function runSimulationVariant(variation: SimulationVariation) {
     if (cloudProject && (saveState === "saving" || cloudError)) { toast.error("Finish saving the model before running a simulation."); return; }
+    const baseline = simulationRuns[0];
+    if (!baseline || !canCompareSimulationRun(baseline, revision, simulationSettings)) {
+      toast.error("The model or time settings changed. Run a new baseline before comparing values.");
+      return;
+    }
     const run = createSimulationRun(simulate(nodes, edges, simulationSettings, variation), variation, { modelRevision: revision, nodes });
     if (cloudProject?.canEdit) void recordStudyEvent(sessionId, "simulation", run.errors.length).catch(() => toast.error("Study run could not be recorded."));
     setSimulationPlaybackFrame({ nodeIds: [], edgeIds: [] });
     setSimulation(run);
-    setSimulationRuns((current) => [...current, run].slice(-6));
+    setSimulationRuns((current) => [current[0], ...current.slice(1).slice(-4), run]);
     setSimulationDiagnostics({ revision, diagnostics: simulationIssueDiagnostics(run.issues) });
     setSimulationOpen(true);
   }
@@ -1470,8 +1470,8 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
         </aside>
 
         <section className="studio-canvas-shell" aria-label="Model editor">
-          <GraphCanvas nodes={nodes} edges={edges} selectedId={selectedId} editingNodeId={editingNodeId} selectedEdgeId={selectedEdgeId} onSelect={handleNodeSelect} onNodeDoubleClick={startInlineNodeEdit} onNodeEditCancel={cancelInlineNodeEdit} onNodeLabelSave={saveNodeLabel} onCanvasClick={handleCanvasClick} onNodesMove={moveNodes} onNodeContextMenu={handleNodeContextMenu} onConnect={handleConnect} onEdgeSelect={openEdgeEditor} onEdgeContextMenu={openEdgeEditor} onNodesDelete={handleDeleteNodes} onEdgesDelete={handleDeleteEdges} cursors={cursors} onCursorMove={updateCursor} highlightedNodeIds={highlightedNodeIds} highlightedEdgeIds={highlightedEdgeIds} simulationNodeIds={simulationPlaybackFrame.nodeIds} simulationEdgeIds={simulationPlaybackFrame.edgeIds} errorNodeIds={assistantErrorNodeIds} errorEdgeIds={assistantErrorEdgeIds} focusRequest={focusRequest} onSelectedNodePositionChange={handleSelectedNodePositionChange} />
-          <div className="canvas-helper">{activeTool === "flow" ? "Flow mode: select a stock or cloud, then another stock or cloud." : activeTool === "link" ? "Causal link mode: select a source and target, then choose its polarity." : "Tip: select a variable to inspect its role in the system."}</div>
+          <GraphCanvas viewportBoundsRef={viewportBoundsRef} nodes={nodes} edges={edges} selectedId={selectedId} editingNodeId={editingNodeId} selectedEdgeId={selectedEdgeId} onSelect={handleNodeSelect} onNodeDoubleClick={startInlineNodeEdit} onNodeEditCancel={cancelInlineNodeEdit} onNodeLabelSave={saveNodeLabel} onCanvasClick={handleCanvasClick} onNodesMove={moveNodes} onNodeContextMenu={handleNodeContextMenu} onConnect={handleConnect} onEdgeSelect={openEdgeEditor} onEdgeContextMenu={openEdgeEditor} onNodesDelete={handleDeleteNodes} onEdgesDelete={handleDeleteEdges} cursors={cursors} onCursorMove={updateCursor} highlightedNodeIds={highlightedNodeIds} highlightedEdgeIds={highlightedEdgeIds} simulationNodeIds={simulationPlaybackFrame.nodeIds} simulationEdgeIds={simulationPlaybackFrame.edgeIds} errorNodeIds={assistantErrorNodeIds} errorEdgeIds={assistantErrorEdgeIds} focusRequest={focusRequest} onSelectedNodePositionChange={handleSelectedNodePositionChange} />
+          <div className="canvas-helper">{activeTool === "flow" ? "Flow mode: select a stock or cloud, then another stock or cloud." : activeTool === "link" ? "Causal link mode: select a source and target, then choose its polarity." : "Tip: drag the background to select an area; hold Space and drag to pan."}</div>
         </section>
 
         {panelOpen && (effectiveContextPanel !== "inspector" || Boolean(selectedNode) || Boolean(selectedEdge)) ? (
@@ -1790,8 +1790,7 @@ function ShareDialog({ open, shareUrl, linkCopied, privacy, onCopy, onPrivacyCha
 
 function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, simulationSettings, onRunSimulation, open, onClose, onPlaybackChange, onRunVariant }: { result: SimulationResult | null; runs: SimulationRun[]; parameters: GraphNode[]; modelNodes: GraphNode[]; modelEdges: GraphEdge[]; simulationSettings: SimulationSettings; learnerPrediction: string; explanation: string; onPredictionChange: (value: string) => void; onExplanationChange: (value: string) => void; onRunSimulation: (settings: SimulationSettings) => void; open: boolean; onClose: () => void; onPlaybackChange: (frame: SimulationPlaybackFrame) => void; onRunVariant: (variation: SimulationVariation) => void }) {
   const runControls = useMemo(() => listSimulationParameters(modelNodes, modelEdges), [modelNodes, modelEdges]);
-  // Sensitivity runs vary constants; a model with no constants falls back to every variable.
-  const parameterChoices = useMemo(() => runControls.parameters.length ? parameters.filter((node) => runControls.parameters.some((parameter) => parameter.id === node.id)) : parameters, [parameters, runControls.parameters]);
+  const parameterChoices = useMemo(() => parameters.filter((node) => runControls.parameters.some((parameter) => parameter.id === node.id)), [parameters, runControls.parameters]);
   const [parameterId, setParameterId] = useState(parameterChoices[0]?.id ?? "");
   const [parameterValue, setParameterValue] = useState(() => parameterChoices[0]?.equation?.trim() || parameterChoices[0]?.value?.replace(/,/g, "") || "10");
   const [delayId, setDelayId] = useState(runControls.delays[0]?.id ?? "");
@@ -1848,7 +1847,7 @@ function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, sim
   if (!result) return null;
   const simulationResult = result;
   const isCausalLoop = simulationResult.mode === "cld";
-  const chartRuns: Array<SimulationResult & { variantLabel: string; runId?: string }> = runs.length ? runs : [{ ...result, variantLabel: "Current run" }];
+  const chartRuns: Array<SimulationResult & { variantLabel: string; runId?: string }> = runs.length ? runs.map((run) => ({ ...run, variantLabel: `${run.variantLabel} · revision ${run.modelRevision}` })) : [{ ...result, variantLabel: "Current run" }];
   const currentRun = runs.at(-1);
   const stockSeries = result.series.filter((series) => series.kind === "stock");
   const primaryStockSeries = stockSeries[0];
@@ -1932,8 +1931,13 @@ function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, sim
       setSettingsError("Save every must be a whole multiple of the time step.");
       return;
     }
-    if (Math.round(duration / savePer) > MAX_SIMULATION_POINTS) {
+    if (Math.ceil(duration / savePer) + 1 > MAX_SIMULATION_POINTS) {
       setSettingsError(`Use a larger save interval so the run keeps at most ${MAX_SIMULATION_POINTS} points.`);
+      return;
+    }
+    const validation = normalizeSettings({ initialTime: startTime, finalTime: endTime, timeStep, savePer });
+    if (validation.issues.length) {
+      setSettingsError(validation.issues[0].message);
       return;
     }
     setSettingsError("");
@@ -2052,9 +2056,11 @@ function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, sim
             {currentRun ? <>
               <div><span>Lowest · time</span><strong>{formatter.format(currentRun.summaryMetrics.min)} · {formatter.format(currentRun.summaryMetrics.minTime)}</strong></div>
               <div><span>Highest · time</span><strong>{formatter.format(currentRun.summaryMetrics.max)} · {formatter.format(currentRun.summaryMetrics.peakTime)}</strong></div>
-              <div><span>Overshoot</span><strong>{currentRun.summaryMetrics.overshoot > 0 ? formatter.format(currentRun.summaryMetrics.overshoot) : "None"}{currentRun.summaryMetrics.oscillating ? " · oscillates" : ""}</strong></div>
+              <div><span>Peak above final sample</span><strong>{currentRun.summaryMetrics.overshoot > 0 ? formatter.format(currentRun.summaryMetrics.overshoot) : "None"}{currentRun.summaryMetrics.oscillating ? " · oscillation detected" : ""}</strong></div>
             </> : null}
           </div>
+          <p className="simulation-control-note">The final sample is not necessarily a settled level. Peaks and oscillation are measured from saved samples.</p>
+          <Button type="button" size="sm" variant="secondary" onClick={() => downloadJson("simulation-runs.json", createSimulationRunExport(runs))} disabled={!runs.length}>Export simulation runs</Button>
           </> : null}
           <div className="simulation-playback" aria-label="Simulation playback">
             <div className="simulation-playback-head">

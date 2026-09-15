@@ -1,5 +1,5 @@
 import { canCreateFlowConnection, type GraphEdge, type GraphNode } from "@/lib/demo-model";
-import { EquationError, expressionReferences, isStatefulFunction, parseExpression, stateInputReferences, type Expression } from "@/lib/equation";
+import { EquationError, expressionReferences, immediateReferences, isStatefulFunction, parseExpression, stateInputReferences, type Expression } from "@/lib/equation";
 import { checkModelDimensions } from "@/lib/dimensions";
 
 /**
@@ -18,9 +18,9 @@ export type SimulationSettings = {
   /** If omitted, a single time unit is inferred from the declared model units. */
   timeUnit?: string;
   /**
-   * Simfella keeps stocks at or above zero by default so a learner's first
-   * models do not show negative inventories or populations; set to true for
-   * plain Vensim accounting where a stock can go negative.
+   * Defaults to ordinary Euler accounting, including negative levels.
+   * Set false to stop with a diagnostic when a stock would become negative;
+   * outflow constraints must be expressed in the model, never by clamping levels.
    */
   allowNegativeStocks?: boolean;
 };
@@ -47,6 +47,7 @@ export type SimulationIssueCode =
   | "invalid_time_range"
   | "invalid_save_period"
   | "nonfinite_result"
+  | "negative_stock"
   | "division_by_zero"
   | "invalid_argument"
   | "units_invalid"
@@ -164,6 +165,9 @@ function issue(code: SimulationIssueCode, message: string, target: { nodeIds?: s
 
 export function normalizeSettings(settings: Partial<SimulationSettings> = {}): { settings: SimulationSettings; issues: SimulationIssue[] } {
   const issues: SimulationIssue[] = [];
+  for (const [key, code] of [["initialTime", "invalid_time_range"], ["finalTime", "invalid_time_range"], ["timeStep", "invalid_time_step"], ["savePer", "invalid_save_period"]] as const) {
+    if (settings[key] !== undefined && !Number.isFinite(settings[key])) issues.push(issue(code, `${key} must be a finite number.`));
+  }
   const initialTime = Number.isFinite(settings.initialTime) ? settings.initialTime! : DEFAULT_SIMULATION_SETTINGS.initialTime;
   let finalTime = Number.isFinite(settings.finalTime) ? settings.finalTime! : initialTime + (DEFAULT_SIMULATION_SETTINGS.finalTime - DEFAULT_SIMULATION_SETTINGS.initialTime);
   let timeStep = Number.isFinite(settings.timeStep) ? settings.timeStep! : DEFAULT_SIMULATION_SETTINGS.timeStep;
@@ -174,10 +178,12 @@ export function normalizeSettings(settings: Partial<SimulationSettings> = {}): {
   const steps = (finalTime - initialTime) / timeStep;
   if (steps > MAX_INTEGRATION_STEPS) issues.push(issue("step_limit", `This run needs ${Math.round(steps)} integration steps; the limit is ${MAX_INTEGRATION_STEPS}. Use a larger TIME STEP or a shorter window.`));
   const saveEvery = Math.max(1, Math.round(savePer / timeStep));
-  if (Math.abs(saveEvery * timeStep - savePer) > 1e-9) issues.push(issue("invalid_save_period", `SAVEPER (${savePer}) is not a multiple of TIME STEP (${timeStep}); output is saved every ${saveEvery * timeStep} instead.`, {}, "warning"));
-  if (Math.abs(Math.round(steps) - steps) > 1e-9) issues.push(issue("invalid_time_range", `FINAL TIME − INITIAL TIME (${finalTime - initialTime}) is not a multiple of TIME STEP (${timeStep}); the run ends at ${initialTime + Math.round(steps) * timeStep}.`, {}, "warning"));
+  if (Math.abs(saveEvery * timeStep - savePer) > 1e-9) issues.push(issue("invalid_save_period", `SAVEPER (${savePer}) must be a whole multiple of TIME STEP (${timeStep}).`));
+  if (steps < 1 || Math.abs(Math.round(steps) - steps) > 1e-9) issues.push(issue("invalid_time_range", `FINAL TIME − INITIAL TIME (${finalTime - initialTime}) must be a whole multiple of TIME STEP (${timeStep}).`));
+  const savedPoints = Math.ceil(Math.round(steps) / saveEvery) + 1;
+  if (savedPoints > MAX_SAVED_POINTS) issues.push(issue("step_limit", `This run saves ${savedPoints} points; the limit is ${MAX_SAVED_POINTS}. Use a larger SAVEPER.`));
   return {
-    settings: { initialTime, finalTime, timeStep, savePer: saveEvery * timeStep, ...(settings.timeUnit?.trim() ? { timeUnit: settings.timeUnit.trim() } : {}), ...(settings.allowNegativeStocks ? { allowNegativeStocks: true } : {}) },
+    settings: { initialTime, finalTime, timeStep, savePer, ...(settings.timeUnit?.trim() ? { timeUnit: settings.timeUnit.trim() } : {}), ...(settings.allowNegativeStocks !== undefined ? { allowNegativeStocks: settings.allowNegativeStocks } : {}) },
     issues,
   };
 }
@@ -314,7 +320,7 @@ export function compileSimulationModel(nodes: GraphNode[], edges: GraphEdge[], s
   const equationIds = new Set(equations.map((equation) => equation.id));
   const toEquationIds = (names: string[]) => [...new Set(names.map((name) => aliases.get(name)).filter((id): id is string => Boolean(id) && equationIds.has(id!)))];
   const fullDependencies = new Map(equations.map((equation) => [equation.id, toEquationIds(equation.references)]));
-  const algebraicDependencies = new Map(equations.map((equation) => [equation.id, toEquationIds(equation.references.filter((name) => !equation.stateReferences.includes(name)))]));
+  const algebraicDependencies = new Map(equations.map((equation) => [equation.id, toEquationIds(immediateReferences(equation.tree).filter((name) => !BUILTIN_IDENTIFIERS.has(name)))]));
   const ids = equations.map((equation) => equation.id);
   const cycle = detectCycle(ids, algebraicDependencies);
   if (cycle) {
@@ -340,12 +346,17 @@ export function compileSimulationModel(nodes: GraphNode[], edges: GraphEdge[], s
     if (id === undefined && value === undefined) return;
     if (!id || typeof value !== "number" || !Number.isFinite(value)) { issues.push(issue("unknown_parameter", `Choose a ${kind} and a numeric value to vary.`)); return; }
     const target = nodeMap.get(id);
-    if (!target || target.kind !== "variable" || !equationIds.has(id)) { issues.push(issue("unknown_parameter", `${target?.label?.trim() || id} is not a variable that can be varied in this run.`, { nodeIds: target ? [id] : [] })); return; }
+    if (!target || target.kind !== "variable" || !parameters.some((parameter) => parameter.id === id)) { issues.push(issue("unknown_parameter", `${target?.label?.trim() || id} is not a variable with a constant value that can be varied in this run.`, { nodeIds: target ? [id] : [] })); return; }
+    if (kind === "delay" && !delays.some((delay) => delay.id === id)) { issues.push(issue("unknown_parameter", `${target.label} is not a delay parameter.`, { nodeIds: [id] })); return; }
     if (kind === "delay" && value <= 0) { issues.push(issue("delay_nonpositive", `${target.label.trim()} must be greater than zero (got ${value}).`, { nodeIds: [id], variableId: id })); return; }
     overrides[id] = value;
   };
   applyOverride(variation.parameterId, variation.parameterValue, "parameter");
   applyOverride(variation.delayId, variation.delayValue, "delay");
+  const variationCount = Number(variation.parameterId !== undefined || variation.parameterValue !== undefined)
+    + Number(variation.delayId !== undefined || variation.delayValue !== undefined) + Number(variation.globalDelay !== undefined && variation.globalDelay !== 0);
+  if (variationCount > 1) issues.push(issue("invalid_argument", "Vary only one parameter or delay per comparison run."));
+  if (variation.globalDelay !== undefined && (!Number.isFinite(variation.globalDelay) || variation.globalDelay < 0)) issues.push(issue("invalid_argument", "Global delay must be finite and nonnegative."));
   const globalDelay = typeof variation.globalDelay === "number" && Number.isFinite(variation.globalDelay) ? Math.max(0, variation.globalDelay) : 0;
 
   // Units block a run only on errors; incomplete units are warnings.
