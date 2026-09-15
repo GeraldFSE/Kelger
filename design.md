@@ -144,8 +144,8 @@ Canvas:
 
 - Use visible neutral dots rather than a square grid.
 - Use a generous bounded working area. At the boundary, show a small `Canvas edge reached` indication only while the learner is trying to cross it.
-- Scrolling zooms the canvas. Space-drag or middle-mouse drag pans it; ordinary node dragging must not pan the canvas.
-- Show the React Flow selection rectangle for area selection. Multi-select and delete must preserve all remaining arrows.
+- Scrolling zooms the canvas. Dragging empty canvas pans it at any zoom level; Space-drag and middle-mouse drag also pan. Ordinary node dragging moves the node without panning the canvas.
+- Shift-drag on empty canvas shows the React Flow selection rectangle for area selection. Multi-select and delete must preserve all remaining arrows.
 - Snap node centers to the 24px grid.
 - Show thin dashed alignment and between-node measurement guides only while moving a node. Detect horizontal and vertical alignment across multiple nodes.
 - Show the minimap at bottom-right while the canvas is active or moving.

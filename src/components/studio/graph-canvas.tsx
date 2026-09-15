@@ -665,11 +665,12 @@ function GraphCanvasInner({ nodes, edges, selectedId, onNodeDoubleClick, editing
         isValidConnection={(connection) => Boolean(connection.source && connection.target && connection.source !== connection.target && !edges.some((edge) => edge.from === connection.source && edge.to === connection.target))}
         snapToGrid
         snapGrid={[GRID_SIZE, GRID_SIZE]}
-        selectionOnDrag
+        selectionOnDrag={false}
+        selectionKeyCode="Shift"
         selectionMode={SelectionMode.Partial}
         deleteKeyCode={["Backspace", "Delete"]}
         panActivationKeyCode="Space"
-        panOnDrag={[1]}
+        panOnDrag={[0, 1]}
         minZoom={MIN_ZOOM}
         maxZoom={MAX_ZOOM}
         defaultViewport={{ x: 0, y: 0, zoom: 1 }}

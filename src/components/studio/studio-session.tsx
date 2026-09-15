@@ -70,12 +70,13 @@ const HOTKEY_GROUPS = [
     items: [
       { keys: ["Delete"], label: "Delete selected nodes", detail: "Remove the selected nodes and their connected arrows." },
       { keys: ["Esc"], label: "Cancel or close", detail: "Exit the current tool, menu, or open overlay." },
-      { keys: ["Drag", "empty canvas"], label: "Select an area", detail: "Drag across empty canvas to select multiple nodes." },
+      { keys: ["Shift", "drag"], label: "Select an area", detail: "Hold Shift and drag across empty canvas to select multiple nodes." },
     ],
   },
   {
     label: "Navigation",
     items: [
+      { keys: ["Drag", "empty canvas"], label: "Pan the canvas", detail: "Drag the background to move around the map at any zoom level." },
       { keys: ["Space", "drag"], label: "Pan the canvas", detail: "Hold Space while dragging to move the view." },
       { keys: ["Middle mouse", "drag"], label: "Pan the canvas", detail: "Use the middle mouse button to move the view." },
       { keys: ["Scroll"], label: "Zoom the canvas", detail: "Scroll up or down over the canvas." },

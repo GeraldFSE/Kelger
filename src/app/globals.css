@@ -1698,17 +1698,21 @@ button {
   left: 50%;
   display: inline-flex;
   align-items: center;
-  min-height: 2rem;
-  border: 1px solid rgba(31, 31, 31, .16);
-  border-radius: 999px;
-  background: rgba(31, 31, 31, .92);
-  padding: .35rem .65rem;
-  color: #fff;
+  width: min(356px, calc(100% - 2rem));
+  min-height: 54px;
+  box-sizing: border-box;
+  border: 1px solid #ededed;
+  border-radius: 8px;
+  background: #fff;
+  padding: 16px;
+  color: #171717;
   font-family: var(--font-interface), sans-serif;
-  font-size: .65rem;
-  font-weight: 650;
-  line-height: 1;
-  box-shadow: 0 5px 16px rgba(31, 31, 31, .16);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+  text-align: left;
+  overflow-wrap: anywhere;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, .1);
   pointer-events: none;
   transform: translateX(-50%);
   animation: canvas-limit-pop 160ms ease-out;
@@ -1742,7 +1746,7 @@ button {
     top: .75rem;
     left: 50%;
     max-width: calc(100vw - 2rem);
-    text-align: center;
+    text-align: left;
   }
   .studio-header-actions .studio-simulate-button {
     display: inline-flex !important;
