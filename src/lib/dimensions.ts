@@ -164,7 +164,8 @@ export function checkModelDimensions(nodes: GraphNode[], edges: GraphEdge[], tim
       const isStock = "kind" in entity && entity.kind === "stock";
       requireSame(derived && isStock ? retime(derived, selectedTime) : derived, isStock && declared ? combine(declared, time, -1) : declared);
     } catch (error) {
-      issues.push({ severity: "error", message: `${entity.label}: ${error instanceof Error ? error.message : "Invalid equation units"}.`, ...target(entity.id) });
+      // Units inside an equation are advisory: learners may mix units between variables; only the stock/flow rule below blocks a run.
+      issues.push({ severity: "warning", message: `${entity.label}: ${error instanceof Error ? error.message : "Invalid equation units"} (checked, not enforced).`, ...target(entity.id) });
     }
   }
   for (const edge of edges) {

@@ -57,7 +57,10 @@ describe("SFD functions", () => {
     expect(yearly.errors).toEqual([]);
     expect(yearly.warnings.join()).toContain("scaled ×365.2");
     const bad = [...nodes, { id: "bad", label: "Bad", kind: "variable" as const, x: 0, y: 0, detail: "", units: "kg", equation: "step_sand + TIME" }];
-    expect(simulateModel(bad, edges).errors.join()).toContain("Incompatible dimensions");
+    // Mixed units inside an equation are reported but do not block the run; only stock/flow mismatches do.
+    const mixed = simulateModel(bad, edges);
+    expect(mixed.errors).toEqual([]);
+    expect(mixed.warnings.join()).toContain("Incompatible dimensions");
   });
   it("resolves equations from references instead of array or arrow order", () => {
     const parsed = parseSessionFile(sample);

@@ -361,7 +361,8 @@ describe("stock INTEG equation", () => {
     const rabbits = stock("Rabbits", 100, { units: "rabbit", equation: "Births" });
     expect(simulate([rabbits, variable("Births", "5", { units: "rabbit/day" }), ...clouds], [], { finalTime: 2, timeUnit: "day" }).errors).toEqual([]);
     const wrong = simulate([rabbits, variable("Births", "5", { units: "rabbit" }), ...clouds], [], { finalTime: 2, timeUnit: "day" });
-    expect(errorOf(wrong, "units_invalid")?.message).toContain("Rabbits");
+    expect(wrong.errors).toEqual([]);
+    expect(wrong.warnings.join()).toContain("Rabbits");
   });
 });
 

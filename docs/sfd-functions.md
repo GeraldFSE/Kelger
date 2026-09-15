@@ -239,7 +239,11 @@ before time bounds existed infer the model time unit from their own units.
 - Missing units produce incomplete-check warnings, preserving legacy models.
 - Bare numeric literals take contextual units. For stronger auditing, declare
   named parameters with units; a passing check cannot validate unlabelled data.
-- Unit errors block SFD runs and carry affected node/edge IDs in diagnostics.
+- Only two unit problems block a run: a unit string that cannot be parsed,
+  and a flow whose units do not match the stock it changes (stock units per
+  time). Units inside equations (a variable adding `people` to `dollars`, or
+  a variable whose units differ from the stocks and flows around it) are
+  reported as warnings and never stop a simulation.
 
 ### Time-unit scaling
 
