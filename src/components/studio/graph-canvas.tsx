@@ -265,12 +265,19 @@ function SystemNode({ data, selected }: NodeProps<FlowNode>) {
 export const VALVE_NODE_PREFIX = "valve:";
 export const valveNodeId = (edgeId: string) => `${VALVE_NODE_PREFIX}${edgeId}`;
 export const flowIdFromValve = (nodeId: string) => nodeId.startsWith(VALVE_NODE_PREFIX) ? nodeId.slice(VALVE_NODE_PREFIX.length) : null;
-/** Wide enough that an arrowhead entering the anchor stops just outside the valve glyph (30 × 22) and its label. */
-const VALVE_SIZE = 48;
+/** The valve block is the glyph (30 × 22) plus the rate name beneath; the anchor adds this margin so an arrowhead stops just outside the text. */
+const VALVE_MARGIN = 14;
+const VALVE_BLOCK_HEIGHT = 44;
+/** Approximate width of the label (12 px monospace at ~7.3 px per character plus its padding). */
+function valveAnchorSize(label: string | undefined) {
+  const text = label?.trim() || "Flow";
+  const labelWidth = Math.round(text.length * 7.6) + 14;
+  return { width: Math.max(30, labelWidth) + VALVE_MARGIN * 2, height: VALVE_BLOCK_HEIGHT + VALVE_MARGIN * 2 };
+}
 
-function ValveNode() {
+function ValveNode({ width, height }: NodeProps<ValveFlowNode>) {
   return (
-    <div className="graph-valve-anchor" aria-hidden="true">
+    <div className="graph-valve-anchor" style={{ width, height }} aria-hidden="true">
       <Handle type="target" position={Position.Top} id="target-top" className="system-node-handle system-node-handle--auto" />
       <Handle type="target" position={Position.Left} id="target-left" className="system-node-handle system-node-handle--auto" />
       <Handle type="target" position={Position.Right} id="target-right" className="system-node-handle system-node-handle--auto" />
@@ -573,13 +580,14 @@ function GraphCanvasInner({ viewportBoundsRef, nodes, edges, selectedId, onNodeD
     const from = dragPositions.get(source.id) ?? { x: source.x, y: source.y };
     const to = dragPositions.get(target.id) ?? { x: target.x, y: target.y };
     const center = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
+    const { width, height } = valveAnchorSize(edge.label);
     return [{
       id: valveNodeId(edge.id),
       type: "valve",
-      position: { x: center.x - VALVE_SIZE / 2, y: center.y - VALVE_SIZE / 2 },
-      width: VALVE_SIZE,
-      height: VALVE_SIZE,
-      measured: { width: VALVE_SIZE, height: VALVE_SIZE },
+      position: { x: center.x - width / 2, y: center.y - height / 2 },
+      width,
+      height,
+      measured: { width, height },
       data: {},
       draggable: false,
       selectable: false,
@@ -588,7 +596,7 @@ function GraphCanvasInner({ viewportBoundsRef, nodes, edges, selectedId, onNodeD
     }];
   }), [dragPositions, edges, nodeMap]);
   const canvasNodes = useMemo<CanvasNode[]>(() => [...flowNodes, ...valveNodes], [flowNodes, valveNodes]);
-  const valveCenters = useMemo(() => new Map(valveNodes.map((node) => [flowIdFromValve(node.id)!, { x: node.position.x + VALVE_SIZE / 2, y: node.position.y + VALVE_SIZE / 2 }])), [valveNodes]);
+  const valveCenters = useMemo(() => new Map(valveNodes.map((node) => [flowIdFromValve(node.id)!, { x: node.position.x + (node.width ?? 0) / 2, y: node.position.y + (node.height ?? 0) / 2 }])), [valveNodes]);
 
   const reportSelectedNodePosition = useCallback(() => {
     if (!onSelectedNodePositionChange) return;

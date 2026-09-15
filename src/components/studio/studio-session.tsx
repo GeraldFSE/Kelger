@@ -847,23 +847,9 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     }
 
     if (activeTool !== "link" && activeTool !== "flow") {
-      // A click on a stock opens its equation editor straight away; other nodes show their quick menu.
-      if (nodes.find((node) => node.id === id)?.kind === "stock") {
-        setNodeMenu(null);
-        if (!assistantPanelIsOpen) { setContextPanel("inspector"); setPanelOpen(true); }
-        return;
-      }
-      if (!position) {
-        setNodeMenu(null);
-        return;
-      }
-      const maxX = Math.max(12, window.innerWidth - 320);
-      const maxY = Math.max(12, window.innerHeight - 220);
-      setNodeMenu({
-        nodeId: id,
-        x: Math.max(12, Math.min(position.x + 14, maxX)),
-        y: Math.max(12, Math.min(position.y + 12, maxY)),
-      });
+      // A click opens the element's equation editor straight away; clouds have nothing to edit and just select.
+      setNodeMenu(null);
+      if (nodes.find((node) => node.id === id)?.kind !== "cloud" && !assistantPanelIsOpen) { setContextPanel("inspector"); setPanelOpen(true); }
       return;
     }
 
@@ -1192,13 +1178,6 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     setPanelOpen(true);
   }
 
-  function startNodeLink(nodeId: string) {
-    setSelectedId(nodeId);
-    setActiveTool("link");
-    setPendingLinkId(nodeId);
-    setNodeMenu(null);
-    announce(`Now choose a second variable to connect to ${nodes.find((node) => node.id === nodeId)?.label ?? "this variable"}`);
-  }
 
   /** Keeps the project's time bounds: on this device always, and in the cloud when the backend accepts them. */
   function persistModelSettings(settings: SimulationSettings) {
@@ -1553,9 +1532,6 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
         <NodeDropdownMenu
           node={nodes.find((node) => node.id === nodeMenu.nodeId) ?? null}
           position={{ x: nodeMenu.x, y: nodeMenu.y }}
-          onEdit={() => startInlineNodeEdit(nodeMenu.nodeId)}
-          onOpenInspector={() => openNodeInspector(nodeMenu.nodeId)}
-          onStartLink={() => startNodeLink(nodeMenu.nodeId)}
           onDelete={() => handleDeleteNodes([nodeMenu.nodeId])}
           onClose={() => setNodeMenu(null)}
         />
@@ -1803,9 +1779,9 @@ function EdgeContextMenu({ edge, position, isPhysicalConnection, onEdit, onChang
   );
 }
 
-function NodeDropdownMenu({ node, position, onEdit, onOpenInspector, onStartLink, onDelete, onClose }: { node: GraphNode | null; position: { x: number; y: number }; onEdit: () => void; onOpenInspector: () => void; onStartLink: () => void; onDelete: () => void; onClose: () => void }) {
+/** Right-click on any node offers only deletion; editing happens through a click (equation editor) and connections through the tools. */
+function NodeDropdownMenu({ node, position, onDelete, onClose }: { node: GraphNode | null; position: { x: number; y: number }; onDelete: () => void; onClose: () => void }) {
   if (!node) return null;
-  const deleteOnly = node.kind === "stock" || node.kind === "cloud";
 
   return (
     <DropdownMenu open onOpenChange={(open) => { if (!open) onClose(); }} modal={false}>
@@ -1815,20 +1791,6 @@ function NodeDropdownMenu({ node, position, onEdit, onOpenInspector, onStartLink
       <DropdownMenuContent align="start" side="bottom" aria-label={`Actions for ${node.label}`}>
         <DropdownMenuLabel>{node.kind === "cloud" ? "Cloud (source or sink)" : node.label.replace(/\s+/g, " ")}</DropdownMenuLabel>
         <DropdownMenuSeparator />
-        {/* Stocks and clouds are edited by double-click or connected with the Flow tool, so their menu is delete only. */}
-        {deleteOnly ? null : <>
-          <DropdownMenuItem onSelect={onEdit}>
-            <span>Edit name</span>
-            <DropdownMenuShortcut>Enter</DropdownMenuShortcut>
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={onStartLink}>
-            <span>Start connection</span>
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={onOpenInspector}>
-            <span>Open inspector</span>
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-        </>}
         <DropdownMenuItem className="is-danger" onSelect={onDelete}>
           <span>Delete node</span>
           <DropdownMenuShortcut>⌫</DropdownMenuShortcut>

@@ -109,7 +109,9 @@ function readSnapshot(sessionId: string) {
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     const nodes = Array.isArray(parsed.nodes) ? parsed.nodes.filter(isNode) : [];
     const nodeIds = new Set(nodes.map((node) => node.id));
-    const edges = Array.isArray(parsed.edges) ? parsed.edges.filter((edge) => isEdge(edge) && nodeIds.has(edge.from) && nodeIds.has(edge.to)) : [];
+    const rawEdges = Array.isArray(parsed.edges) ? parsed.edges.filter(isEdge) : [];
+    const flowIds = new Set(rawEdges.filter((edge) => edge.kind === "flow").map((edge) => edge.id));
+    const edges = rawEdges.filter((edge) => nodeIds.has(edge.from) && (nodeIds.has(edge.to) || (edge.kind !== "flow" && flowIds.has(edge.to))));
     return {
       title: typeof parsed.title === "string" && parsed.title.trim() ? parsed.title.trim() : undefined,
       revision: typeof parsed.revision === "number" && Number.isFinite(parsed.revision) ? Math.max(0, Math.floor(parsed.revision)) : undefined,
