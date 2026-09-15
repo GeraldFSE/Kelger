@@ -77,7 +77,7 @@ type GraphCanvasProps = {
   /** A causal arrow's curvature handle was dragged. */
   onEdgeCurveChange?: (id: string, curve: number) => void;
   /** Live slider simulation: sliders under constants, sparklines on every computed element. */
-  synthesim?: { overrides: Record<string, number>; series: Record<string, number[]>; onSlide: (id: string, value: number) => void; range: (value: number) => SliderRange };
+  synthesim?: { overrides: Record<string, number>; series: Record<string, number[]>; onSlide: (id: string, value: number) => void; ranges: Record<string, SliderRange> };
 };
 
 type SystemNodeData = {
@@ -279,13 +279,19 @@ function SynthesimOverlay({ nodes, edges, valveCenters, synthesim }: { nodes: Gr
     <>
       {nodes.map((node) => {
         const value = synthesim.overrides[node.id];
-        if (value === undefined) return null;
-        const { width, height } = getNodeLayout(node);
-        const range = synthesim.range(value);
+        const range = synthesim.ranges[node.id];
+        if (value === undefined || !range) return null;
+        const { width: nodeWidth, height } = getNodeLayout(node);
+        const width = Math.max(150, nodeWidth);
         return (
           <div key={`slider-${node.id}`} className="synthesim-slider" style={{ left: node.x - width / 2, top: node.y + height / 2 + 6, width }} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}>
             <input type="range" min={range.min} max={range.max} step={range.step} value={value} aria-label={`${node.label} slider`} aria-valuetext={`${format(value)}${node.units ? ` ${node.units}` : ""}`} onChange={(event) => synthesim.onSlide(node.id, Number(event.target.value))} onKeyDown={(event) => event.stopPropagation()} />
-            <span className="synthesim-slider-value"><strong>{format(value)}</strong>{node.units ? <small> {node.units}</small> : null}</span>
+            {/* Vensim layout: range ends beneath the track, the current value and units centred between them. */}
+            <div className="synthesim-slider-scale" aria-hidden="true">
+              <span>{format(range.min)}</span>
+              <span className="synthesim-slider-value"><strong>{format(value)}</strong>{node.units ? <small>{node.units}</small> : null}</span>
+              <span>{format(range.max)}</span>
+            </div>
           </div>
         );
       })}
