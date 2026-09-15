@@ -25,8 +25,21 @@ const utility = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(process.env.SITE_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "http://localhost:3000")),
   title: "Nodal | Systems Thinking",
   description: "A research prototype investigating when and how AI should support Systems Dynamics modelling.",
+  robots: { index: false, follow: false },
+  openGraph: {
+    type: "website",
+    siteName: "Nodal",
+    title: "Nodal | Systems Thinking",
+    description: "Build models. Explore connections. See systems change.",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Nodal | Systems Thinking",
+    description: "Build models. Explore connections. See systems change.",
+  },
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

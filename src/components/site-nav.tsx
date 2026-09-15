@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { BarChart3, FolderOpen, Home, LogOut, Shield, UserRound } from "lucide-react";
 
 import { useAuth } from "@/app/providers";
+import { useAdminAccess } from "@/lib/admin-access";
 import { BrandMark } from "@/components/brand-mark";
 import { PresenceAvatarGlyph } from "@/components/presence-avatar";
 import { Button } from "@/components/ui/button";
@@ -16,6 +17,7 @@ type SiteNavProps = {
 
 export function UserMenu() {
   const { user, signOut } = useAuth();
+  const isAdmin = useAdminAccess();
 
   if (!user) return null;
 
@@ -41,8 +43,8 @@ export function UserMenu() {
         <DropdownMenuItem asChild><Link href="/"><Home aria-hidden="true" size={15} strokeWidth={1.8} />Landing page</Link></DropdownMenuItem>
         <DropdownMenuItem asChild><Link href="/studio"><FolderOpen aria-hidden="true" size={15} strokeWidth={1.8} />Projects</Link></DropdownMenuItem>
         <DropdownMenuItem asChild><Link href="/account"><UserRound aria-hidden="true" size={15} strokeWidth={1.8} />Account</Link></DropdownMenuItem>
-        <DropdownMenuItem asChild><Link href="/account/analytics"><BarChart3 aria-hidden="true" size={15} strokeWidth={1.8} />Analytics</Link></DropdownMenuItem>
-        <DropdownMenuItem asChild><Link href="/admin"><Shield aria-hidden="true" size={15} strokeWidth={1.8} />Admin</Link></DropdownMenuItem>
+        {isAdmin ? <DropdownMenuItem asChild><Link href="/admin/analytics"><BarChart3 aria-hidden="true" size={15} strokeWidth={1.8} />Study analytics</Link></DropdownMenuItem> : null}
+        {isAdmin ? <DropdownMenuItem asChild><Link href="/admin"><Shield aria-hidden="true" size={15} strokeWidth={1.8} />Admin</Link></DropdownMenuItem> : null}
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => void handleSignOut()}><LogOut aria-hidden="true" size={15} strokeWidth={1.8} />Sign out</DropdownMenuItem>
       </DropdownMenuContent>
@@ -64,19 +66,15 @@ export function SiteNav({ studio = false }: SiteNavProps) {
           <span className="brand-kicker">NODAL</span>
         </Link>
 
-        <span className="site-nav-context">{studio ? "Projects" : "Research"}</span>
-
-        <nav className="site-nav-links" aria-label={studio ? "Project navigation" : "Research navigation"}>
+        <nav className="site-nav-links" aria-label={studio ? "Project navigation" : "Site navigation"}>
           {studio ? (
             <>
               <Link className={pathname.startsWith("/studio") ? "is-active" : undefined} href="/studio">Projects</Link>
-              <Link href="/#research">Research</Link>
             </>
           ) : (
             <>
               <a className="is-active" href="#main-content">Overview</a>
-              <a href="#research">Research</a>
-              <a href="#tracks">Three conditions</a>
+              <Link href="/studio">Studio</Link>
             </>
           )}
         </nav>

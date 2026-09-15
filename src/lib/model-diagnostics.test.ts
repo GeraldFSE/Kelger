@@ -135,6 +135,12 @@ describe("normalizeDiagnostics", () => {
       { code: "simulation_error", severity: "error", message: "Demand: Division by zero at time 3.", nodeIds: [], linkIds: [] },
     ]);
   });
+
+  it("associates simulation errors with their model elements", () => {
+    const nodes = [node("inventory", "stock", { initialValue: 10 }), node("supplier", "cloud")];
+    const edges: GraphEdge[] = [{ id: "deliveries", from: "supplier", to: "inventory", kind: "flow", label: "Deliveries", equation: "demand" }];
+    expect(simulationErrorDiagnostics(["Deliveries: Unknown variable demand at time 0."], nodes, edges)[0]).toMatchObject({ linkIds: ["deliveries"], nodeIds: [] });
+  });
 });
 
 describe("inferDiagramMode", () => {

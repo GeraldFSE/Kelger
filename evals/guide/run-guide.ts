@@ -1,4 +1,5 @@
 import { phraseWithProvider, type AIProviderConfig, type ChatMessage } from "@/lib/ai-provider";
+import { CONTEXT_BUDGET, prepareGuideContext, type PreparedContext } from "@/lib/assistant-context";
 import { filterHighlightIds, normalizeGuideRequest, type GuideFailureStage, type GuideRequest, type GuideSource } from "@/lib/guide";
 import { checkLeak } from "@/lib/guide-leak";
 import { buildGuideMessages, GUIDE_RESPONSE_SCHEMA, GUIDE_SCHEMA_NAME, parseGuideReply, type GuideReply } from "@/lib/guide-prompt";
@@ -18,7 +19,7 @@ import type { EvalScenario } from "./scenarios";
  */
 
 export type GuideRunResult = {
-  stage: "ok" | GuideFailureStage;
+  stage: "ok" | GuideFailureStage | "budget";
   detail: string | null;
   request: GuideRequest;
   diagnostics: Diagnostic[];
@@ -31,6 +32,8 @@ export type GuideRunResult = {
   provider: GuideSource | null;
   model: string | null;
   latencyMs: number;
+  /** The route's context-window bookkeeping (estimated tokens, compaction), returned to the client as `context`. */
+  context: PreparedContext;
 };
 
 export type RunGuideOptions = {
@@ -61,16 +64,22 @@ export function scenarioRequestBody(scenario: EvalScenario) {
 }
 
 export async function runGuide(scenario: EvalScenario, options: RunGuideOptions = {}): Promise<GuideRunResult> {
-  const request = normalizeGuideRequest(scenarioRequestBody(scenario));
-  if (!request) throw new Error(`Scenario ${scenario.id} does not produce a valid guide request`);
+  const normalized = normalizeGuideRequest(scenarioRequestBody(scenario));
+  if (!normalized) throw new Error(`Scenario ${scenario.id} does not produce a valid guide request`);
 
-  const diagnostics = collectDiagnostics(request);
+  // Same order as the route: diagnostics, then context preparation (which may compact long histories), then the prompt.
+  const diagnostics = collectDiagnostics(normalized);
+  const prepared = prepareGuideContext(normalized, diagnostics);
+  const request = prepared.request;
   const messages = buildGuideMessages(request, diagnostics);
-  const base = { request, diagnostics, messages, rawText: null, rawReply: null, message: null, highlightNodeIds: [], highlightLinkIds: [] };
+  const base = { request, diagnostics, messages, context: prepared.context, rawText: null, rawReply: null, message: null, highlightNodeIds: [], highlightLinkIds: [] };
+  if (prepared.context.estimatedTokens > CONTEXT_BUDGET) {
+    return { ...base, stage: "budget", detail: `estimated ${prepared.context.estimatedTokens} tokens exceeds the ${CONTEXT_BUDGET} budget`, provider: null, model: null, latencyMs: 0 };
+  }
 
   const startedAt = performance.now();
   const phrased = await phraseWithProvider(
-    { messages, format: { type: "json", name: GUIDE_SCHEMA_NAME, schema: GUIDE_RESPONSE_SCHEMA }, maxTokens: 260, temperature: options.temperature },
+    { messages, format: { type: "json", name: GUIDE_SCHEMA_NAME, schema: GUIDE_RESPONSE_SCHEMA }, maxTokens: 260, contextTokens: CONTEXT_BUDGET, temperature: options.temperature },
     { config: options.config, fetchImpl: options.fetchImpl },
   );
   const latencyMs = Math.round(performance.now() - startedAt);

@@ -28,22 +28,13 @@ export type StudyUser = {
   lastSeenAt: string;
 };
 
-export type StudyUserAssignment = {
-  userId: string;
-  condition: StudyCondition;
-  updatedAt: string;
-};
-
 type StudyConfig = {
-  defaultCondition: StudyCondition;
   assignments: Record<string, StudyAssignment>;
-  userAssignments: Record<string, StudyUserAssignment>;
   users: Record<string, StudyUser>;
 };
 
 const STUDY_CONFIG_KEY = "utc2704:study-config";
 const DEFAULT_CONDITION: StudyCondition = "no_ai";
-export const DEFAULT_USER_CONDITION: StudyCondition = "no_ai";
 export const DEFAULT_TASK_VERSION = "inventory-v1";
 export const DEFAULT_TEAM_ID = "pilot-team";
 
@@ -51,21 +42,21 @@ export const STUDY_ENVIRONMENTS: readonly StudyEnvironment[] = [
   {
     id: "no_ai",
     label: "No AI",
-    description: "The collaborative editor, validation, and simulation are available without AI support.",
+    description: "Every user starts here. The collaborative editor, validation, and simulation are available without AI support.",
     support: "No AI support",
     test: "Baseline modelling and Systems Thinking performance.",
   },
   {
     id: "external_ai",
     label: "External AI",
-    description: "The same tool is used alongside ordinary ChatGPT in a separate window.",
+    description: "Provisioned for a project alongside ordinary ChatGPT in a separate window.",
     support: "Separate ChatGPT access",
     test: "Whether generic AI access improves modelling performance.",
   },
   {
     id: "integrated_ai",
     label: "Integrated AI",
-    description: "A model-aware assistant uses live graph context and can highlight relevant elements.",
+    description: "Provisioned for a project with a model-aware assistant using live graph context.",
     support: "Model-aware guidance",
     test: "Whether live context and visual grounding add value beyond ChatGPT.",
   },
@@ -91,19 +82,8 @@ function parseAssignment(value: unknown): StudyAssignment | null {
   };
 }
 
-function parseUserAssignment(value: unknown): StudyUserAssignment | null {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
-  const assignment = value as Partial<StudyUserAssignment>;
-  if (typeof assignment.userId !== "string" || !assignment.userId.trim() || !isCondition(assignment.condition) || typeof assignment.updatedAt !== "string") return null;
-  return { userId: assignment.userId, condition: assignment.condition, updatedAt: assignment.updatedAt };
-}
-
 function isAssignment(value: unknown): value is StudyAssignment {
   return parseAssignment(value) !== null;
-}
-
-function isUserAssignment(value: unknown): value is StudyUserAssignment {
-  return parseUserAssignment(value) !== null;
 }
 
 function isStudyUser(value: unknown): value is StudyUser {
@@ -121,7 +101,7 @@ function isStudyUser(value: unknown): value is StudyUser {
 }
 
 function emptyConfig(): StudyConfig {
-  return { defaultCondition: DEFAULT_CONDITION, assignments: {}, userAssignments: {}, users: {} };
+  return { assignments: {}, users: {} };
 }
 
 function readConfig(): StudyConfig {
@@ -136,19 +116,11 @@ function readConfig(): StudyConfig {
         return assignment ? [[key, assignment]] : [];
       }))
       : {};
-    const userAssignments = parsed.userAssignments && typeof parsed.userAssignments === "object" && !Array.isArray(parsed.userAssignments)
-      ? Object.fromEntries(Object.entries(parsed.userAssignments as Record<string, unknown>).flatMap(([key, value]) => {
-        const assignment = parseUserAssignment(value);
-        return assignment ? [[key, assignment]] : [];
-      }))
-      : {};
     const users = parsed.users && typeof parsed.users === "object" && !Array.isArray(parsed.users)
       ? Object.fromEntries(Object.entries(parsed.users).filter(([, user]) => isStudyUser(user)))
       : {};
     return {
-      defaultCondition: isCondition(parsed.defaultCondition) ? parsed.defaultCondition : DEFAULT_CONDITION,
       assignments,
-      userAssignments,
       users,
     };
   } catch {
@@ -170,30 +142,9 @@ export function getStudyEnvironment(condition: StudyCondition) {
   return STUDY_ENVIRONMENTS.find((environment) => environment.id === condition) ?? STUDY_ENVIRONMENTS[0];
 }
 
-export function getDefaultStudyCondition() {
-  return readConfig().defaultCondition;
-}
-
-export function setDefaultStudyCondition(condition: StudyCondition) {
-  if (!isCondition(condition)) return;
-  const config = readConfig();
-  writeConfig({ ...config, defaultCondition: condition });
-}
-
 export function getStudyAssignment(sessionId: string) {
   const assignment = readConfig().assignments[sessionId];
   return assignment && isAssignment(assignment) ? assignment : null;
-}
-
-export function getStudyUserAssignment(userId: string) {
-  const assignment = readConfig().userAssignments[userId];
-  return assignment && isUserAssignment(assignment) ? assignment : null;
-}
-
-export function listStudyUserAssignments() {
-  return Object.values(readConfig().userAssignments)
-    .filter(isUserAssignment)
-    .sort((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt));
 }
 
 export function rememberStudyUser(user: { id: string; email: string; name: string; avatar: PresenceAvatarId; color: string; lastSeenAt?: string }) {
@@ -218,37 +169,12 @@ export function listStudyUsers() {
     .sort((left, right) => Date.parse(right.lastSeenAt) - Date.parse(left.lastSeenAt) || left.name.localeCompare(right.name));
 }
 
-export function setStudyUserAssignment(userId: string, condition: StudyCondition) {
-  const cleanUserId = userId.trim();
-  if (!cleanUserId || !isCondition(condition)) return null;
-  const config = readConfig();
-  const assignment: StudyUserAssignment = {
-    userId: cleanUserId,
-    condition,
-    updatedAt: new Date().toISOString(),
-  };
-  writeConfig({
-    ...config,
-    userAssignments: { ...config.userAssignments, [cleanUserId]: assignment },
-  });
-  return assignment;
-}
-
-export function clearStudyUserAssignment(userId: string) {
-  const config = readConfig();
-  if (!config.userAssignments[userId]) return;
-  const userAssignments = { ...config.userAssignments };
-  delete userAssignments[userId];
-  writeConfig({ ...config, userAssignments });
-}
-
-export function getStudyCondition(sessionId: string, userId?: string): StudyCondition {
-  if (userId) {
-    const userAssignment = getStudyUserAssignment(userId);
-    if (userAssignment) return userAssignment.condition;
-    if (!getStudyAssignment(sessionId)) return DEFAULT_USER_CONDITION;
-  }
+export function getStudyCondition(sessionId: string, _userId?: string): StudyCondition {
   return getStudyAssignment(sessionId)?.condition ?? getDefaultStudyCondition();
+}
+
+export function getDefaultStudyCondition() {
+  return DEFAULT_CONDITION;
 }
 
 export function listStudyAssignments() {

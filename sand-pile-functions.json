@@ -1,0 +1,15 @@
+{
+  "format": "utc2704-session",
+  "version": 1,
+  "title": "Sand piles — STEP and LOOKUP",
+  "nodes": [
+    { "id": "step-source", "label": "Sand supply", "kind": "cloud", "x": 300, "y": 300, "detail": "External source" },
+    { "id": "step-sand", "label": "Step sand pile", "kind": "stock", "x": 650, "y": 300, "initialValue": 0, "units": "kg", "detail": "10 kg/day initially; 20 kg/day from day 5. At day 10: 150 kg; day 24: 430 kg." },
+    { "id": "lookup-source", "label": "Variable supply", "kind": "cloud", "x": 300, "y": 600, "detail": "External source" },
+    { "id": "lookup-sand", "label": "Lookup sand pile", "kind": "stock", "x": 650, "y": 600, "initialValue": 0, "units": "kg", "detail": "Supply interpolates (0,0), (5,20), (10,10). Euler step 1: day 5 = 40 kg; day 10 = 120 kg; day 24 = 260 kg." }
+  ],
+  "edges": [
+    { "id": "step-supply", "from": "step-source", "to": "step-sand", "kind": "flow", "label": "Step supply", "equation": "10 + STEP(10, 5)", "units": "kg/day" },
+    { "id": "lookup-supply", "from": "lookup-source", "to": "lookup-sand", "kind": "flow", "label": "Lookup supply", "equation": "WITH LOOKUP(TIME, ((0, 0), (5, 20), (10, 10)))", "units": "kg/day" }
+  ]
+}

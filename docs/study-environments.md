@@ -22,7 +22,7 @@ All conditions use the same inventory task, project editor, collaborators, diagn
 | `external_ai` | Simfella plus ordinary ChatGPT in a separate window. In the first pilot, learners do not provide model files or screenshots to ChatGPT. | Tests generic external AI access. |
 | `integrated_ai` | Simfella's server-side guide route receives bounded model context and can return concise guidance plus node/link targets for visual highlighting. Phrasing uses OpenAI, with Ollama as the local no-key fallback. | Tests model-aware integration against both baselines. |
 
-Study assignments are team-level: `sessionId`, `teamId`, `condition`, `taskVersion`, and `assignedAt`. An explicit project assignment is the default for that project; users without an explicit project assignment start in the `no_ai` control condition. A user override is available for facilitator testing, but must not silently split one team across conditions.
+Study assignments are project-level: `sessionId`, `teamId`, `condition`, `taskVersion`, and `assignedAt`. Users always start in the `no_ai` control condition. An externally provisioned project assignment overrides that baseline for every user in the project; there is no user-level override path, so one project cannot silently split its participants across conditions.
 
 ## What the product must expose
 
@@ -38,7 +38,7 @@ Study assignments are team-level: `sessionId`, `teamId`, `condition`, `taskVersi
 
 ## Integrated AI boundary
 
-The MVP guide is a single-prompt chat flow. The browser sends the learner's question (or none for `Next step` / a simulation run), the newest six chat turns, and the live model; the server recomputes structured diagnostics (generic plus the server-only task key for the assigned `taskVersion`) and builds `[system, ...history, user]`, where the user message carries the question, the inferred diagram mode (CLD or SFD) with a one-line brief for that level, the two most important current findings ranked task-key first (or a statement that nothing is wrong plus any tip to relay) with an instruction to paraphrase rather than recite them, the guide's own previous reply quoted so a follow-up says something new, a request to compare the latest run with the learner's prediction when both exist, and a bounded JSON view of nodes (with the learner's short note on each), links, equations, a one-line shape summary, diagnostics, prediction, and recent simulation runs (`src/lib/guide-prompt.ts`). The fixed system prompt (`mvp-chat-v2`) answers concept questions before applying the step rule, asks for one useful step at a time naming elements by their exact label and ending with a question where natural, forbids the complete model, the exact equation, or a list of steps, and requires a JSON reply of `message`, `highlightNodeIds`, `highlightLinkIds`. `pnpm eval` measures these behaviours (`evals/README.md`).
+The MVP guide is a single-prompt chat flow. The browser sends the learner's question (or none for `Next step` / a simulation run), the newest six chat turns, and the live model; the server recomputes structured diagnostics (generic plus the server-only task key for the assigned `taskVersion`) and builds `[system, ...history, user]`, where the user message carries the question, the inferred diagram mode (CLD or SFD) with a one-line brief for that level, the two most important current findings ranked task-key first (or a statement that nothing is wrong plus any tip to relay) with an instruction to paraphrase rather than recite them, the guide's own previous reply quoted so a follow-up says something new, a request to compare the latest run with the learner's prediction when both exist, and a bounded JSON view of nodes (with the learner's short note on each), links, equations, a one-line shape summary, diagnostics, prediction, and recent simulation runs (`src/lib/guide-prompt.ts`). The fixed system prompt (`mvp-chat-v3`) answers concept questions before applying the step rule, asks for one useful step at a time naming elements by their exact label and ending with a question where natural, forbids the complete model, the exact equation, or a list of steps, and requires a JSON reply of `message`, `highlightNodeIds`, `highlightLinkIds`. `pnpm eval` measures these behaviours (`evals/README.md`).
 
 There is no deterministic policy ladder, rung, or escalation in the MVP: the model decides what to say within those rules. `src/lib/guide-leak.ts` then rejects a written-out equation, a numbered step list, or the task key's required links and equation shapes, returning the neutral `AI_UNAVAILABLE` error with no retry and no substitute text. Highlight IDs are filtered against the submitted model on the server and against the live model in the browser, so a reply can never point at an element that no longer exists (`AI-08`). The Guide panel shows the highlighted names as text and offers `Focus on canvas` and `Clear highlight`; the thread is bounded to twelve turns and cleared on a condition change. Direct answer-key requests are flagged in the trace for analysis rather than routed differently.
 
@@ -48,12 +48,11 @@ Provider selection is server-side (`src/lib/ai-provider.ts`): `AI_PROVIDER=auto`
 
 The local `/admin` console is a development seam. It lets a facilitator:
 
-1. choose the default condition;
-2. assign a condition to a project;
-3. optionally apply a user override for routing tests;
-4. inspect users, projects, and local readiness summaries.
+1. inspect the No AI participant baseline;
+2. provision a condition for a project;
+3. inspect projects and local readiness summaries.
 
-The current prototype stores this in browser `localStorage` and therefore only knows about accounts on the same browser. Before participant use, move the user directory, assignments, consent, and research events to authenticated InsForge tables with facilitator-only writes, RLS, revisions, and an audit trail.
+The current prototype stores this in browser `localStorage` and therefore only knows about projects on the same browser. Before participant use, move project provisioning, consent, and research events to authenticated InsForge tables with facilitator-only writes, RLS, revisions, and an audit trail.
 
 ```mermaid
 flowchart LR

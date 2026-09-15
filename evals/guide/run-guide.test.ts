@@ -47,6 +47,7 @@ describe("runGuide mirrors POST /api/intervention", () => {
       highlightLinkIds: result.highlightLinkIds,
       source: result.provider,
       model: result.model,
+      context: result.context,
     }).toEqual(routeBody);
   });
 

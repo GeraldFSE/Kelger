@@ -7,6 +7,9 @@ import { MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
 
 import { useAuth } from "@/app/providers";
+import { useAdminAccess } from "@/lib/admin-access";
+import { CloudProjectList } from "@/components/studio/cloud-project-list";
+import { cloudRpc } from "@/lib/cloud-projects";
 import { SiteNav } from "@/components/site-nav";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -63,8 +66,7 @@ function SessionGraphPreview({ session }: { session: LocalSession }) {
   if (!previewNodes.length) {
     return (
       <div className="session-preview session-preview--empty" aria-hidden="true">
-        <span className="session-preview-empty-mark">Empty</span>
-        <span>Blank canvas</span>
+        <span className="session-preview-empty-label">Blank canvas</span>
       </div>
     );
   }
@@ -151,6 +153,9 @@ function SessionCard({ session, onPrivacyChange, onDelete }: { session: LocalSes
             </DropdownMenu>
           </div>
         </div>
+        <p className="session-card-creator">
+          {session.createdBy?.name?.trim() ? <>Created by <span>{session.createdBy.name}</span></> : "Creator not recorded"}
+        </p>
         <div className="session-card-meta">
           <span>{session.nodeCount} {session.nodeCount === 1 ? "node" : "nodes"}</span>
           <span className="session-card-meta-dot" />
@@ -168,7 +173,9 @@ function SessionCard({ session, onPrivacyChange, onDelete }: { session: LocalSes
 }
 
 export function StudioEntry() {
-  const { user } = useAuth();
+  const { user, backendEnabled } = useAuth();
+  const isAdmin = useAdminAccess();
+  const [creating, setCreating] = useState(false);
   const router = useRouter();
   const [sessions, setSessions] = useState<LocalSession[]>([]);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -186,7 +193,7 @@ export function StudioEntry() {
     setIsCreateOpen(true);
   }
 
-  function createProject(event: FormEvent<HTMLFormElement>) {
+  async function createProject(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const title = projectTitle.trim();
     if (!title) {
@@ -199,6 +206,15 @@ export function StudioEntry() {
     }
 
     const sessionId = createProjectId();
+    if (backendEnabled) {
+      setCreating(true);
+      try {
+        await cloudRpc("studio_create_project", { project_id: sessionId, project_title: title });
+        router.push("/studio/" + sessionId);
+      } catch (error) { setProjectTitleError(error instanceof Error ? error.message : "Could not create project."); }
+      finally { setCreating(false); }
+      return;
+    }
     const creator = user ? { id: user.id, name: user.name, email: user.email, avatar: user.avatar, color: user.color } : undefined;
     rememberLocalSession({ sessionId, title, ...(creator ? { createdBy: creator, members: [creator] } : {}) });
     setSessions(listLocalSessions());
@@ -240,9 +256,9 @@ export function StudioEntry() {
             <div>
               <h2 id="session-library-title">Recent projects</h2>
             </div>
-            {sessions.length ? <span className="studio-session-library-note">Stored on this device</span> : null}
+            {!backendEnabled && sessions.length ? <span className="studio-session-library-note">Stored on this device</span> : null}
           </div>
-          {sessions.length ? (
+          {backendEnabled && user ? <CloudProjectList ownerId={user.id} onCreate={openCreateProject} /> : sessions.length ? (
             <div className="session-card-grid">
               {sessions.map((session) => <SessionCard key={session.sessionId} session={session} onPrivacyChange={changePrivacy} onDelete={deleteProject} />)}
             </div>
@@ -285,14 +301,14 @@ export function StudioEntry() {
               <DialogClose asChild>
                 <Button type="button" variant="secondary">Cancel</Button>
               </DialogClose>
-              <Button type="submit" variant="dark">Create project</Button>
+              <Button type="submit" variant="dark" disabled={creating}>{creating ? "Creating…" : "Create project"}</Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
       <footer className="site-footer studio-dashboard-footer">
         <span>Nodal · Systems Thinking education</span>
-        <span className="studio-dashboard-footer-links"><Link href="/admin">Admin console</Link><span>Private by default · works offline</span></span>
+        {isAdmin ? <span className="studio-dashboard-footer-links"><Link href="/admin">Admin console</Link></span> : null}
       </footer>
     </div>
   );

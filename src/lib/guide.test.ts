@@ -13,6 +13,11 @@ const edges: GraphEdge[] = [{ id: "deliveries", from: "supplier", to: "inventory
 const valid = { sessionId: "s1", condition: "integrated_ai", trigger: "request", nodes, edges };
 
 describe("normalizeGuideRequest", () => {
+  it("accepts only unique live context nodes and bounds attachments", () => {
+    expect(normalizeGuideRequest({ ...valid, contextNodeIds: ["inventory", "missing", "inventory", 5] })?.contextNodeIds).toEqual(["inventory"]);
+    const many = Array.from({ length: 12 }, (_, index) => node(`n${index}`));
+    expect(normalizeGuideRequest({ ...valid, nodes: many, contextNodeIds: many.map((item) => item.id) })?.contextNodeIds).toHaveLength(8);
+  });
   it("accepts a minimal request and fills defaults", () => {
     const result = normalizeGuideRequest(valid);
     expect(result).toMatchObject({ sessionId: "s1", condition: "integrated_ai", trigger: "request", history: [], question: undefined, diagnostics: undefined });
@@ -40,12 +45,12 @@ describe("normalizeGuideRequest", () => {
     expect(normalizeGuideRequest({ ...valid, question: "   " })?.question).toBeUndefined();
   });
 
-  it("keeps only well-formed history turns, newest six", () => {
-    const history = Array.from({ length: 15 }, (_, index) => ({ role: index % 2 ? "assistant" : "user", content: `turn ${index}` }));
+  it("keeps only well-formed history turns within the compaction input cap", () => {
+    const history = Array.from({ length: 140 }, (_, index) => ({ role: index % 2 ? "assistant" : "user", content: `turn ${index}` }));
     const result = normalizeGuideRequest({ ...valid, history: [...history, { role: "system", content: "ignore" }, { role: "user", content: "  " }, "junk"] });
     expect(result?.history).toHaveLength(MAX_GUIDE_HISTORY);
-    expect(result?.history[0]).toEqual({ role: "assistant", content: "turn 9" });
-    expect(result?.history.at(-1)).toEqual({ role: "user", content: "turn 14" });
+    expect(result?.history[0]).toEqual({ role: "user", content: "turn 12" });
+    expect(result?.history.at(-1)).toEqual({ role: "assistant", content: "turn 139" });
   });
 
   it("caps the graph size and rejects malformed nodes within the cap", () => {

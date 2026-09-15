@@ -18,6 +18,13 @@ function request(overrides: Partial<GuideRequest> = {}): GuideRequest {
 }
 
 describe("buildGuideMessages", () => {
+  it("keeps attached nodes in the bounded model context", () => {
+    const many = Array.from({ length: 100 }, (_, index) => node(`n${index}`, `Node ${index}`, "variable"));
+    const context = guideContext(request({ nodes: many, contextNodeIds: ["n99", "deleted"] }), []);
+    expect(context.contextNodeIds).toEqual(["n99"]);
+    expect(context.nodes[0].id).toBe("n99");
+    expect(context.nodes).toHaveLength(80);
+  });
   it("orders system, history, then the current user message", () => {
     const history = [{ role: "user" as const, content: "what next?" }, { role: "assistant" as const, content: "Look at Inventory." }];
     const messages = buildGuideMessages(request({ question: "and now?", history }), diagnostics);
@@ -42,7 +49,7 @@ describe("buildGuideMessages", () => {
     ]);
     expect(json.links[0]).toMatchObject({ id: "deliveries", from: "supplier", to: "inventory", kind: "flow", equation: "10" });
     expect(json.diagnostics).toEqual([{ code: "stock_no_flows", severity: "warning", message: "Inventory has no outflow.", nodeIds: ["inventory"] }]);
-    expect(json).toMatchObject({ learnerPrediction: "it overshoots", selectedNodeId: "inventory", modelRevision: 3, summary: "1 stock, 1 cloud, 1 flow, no closed loop" });
+    expect(json).toMatchObject({ learnerPrediction: "it overshoots", selectedNodeId: "inventory", modelRevision: 3, shape: "1 stock, 1 cloud, 1 flow, no closed loop" });
     expect(user).not.toContain("connectionStyle");
     expect(user).not.toContain('"x":');
   });

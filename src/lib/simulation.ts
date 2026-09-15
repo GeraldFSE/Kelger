@@ -1,8 +1,15 @@
-import { canCreateFlowConnection, type GraphEdge, type GraphNode } from "@/lib/demo-model";
+import { canCreateFlowConnection, isPhysicalFlowConnection, type GraphEdge, type GraphNode } from "@/lib/demo-model";
+import { evaluateTree, expressionReferences, parseExpression, type Expression } from "@/lib/equation";
+import { checkModelDimensions } from "@/lib/dimensions";
+
+export type SimulationMode = "sfd" | "cld";
 
 export type SimulationPoint = {
   time: number;
   values: Record<string, number>;
+  /** The model elements represented by this animation frame. */
+  activeNodeIds?: string[];
+  activeEdgeIds?: string[];
 };
 
 export type SimulationSeries = {
@@ -19,9 +26,14 @@ export type SimulationOptions = {
   parameterValue?: number;
   /** A deterministic global delay, in the model's time units. */
   delay?: number;
+  /** The first time point in the global simulation window. */
+  startTime?: number;
+  /** If omitted, infer a single time unit from declared model units. */
+  timeUnit?: string;
 };
 
 export type SimulationResult = {
+  mode: SimulationMode;
   points: SimulationPoint[];
   series: SimulationSeries[];
   initialUsers: number;
@@ -34,260 +46,28 @@ export type SimulationResult = {
   errors: string[];
 };
 
-type Token =
-  | { kind: "number"; value: number }
-  | { kind: "identifier" | "operator"; value: string }
-  | { kind: "leftParen" | "rightParen" | "comma" };
-
-const OPERATOR_PRECEDENCE: Record<string, number> = {
-  "<": 1,
-  ">": 1,
-  "<=": 1,
-  ">=": 1,
-  "=": 1,
-  "<>": 1,
-  "+": 2,
-  "-": 2,
-  "*": 3,
-  "/": 3,
-  "^": 4,
-};
-
 export function normalizeIdentifier(value: string) {
   return value.trim().replace(/[^a-zA-Z0-9_]+/g, "_").replace(/^_+|_+$/g, "").toLowerCase();
 }
 
 const BUILTIN_IDENTIFIERS = new Set(["time", "dt", "time_step"]);
-
 export type ExpressionCheck =
   | { ok: true; references: string[] }
   | { ok: false; error: string; references: string[]; unknownReferences: string[] };
 
-/**
- * Statically checks an equation without running the model: reports syntax
- * problems and any referenced name that is not in `knownNames`. Values are
- * not evaluated, so a valid equation with a runtime issue (division by zero)
- * still passes here and is reported by the simulation run instead.
- */
 export function checkExpression(expression: string, knownNames: Iterable<string>): ExpressionCheck {
+  let tree: Expression;
+  try { tree = parseExpression(expression); }
+  catch (error) { return { ok: false, error: error instanceof Error ? error.message : "Invalid equation", references: [], unknownReferences: [] }; }
+  const references = expressionReferences(tree).filter((name) => !BUILTIN_IDENTIFIERS.has(name));
   const known = new Set([...knownNames].map(normalizeIdentifier));
-  let tokens: Token[];
-  try {
-    tokens = tokenize(expression.replace(/[×·]/g, "*").replace(/[÷]/g, "/").replace(/[−–—]/g, "-"));
-  } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : "Equation could not be read", references: [], unknownReferences: [] };
-  }
-  const references: string[] = [];
-  for (let index = 0; index < tokens.length; index += 1) {
-    const token = tokens[index];
-    if (token.kind !== "identifier" || tokens[index + 1]?.kind === "leftParen") continue;
-    const name = normalizeIdentifier(token.value);
-    if (!BUILTIN_IDENTIFIERS.has(name) && !references.includes(name)) references.push(name);
-  }
   const unknownReferences = references.filter((name) => !known.has(name));
-  if (!tokens.length) return { ok: false, error: "Expression is empty", references, unknownReferences };
-
-  // Evaluate against neutral values so parse errors surface without needing real data.
-  const values = new Map<string, number>([["time", 0], ["dt", 1], ["time_step", 1]]);
-  for (const name of references) values.set(name, 1);
-  try {
-    evaluateExpression(expression, values);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Equation could not be read";
-    // Runtime-only failures are not syntax problems for a static check.
-    if (!/division by zero|non-finite|LOOKUP/i.test(message)) return { ok: false, error: message, references, unknownReferences };
-  }
-  if (unknownReferences.length) {
-    return { ok: false, error: `Unknown variable “${unknownReferences[0]}”`, references, unknownReferences };
-  }
+  if (unknownReferences.length) return { ok: false, error: `Unknown variable “${unknownReferences[0]}”`, references, unknownReferences };
   return { ok: true, references };
 }
 
-function tokenize(expression: string) {
-  const tokens: Token[] = [];
-  let index = 0;
-
-  while (index < expression.length) {
-    const character = expression[index];
-    if (/\s/.test(character)) {
-      index += 1;
-      continue;
-    }
-
-    const numberMatch = expression.slice(index).match(/^(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?/i);
-    if (numberMatch) {
-      const value = Number(numberMatch[0]);
-      if (!Number.isFinite(value)) throw new Error("Number is outside the supported range");
-      tokens.push({ kind: "number", value });
-      index += numberMatch[0].length;
-      continue;
-    }
-
-    const identifierMatch = expression.slice(index).match(/^[a-zA-Z_][a-zA-Z0-9_]*/);
-    if (identifierMatch) {
-      tokens.push({ kind: "identifier", value: identifierMatch[0] });
-      index += identifierMatch[0].length;
-      continue;
-    }
-
-    const twoCharacterOperator = expression.slice(index, index + 2);
-    if (["<=", ">=", "<>", "!=", "=="].includes(twoCharacterOperator)) {
-      tokens.push({ kind: "operator", value: twoCharacterOperator === "==" ? "=" : twoCharacterOperator === "!=" ? "<>" : twoCharacterOperator });
-      index += 2;
-      continue;
-    }
-    if (Object.hasOwn(OPERATOR_PRECEDENCE, character)) {
-      tokens.push({ kind: "operator", value: character });
-      index += 1;
-      continue;
-    }
-    if (character === "(") tokens.push({ kind: "leftParen" });
-    else if (character === ")") tokens.push({ kind: "rightParen" });
-    else if (character === ",") tokens.push({ kind: "comma" });
-    else throw new Error(`Unsupported character “${character}”`);
-    index += 1;
-  }
-
-  return tokens;
-}
-
-function evaluateExpression(expression: string, values: Map<string, number>) {
-  const tokens = tokenize(expression.replace(/[×·]/g, "*").replace(/[÷]/g, "/").replace(/[−–—]/g, "-"));
-  let cursor = 0;
-
-  function peek() {
-    return tokens[cursor];
-  }
-
-  function consume() {
-    const token = tokens[cursor];
-    cursor += 1;
-    return token;
-  }
-
-  function expect(kind: Token["kind"]) {
-    const token = consume();
-    if (!token || token.kind !== kind) throw new Error("Unexpected end of expression");
-    return token;
-  }
-
-  function applyFunction(name: string, args: number[]) {
-    const normalizedName = name.toLowerCase();
-    if (normalizedName === "min" && args.length > 0) return Math.min(...args);
-    if (normalizedName === "max" && args.length > 0) return Math.max(...args);
-    if (normalizedName === "abs" && args.length === 1) return Math.abs(args[0]);
-    if (normalizedName === "sqrt" && args.length === 1) return Math.sqrt(args[0]);
-    if ((normalizedName === "ln" || normalizedName === "log") && args.length === 1) return Math.log(args[0]);
-    if (normalizedName === "exp" && args.length === 1) return Math.exp(args[0]);
-    if (normalizedName === "sin" && args.length === 1) return Math.sin(args[0]);
-    if (normalizedName === "cos" && args.length === 1) return Math.cos(args[0]);
-    if (normalizedName === "tan" && args.length === 1) return Math.tan(args[0]);
-    if (normalizedName === "if" && args.length === 3) return args[0] !== 0 ? args[1] : args[2];
-    if (normalizedName === "step" && args.length === 2) return (values.get("time") ?? 0) >= args[1] ? args[0] : 0;
-    if (normalizedName === "ramp" && args.length >= 1 && args.length <= 2) {
-      const start = args[1] ?? 0;
-      return Math.max(0, (values.get("time") ?? 0) - start) * args[0];
-    }
-    if (normalizedName === "lookup" && args.length >= 5) {
-      const target = args[0];
-      const pairs = args.slice(1);
-      if (pairs.length % 2 !== 0) throw new Error("LOOKUP needs matching x and y values");
-      const midpoint = pairs.length / 2;
-      const xs = pairs.slice(0, midpoint);
-      const ys = pairs.slice(midpoint);
-      for (let index = 1; index < xs.length; index += 1) {
-        if (xs[index - 1] >= xs[index]) throw new Error("LOOKUP x values must increase");
-      }
-      if (target <= xs[0]) return ys[0];
-      if (target >= xs.at(-1)!) return ys.at(-1)!;
-      for (let index = 0; index < xs.length - 1; index += 1) {
-        if (target <= xs[index + 1]) {
-          const proportion = (target - xs[index]) / (xs[index + 1] - xs[index]);
-          return ys[index] + proportion * (ys[index + 1] - ys[index]);
-        }
-      }
-    }
-    throw new Error(`Unsupported function or argument count: ${name}`);
-  }
-
-  function parsePrimary(): number {
-    const token = peek();
-    if (!token) throw new Error("Expected a value");
-    if (token.kind === "operator" && (token.value === "+" || token.value === "-")) {
-      consume();
-      const value = parsePrimary();
-      return token.value === "-" ? -value : value;
-    }
-    if (token.kind === "number") {
-      consume();
-      return token.value;
-    }
-    if (token.kind === "leftParen") {
-      consume();
-      const value = parseBinary(0);
-      expect("rightParen");
-      return value;
-    }
-    if (token.kind === "identifier") {
-      consume();
-      if (peek()?.kind !== "leftParen") {
-        const key = normalizeIdentifier(token.value);
-        const value = values.get(key);
-        if (value === undefined) throw new Error(`Unknown variable “${token.value}”`);
-        return value;
-      }
-      consume();
-      const args: number[] = [];
-      if (peek()?.kind !== "rightParen") {
-        while (true) {
-          args.push(parseBinary(0));
-          if (peek()?.kind !== "comma") break;
-          consume();
-        }
-      }
-      expect("rightParen");
-      return applyFunction(token.value, args);
-    }
-    throw new Error("Expected a number or variable");
-  }
-
-  function applyOperator(operator: string, left: number, right: number) {
-    if (operator === "+") return left + right;
-    if (operator === "-") return left - right;
-    if (operator === "*") return left * right;
-    if (operator === "/") {
-      if (right === 0) throw new Error("Division by zero");
-      return left / right;
-    }
-    if (operator === "^") return left ** right;
-    if (operator === "<") return left < right ? 1 : 0;
-    if (operator === ">") return left > right ? 1 : 0;
-    if (operator === "<=") return left <= right ? 1 : 0;
-    if (operator === ">=") return left >= right ? 1 : 0;
-    if (operator === "=") return left === right ? 1 : 0;
-    if (operator === "<>") return left !== right ? 1 : 0;
-    throw new Error(`Unsupported operator “${operator}”`);
-  }
-
-  function parseBinary(minPrecedence: number): number {
-    let left = parsePrimary();
-    while (true) {
-      const token = peek();
-      if (!token || token.kind !== "operator") break;
-      const precedence = OPERATOR_PRECEDENCE[token.value];
-      if (precedence === undefined || precedence < minPrecedence) break;
-      consume();
-      const right = parseBinary(token.value === "^" ? precedence : precedence + 1);
-      left = applyOperator(token.value, left, right);
-    }
-    return left;
-  }
-
-  if (!tokens.length) throw new Error("Expression is empty");
-  const result = parseBinary(0);
-  if (cursor < tokens.length) throw new Error("Expression has an unexpected token");
-  if (!Number.isFinite(result)) throw new Error("Expression returned a non-finite value");
-  return result;
+export function evaluateExpression(expression: string, values: Map<string, number>) {
+  return evaluateTree(parseExpression(expression), values);
 }
 
 function parseNumeric(value: string | number | undefined) {
@@ -302,8 +82,9 @@ function addNodeValues(values: Map<string, number>, node: GraphNode, value: numb
   values.set(normalizeIdentifier(node.label), value);
 }
 
-function emptyResult(errors: string[] = [], warnings: string[] = []): SimulationResult {
+function emptyResult(errors: string[] = [], warnings: string[] = [], mode: SimulationMode = "sfd"): SimulationResult {
   return {
+    mode,
     points: [],
     series: [],
     initialUsers: 0,
@@ -366,12 +147,18 @@ function validateSimulationModel(nodes: GraphNode[], edges: GraphEdge[]) {
     labels.set(normalizedLabel, label);
   }
 
-  const equationIds = new Set(equationNodes.map((node) => node.id));
-  const dependencies = new Map<string, string[]>(equationNodes.map((node) => [node.id, []]));
-  for (const edge of edges) {
-    if (!equationIds.has(edge.to) || !equationIds.has(edge.from)) continue;
-    if (!nodeMap.has(edge.from) || !nodeMap.has(edge.to) || edge.from === edge.to) continue;
-    dependencies.get(edge.to)?.push(edge.from);
+  const equations = [...equationNodes, ...flowEdges];
+  const equationNames = new Map<string, string>();
+  for (const entity of equations) {
+    equationNames.set(normalizeIdentifier(entity.id), entity.id);
+    equationNames.set(normalizeIdentifier(entity.label ?? entity.id), entity.id);
+  }
+  const dependencies = new Map<string, string[]>();
+  for (const entity of equations) {
+    try {
+      const refs = expressionReferences(parseExpression(entity.equation || ("value" in entity ? entity.value : "") || "0"));
+      dependencies.set(entity.id, refs.flatMap((name) => equationNames.has(name) ? [equationNames.get(name)!] : []));
+    } catch (error) { errors.push(`${entity.label}: ${error instanceof Error ? error.message : "Invalid equation"}.`); }
   }
 
   const sortedIds: string[] = [];
@@ -394,28 +181,96 @@ function validateSimulationModel(nodes: GraphNode[], edges: GraphEdge[]) {
     sortedIds.push(id);
     return valid;
   }
-  for (const node of equationNodes) visit(node.id);
+  for (const node of equations) visit(node.id);
 
   return { errors: [...new Set(errors)], stockNodes, equationNodes, flowEdges, dependencies, sortedIds };
 }
 
+function isCausalLoopModel(nodes: GraphNode[], edges: GraphEdge[]) {
+  // An empty canvas stays on the SFD validation path so the existing
+  // "add a stock" guidance remains useful. Once a model has elements, a
+  // graph made only of variables/loop markers and causal links is a CLD.
+  return nodes.length > 0
+    && nodes.every((node) => node.kind === "variable" || node.kind === "loop")
+    && edges.every((edge) => edge.kind !== "flow");
+}
+
+function simulateCausalLoop(nodes: GraphNode[], edges: GraphEdge[], steps: number, timeStep: number, startTime: number): SimulationResult {
+  const modelNodes = nodes.filter((node) => node.kind !== "loop");
+  const nodeIds = new Set(modelNodes.map((node) => node.id));
+  const causalEdges = edges.filter((edge) => edge.kind !== "flow" && nodeIds.has(edge.from) && nodeIds.has(edge.to));
+  const errors: string[] = [];
+
+  if (modelNodes.length < 2) errors.push("Add at least two variables before running a CLD animation.");
+  if (!causalEdges.length) errors.push("Add at least one causal link before running a CLD animation.");
+  for (const edge of edges.filter((candidate) => candidate.kind !== "flow")) {
+    if (!nodeIds.has(edge.from) || !nodeIds.has(edge.to)) {
+      errors.push(`${edge.label?.trim() || "This causal link"} points to an element that is not part of the CLD.`);
+      continue;
+    }
+    if (!edge.polarity) errors.push(`${edge.label?.trim() || "This causal link"} needs a + or - polarity before the CLD can be animated.`);
+  }
+  if (errors.length) return emptyResult([...new Set(errors)], [], "cld");
+
+  const safeSteps = Math.min(240, Math.max(1, Math.round(steps)));
+  const safeTimeStep = Number.isFinite(timeStep) && timeStep > 0 ? timeStep : 1;
+  const points: SimulationPoint[] = [];
+  for (let step = 0; step <= safeSteps; step += 1) {
+    const edge = causalEdges[step % causalEdges.length];
+    points.push({
+      time: startTime + step * safeTimeStep,
+      values: {},
+      activeNodeIds: [edge.from, edge.to],
+      activeEdgeIds: [edge.id],
+    });
+  }
+
+  return {
+    mode: "cld",
+    points,
+    series: [],
+    initialUsers: 0,
+    finalUsers: 0,
+    peakUsers: 0,
+    netChange: 0,
+    timeStep: safeTimeStep,
+    duration: safeSteps * safeTimeStep,
+    warnings: ["CLD replay is qualitative: it shows causal influence and feedback structure, not numeric forecasts."],
+    errors: [],
+  };
+}
+
 /**
- * Runs the local Simfella-style simulation: validate first, evaluate equations
- * in dependency order, then update each stock with deterministic Euler steps.
+ * Runs the local Simfella-style model animation. SFDs use deterministic Euler
+ * integration. CLDs use a qualitative causal replay because a CLD expresses
+ * signed influence and feedback structure, not accumulated numeric levels.
+ */
+export function simulateModel(nodes: GraphNode[], edges: GraphEdge[], steps = 24, timeStep = 1, options: SimulationOptions = {}): SimulationResult {
+  const safeStartTime = typeof options.startTime === "number" && Number.isFinite(options.startTime) ? options.startTime : 0;
+  if (isCausalLoopModel(nodes, edges)) return simulateCausalLoop(nodes, edges, steps, timeStep, safeStartTime);
+  return simulateStockFlowModel(nodes, edges, steps, timeStep, options);
+}
+
+/**
+ * Runs the stock-and-flow path: validate first, evaluate equations in
+ * dependency order, then update each stock with deterministic Euler steps.
  * A flow → stock connection adds to a stock; a stock → flow connection drains it.
  * Flow-tool connections store the rate on the edge while keeping the canvas free
  * of a separate flow node, like a conventional stock-and-flow diagram.
  */
-export function simulateModel(nodes: GraphNode[], edges: GraphEdge[], steps = 24, timeStep = 1, options: SimulationOptions = {}): SimulationResult {
+function simulateStockFlowModel(nodes: GraphNode[], edges: GraphEdge[], steps = 24, timeStep = 1, options: SimulationOptions = {}): SimulationResult {
   const safeSteps = Math.min(240, Math.max(1, Math.round(steps)));
   const safeTimeStep = Number.isFinite(timeStep) && timeStep > 0 ? timeStep : 1;
+  const safeStartTime = typeof options.startTime === "number" && Number.isFinite(options.startTime) ? options.startTime : 0;
   const validation = validateSimulationModel(nodes, edges);
+  const unitIssues = checkModelDimensions(nodes, edges, options.timeUnit);
+  validation.errors.push(...unitIssues.filter((issue) => issue.severity === "error").map((issue) => issue.message));
   if (validation.errors.length) return emptyResult(validation.errors);
 
   const { stockNodes, equationNodes, flowEdges, sortedIds } = validation;
   const flowNodes = nodes.filter((node) => node.kind === "flow");
   const nodeMap = new Map(nodes.map((node) => [node.id, node]));
-  const warnings: string[] = [];
+  const warnings: string[] = unitIssues.filter((issue) => issue.severity === "warning").map((issue) => issue.message);
   const currentStocks = new Map<string, number>();
   const staticValues = new Map<string, number>();
   const overriddenIds = new Set<string>();
@@ -480,6 +335,16 @@ export function simulateModel(nodes: GraphNode[], edges: GraphEdge[], steps = 24
 
     const flowValues = new Map<string, number>();
     for (const id of sortedIds) {
+      const edge = flowEdges.find((candidate) => candidate.id === id);
+      if (edge) {
+        try {
+          const value = evaluateExpression(edge.equation ?? "", values);
+          values.set(normalizeIdentifier(edge.id), value);
+          values.set(normalizeIdentifier(edge.label ?? edge.id), value);
+          flowValues.set(edge.id, value);
+        } catch (error) { throw new Error(`${edge.label || "Flow"}: ${error instanceof Error ? error.message : "Invalid equation"} at time ${time}.`); }
+        continue;
+      }
       const node = equationNodes.find((candidate) => candidate.id === id);
       if (!node) continue;
       if (overriddenIds.has(node.id)) {
@@ -496,32 +361,22 @@ export function simulateModel(nodes: GraphNode[], edges: GraphEdge[], steps = 24
         throw new Error(`${node.label}: ${detail} at time ${time}.`);
       }
     }
-    for (const edge of flowEdges) {
-      const expression = edge.equation?.trim() || "";
-      try {
-        const value = evaluateExpression(expression, values);
-        addNodeValues(values, { id: edge.id, label: edge.label ?? "Flow", kind: "flow", x: 0, y: 0, detail: "" }, value);
-        flowValues.set(edge.id, value);
-      } catch (error) {
-        const detail = error instanceof Error ? error.message : "equation could not be evaluated";
-        throw new Error(`${edge.label || "Flow"}: ${detail} at time ${time}.`);
-      }
-    }
     return { values, flowValues };
   }
 
   for (let step = 0; step <= safeSteps; step += 1) {
-    const time = step * safeTimeStep;
+    const time = safeStartTime + step * safeTimeStep;
     let evaluated: ReturnType<typeof evaluateEquations>;
     try {
       evaluated = evaluateEquations(time);
     } catch (error) {
       return emptyResult([error instanceof Error ? error.message : "The model could not be evaluated."]);
     }
-    points.push({
+    const point: SimulationPoint = {
       time,
       values: Object.fromEntries([...evaluated.values.entries()].filter(([key]) => key !== "dt" && key !== "time_step")),
-    });
+    };
+    points.push(point);
 
     const appliedFlowValues = new Map<string, number>();
     for (const [flowId, flowValue] of evaluated.flowValues) {
@@ -531,6 +386,32 @@ export function simulateModel(nodes: GraphNode[], edges: GraphEdge[], steps = 24
       appliedFlowValues.set(flowId, delaySteps > 0 && step < delaySteps ? 0 : history[Math.max(0, step - delaySteps)] ?? flowValue);
     }
     flowValuesAtPoint.push(appliedFlowValues);
+    const activeNodeIds = new Set<string>();
+    const activeEdgeIds = new Set<string>();
+    for (const [flowId, flowValue] of appliedFlowValues) {
+      if (Math.abs(flowValue) < 1e-9) continue;
+      const flowEdge = flowEdges.find((edge) => edge.id === flowId);
+      if (flowEdge) {
+        activeEdgeIds.add(flowEdge.id);
+        activeNodeIds.add(flowEdge.from);
+        activeNodeIds.add(flowEdge.to);
+        continue;
+      }
+      const flowNode = flowNodes.find((node) => node.id === flowId);
+      if (!flowNode) continue;
+      activeNodeIds.add(flowNode.id);
+      for (const edge of edges) {
+        const source = nodeMap.get(edge.from);
+        const target = nodeMap.get(edge.to);
+        if (!isPhysicalFlowConnection(source, target)) continue;
+        if (edge.from !== flowNode.id && edge.to !== flowNode.id) continue;
+        activeEdgeIds.add(edge.id);
+        activeNodeIds.add(edge.from);
+        activeNodeIds.add(edge.to);
+      }
+    }
+    point.activeNodeIds = [...activeNodeIds];
+    point.activeEdgeIds = [...activeEdgeIds];
     if (step === safeSteps) break;
 
     for (const stock of stockNodes) {
@@ -568,6 +449,7 @@ export function simulateModel(nodes: GraphNode[], edges: GraphEdge[], steps = 24
   const peakUsers = primarySeries.length ? Math.max(...primarySeries) : initialUsers;
 
   return {
+    mode: "sfd",
     points,
     series: [...stockSeries, ...flowSeries, ...edgeFlowSeries],
     initialUsers,

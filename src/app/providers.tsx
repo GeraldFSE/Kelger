@@ -3,20 +3,22 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { ProgressProvider } from "@bprogress/next/app";
 
-import { signInAction, signOutAction, signUpAction, updateProfileAction } from "@/app/actions/auth";
+import { currentUserAction, signInAction, signOutAction, signUpAction, updateProfileAction, verifyEmailAction } from "@/app/actions/auth";
 import { clearLocalAuthUser, createLocalAuthUser, hashLocalPassword, hasInsForgeConfig, normalizeAuthUser, readLocalAccountUser, readLocalAuthUser, readLocalCredential, syncPresenceProfile, writeLocalAccountUser, writeLocalAuthUser, writeLocalCredential, type AuthUser } from "@/lib/auth";
-import { getInsForgeBrowserClient } from "@/lib/insforge-browser";
+import { resetInsForgeBrowserClient } from "@/lib/insforge-browser";
 import { rememberStudyUser } from "@/lib/study-environments";
+import { getNameValidationError } from "@/lib/auth-validation";
 
 type ProfileUpdate = Pick<AuthUser, "name" | "avatar" | "color">;
-type AuthResult = { error: string | null; user?: AuthUser | null; message?: string };
+type AuthResult = { error: string | null; user?: AuthUser | null; message?: string; verificationRequired?: boolean };
 
 type AuthContextValue = {
   user: AuthUser | null;
   loading: boolean;
   backendEnabled: boolean;
   signIn: (email: string, password: string) => Promise<AuthResult>;
-  signUp: (email: string, password: string) => Promise<AuthResult>;
+  signUp: (email: string, password: string, name: string) => Promise<AuthResult>;
+  verifyEmail: (email: string, code: string) => Promise<AuthResult>;
   signOut: () => Promise<{ error: string | null }>;
   updateProfile: (profile: ProfileUpdate) => Promise<{ error: string | null; user?: AuthUser }>;
 };
@@ -50,13 +52,8 @@ function AuthProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      const client = getInsForgeBrowserClient();
-      if (!client) {
-        if (active) setLoading(false);
-        return;
-      }
-      const { data, error } = await client.auth.getCurrentUser();
-      const nextUser = !error ? normalizeAuthUser(data.user, "insforge") : null;
+      const result = await currentUserAction().catch(() => ({ user: null, error: "Could not load account." }));
+      const nextUser = !result.error ? normalizeAuthUser(result.user, "insforge") : null;
       if (active) {
         setUser(nextUser);
         publishPresenceProfile(nextUser);
@@ -91,6 +88,7 @@ function AuthProvider({ children }: { children: React.ReactNode }) {
       if (backendEnabled) {
         const result = await signInAction(normalizedEmail, password);
         if (result.error || !result.user) return { error: result.error ?? "Sign in failed." };
+        resetInsForgeBrowserClient();
         const nextUser = normalizeAuthUser(result.user, "insforge");
         if (!nextUser) return { error: "The signed-in account could not be loaded." };
         setUser(nextUser);
@@ -114,14 +112,16 @@ function AuthProvider({ children }: { children: React.ReactNode }) {
       publishPresenceProfile(nextUser);
       return { error: null, user: nextUser };
     },
-    async signUp(email, password) {
+    async signUp(email, password, name) {
+      const nameError = getNameValidationError(name);
+      if (nameError) return { error: nameError };
       if (!backendEnabled) {
         const normalizedEmail = email.trim().toLowerCase();
         const existingUser = readLocalAccountUser();
         if (existingUser && existingUser.email.toLowerCase() !== normalizedEmail) {
           return { error: "This browser already has a different local account." };
         }
-        const nextUser = existingUser ?? createLocalAuthUser(normalizedEmail);
+        const nextUser = { ...(existingUser ?? createLocalAuthUser(normalizedEmail)), name: name.trim() };
         const passwordHash = await hashLocalPassword(password);
         if (!passwordHash) return { error: "This browser cannot securely store a local password." };
         const existingCredential = readLocalCredential();
@@ -133,13 +133,24 @@ function AuthProvider({ children }: { children: React.ReactNode }) {
         publishPresenceProfile(nextUser);
         return { error: null, user: nextUser };
       }
-      const result = await signUpAction(email.trim().toLowerCase(), password);
+      const result = await signUpAction(email.trim().toLowerCase(), password, name.trim());
       if (result.error) return { error: result.error };
       if (result.requireEmailVerification || !result.user) {
-        return { error: null, message: "Check your email to verify the account, then sign in." };
+        return { error: null, verificationRequired: true, message: "Enter the six-digit code sent to your email." };
       }
       const nextUser = normalizeAuthUser(result.user, "insforge");
       if (!nextUser) return { error: "The new account could not be loaded." };
+      resetInsForgeBrowserClient();
+      setUser(nextUser);
+      publishPresenceProfile(nextUser);
+      return { error: null, user: nextUser };
+    },
+    async verifyEmail(email, code) {
+      const result = await verifyEmailAction(email, code);
+      if (result.error) return { error: result.error };
+      const nextUser = normalizeAuthUser(result.user, "insforge");
+      if (!nextUser) return { error: "Verification could not finish. Try signing in again." };
+      resetInsForgeBrowserClient();
       setUser(nextUser);
       publishPresenceProfile(nextUser);
       return { error: null, user: nextUser };
@@ -148,6 +159,7 @@ function AuthProvider({ children }: { children: React.ReactNode }) {
       if (backendEnabled) {
         const result = await signOutAction();
         if (result.error) return result;
+        resetInsForgeBrowserClient();
       } else {
         clearLocalAuthUser();
       }

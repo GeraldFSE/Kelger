@@ -6,6 +6,7 @@ const config: Config = {
     extend: {
       colors: {
         ink: "#111111",
+        destructive: "hsl(0 84.2% 60.2%)",
         "ink-soft": "#555555",
         canvas: "#f5f5f5",
         panel: "#FFFFFF",

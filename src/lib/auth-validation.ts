@@ -10,6 +10,20 @@ export function isValidEmail(value: string) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 }
 
+export function getNameValidationError(value: string) {
+  if (!value.trim()) return "Enter your name.";
+  return value.trim().length > 80 ? "Use 80 characters or fewer for your name." : null;
+}
+
+export function isCredentialError(message: string) {
+  return /invalid (?:login )?credentials|(?:email or password|password) is incorrect/i.test(message);
+}
+
+export function getPasswordConfirmationError(password: string, confirmation: string) {
+  if (!confirmation) return "Confirm your password.";
+  return password === confirmation ? null : "Passwords do not match.";
+}
+
 export function getPasswordValidationError(value: string) {
   const missing = PASSWORD_REQUIREMENTS.filter((requirement) => !requirement.test(value));
   return missing.length ? `Add ${missing.map((requirement) => requirement.label.toLowerCase()).join(", ")}.` : null;

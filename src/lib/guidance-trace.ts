@@ -93,7 +93,8 @@ function writeEntries(sessionId: string, entries: GuidanceTraceEntry[]) {
   }
 }
 
-export const GUIDE_PROMPT_VERSION = "mvp-chat-v2";
+/** v3 = the v2 step-by-step wording merged with the context-window/summary handling. */
+export const GUIDE_PROMPT_VERSION = "mvp-chat-v3";
 
 export type GuidanceTraceInput = {
   sessionId: string;

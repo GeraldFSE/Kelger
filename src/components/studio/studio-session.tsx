@@ -1,16 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type ReactNode } from "react";
+import { configureCloudProject, recordStudyEvent, loadCloudProject, watchCloud, type CloudProject } from "@/lib/cloud-projects";
 import Link from "next/link";
 import type { Connection } from "@xyflow/react";
-import { ArrowRightLeft, ArrowUpRight, Circle, CircleAlert, CircleHelp, Cloud, LoaderCircle, Maximize2, Menu, MousePointer2, Pause, Play, Redo2, RotateCcw, Square, Undo2 } from "lucide-react";
+import { ArrowRightLeft, ArrowUpRight, Circle, CircleAlert, CircleHelp, Cloud, LoaderCircle, Maximize2, Menu, MousePointer2, Pause, Play, Redo2, RotateCcw, Sparkles, Square, Undo2, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { useAuth } from "@/app/providers";
 import { PresenceAvatarGlyph } from "@/components/presence-avatar";
-import { SiteNav } from "@/components/site-nav";
+import { UserMenu } from "@/components/site-nav";
 import { AssistantPanel, type GuideTurn } from "@/components/studio/assistant-panel";
 import { GraphCanvas } from "@/components/studio/graph-canvas";
+import { SimulationChart } from "@/components/studio/simulation-chart";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -19,22 +21,26 @@ import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { CANVAS_HEIGHT, CANVAS_PADDING, CANVAS_WIDTH, snapCanvasPoint } from "@/lib/canvas";
+import { readAssistantHistory, writeAssistantHistory } from "@/lib/assistant-history";
+import { prepareGuideContextWithStatus, type ConversationMemory } from "@/lib/assistant-context";
 import { canCreateFlowConnection, isFlowConnectionEndpoint, isPhysicalFlowConnection, type GraphEdge, type GraphNode } from "@/lib/demo-model";
 import { getPresenceTextColor, useCollaborativeSession, type Collaborator, type SessionPrivacy } from "@/lib/collaborative-session";
 import { createGuidanceTraceExport, listGuidanceTrace, recordGuidanceResponse, recordGuidanceUnavailable } from "@/lib/guidance-trace";
-import { MAX_GUIDE_HISTORY, type GuideChatTurn, type GuideResponse, type GuideTrigger } from "@/lib/guide";
+import { normalizeGuideRequest, type GuideChatTurn, type GuideResponse, type GuideTrigger } from "@/lib/guide";
 import { diagnoseModel, simulationErrorDiagnostics, type Diagnostic } from "@/lib/model-diagnostics";
 import { createSessionFile, parseSessionFile } from "@/lib/session-file";
 import { updateLocalSessionParticipants, type SessionPerson } from "@/lib/session-registry";
 import { simulateModel, type SimulationOptions, type SimulationResult } from "@/lib/simulation";
-import { DEFAULT_TASK_VERSION, getStudyAssignment, getStudyCondition, getStudyEnvironment } from "@/lib/study-environments";
+import { playbackIndexAtTime } from "@/lib/simulation-playback";
+import { anchoredPopoverPosition } from "@/lib/popover-position";
+import { DEFAULT_TASK_VERSION, getStudyAssignment, getStudyCondition } from "@/lib/study-environments";
 import { cn } from "@/lib/utils";
 
 type ContextPanel = "inspector" | "issues" | "assistant";
 type HighlightSource = "guide" | "issue";
 type CanvasHighlight = { nodeIds: string[]; edgeIds: string[]; source: HighlightSource; revision: number };
 type FocusRequest = { nodeIds: string[]; token: number };
-const MAX_GUIDE_TURNS = 12;
+type SimulationPlaybackFrame = { nodeIds: string[]; edgeIds: string[] };
 
 function createTurnId() {
   return typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `turn-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -53,6 +59,10 @@ type SimulationRun = SimulationResult & {
   modelRevision: number;
   occurredAt: string;
 };
+type SimulationSettings = { startTime: number; endTime: number; timeStep: number; timeUnit?: string };
+
+const DEFAULT_SIMULATION_SETTINGS: SimulationSettings = { startTime: 0, endTime: 24, timeStep: 1 };
+const MAX_SIMULATION_STEPS = 240;
 
 const HOTKEY_GROUPS = [
   {
@@ -118,6 +128,18 @@ function readSessionPrivacy(sessionId: string): SessionPrivacy {
   } catch {
     return "private";
   }
+}
+
+function resolveSimulationSettings(settings: SimulationSettings) {
+  const startTime = Number.isFinite(settings.startTime) ? settings.startTime : DEFAULT_SIMULATION_SETTINGS.startTime;
+  const requestedEndTime = Number.isFinite(settings.endTime) && settings.endTime > startTime
+    ? settings.endTime
+    : startTime + (DEFAULT_SIMULATION_SETTINGS.endTime - DEFAULT_SIMULATION_SETTINGS.startTime);
+  const timeStep = Number.isFinite(settings.timeStep) && settings.timeStep > 0 ? settings.timeStep : DEFAULT_SIMULATION_SETTINGS.timeStep;
+  const requestedDuration = requestedEndTime - startTime;
+  const requestedSteps = Math.round(requestedDuration / timeStep);
+  const steps = Math.min(MAX_SIMULATION_STEPS, Math.max(1, requestedSteps));
+  return { steps, timeStep, startTime, endTime: startTime + steps * timeStep, duration: steps * timeStep };
 }
 
 const MODEL_NODE_COPY: Record<GraphNode["kind"], { label: string; detail: string }> = {
@@ -237,20 +259,24 @@ function getFormattedNodePositions(nodes: GraphNode[], edges: GraphEdge[]) {
   })));
 }
 
-export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: string; sharedAccess?: boolean }) {
+export function StudioSession({ sessionId, sharedAccess = false, cloudProject }: { sessionId: string; sharedAccess?: boolean; cloudProject?: CloudProject }) {
   const { user } = useAuth();
   const [selectedId, setSelectedId] = useState("");
   const [inspectorAnchor, setInspectorAnchor] = useState<NodeScreenRect | null>(null);
   const [contextPanel, setContextPanel] = useState<ContextPanel>("inspector");
   const [panelOpen, setPanelOpen] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(false);
   const [activeTool, setActiveTool] = useState("select");
   const [pendingLinkId, setPendingLinkId] = useState<string | null>(null);
   const [simulation, setSimulation] = useState<SimulationResult | null>(null);
   const [simulationRuns, setSimulationRuns] = useState<SimulationRun[]>([]);
+  const [simulationDiagnostics, setSimulationDiagnostics] = useState<{ revision: number; diagnostics: Diagnostic[] } | null>(null);
+  const [simulationSettings, setSimulationSettings] = useState<SimulationSettings>(DEFAULT_SIMULATION_SETTINGS);
   const [learnerPrediction, setLearnerPrediction] = useState("");
   const [simulationExplanation, setSimulationExplanation] = useState("");
   const [simulationOpen, setSimulationOpen] = useState(false);
   const [isSimulating, setIsSimulating] = useState(false);
+  const [simulationPlaybackFrame, setSimulationPlaybackFrame] = useState<SimulationPlaybackFrame>({ nodeIds: [], edgeIds: [] });
   const [nodeMenu, setNodeMenu] = useState<NodeMenu | null>(null);
   const [editingNodeId, setEditingNodeId] = useState("");
   const [edgeMenu, setEdgeMenu] = useState<EdgeMenu | null>(null);
@@ -264,11 +290,17 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
   const [titleEditing, setTitleEditing] = useState(false);
   const [titleDraft, setTitleDraft] = useState("");
   const [helpOpen, setHelpOpen] = useState(false);
-  const [privacy, setPrivacy] = useState<SessionPrivacy>(() => sharedAccess ? "shared" : readSessionPrivacy(sessionId));
-  const [studyCondition, setStudyCondition] = useState(() => getStudyCondition(sessionId, user?.id));
+  const [privacy, setPrivacy] = useState<SessionPrivacy>(() => cloudProject?.privacy ?? (sharedAccess ? "shared" : readSessionPrivacy(sessionId)));
+  const [studyCondition, setStudyCondition] = useState(() => cloudProject?.condition ?? getStudyCondition(sessionId, user?.id));
+  const [researchConsent, setResearchConsent] = useState(cloudProject?.researchConsent ?? false);
   const [guideThread, setGuideThread] = useState<GuideTurn[]>([]);
   const guidanceHistoryRef = useRef<GuideChatTurn[]>([]);
+  const [workingHistory, setWorkingHistory] = useState<GuideChatTurn[]>([]);
+  const [conversationMemory, setConversationMemory] = useState<ConversationMemory>({ summary: "", compactions: 0 });
+  const assistantHistoryReadyRef = useRef(false);
+  const [loadedHistoryKey, setLoadedHistoryKey] = useState<string | null>(null);
   const [interventionLoading, setInterventionLoading] = useState(false);
+  const [compacting, setCompacting] = useState(false);
   const [interventionError, setInterventionError] = useState("");
   const [highlight, setHighlight] = useState<CanvasHighlight | null>(null);
   const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null);
@@ -276,11 +308,11 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
   const simulationTimerRef = useRef<number | null>(null);
   const interventionAbortRef = useRef<AbortController | null>(null);
   const participantsSignatureRef = useRef("");
-  const { nodes, edges, revision, title: sessionTitle, members, cursors, recentChanges, addNode, addEdge, moveNodes, formatNodes: formatSessionNodes, updateNode, updateEdge, updateTitle, updateCursor, deleteNodes, deleteEdges, saveState, importSnapshot, canUndo, canRedo, undo, redo } = useCollaborativeSession(sessionId, emptyNodes, emptyEdges, privacy);
+  const { nodes, edges, revision, title: sessionTitle, members, cursors, recentChanges, addNode, addEdge, moveNodes, formatNodes: formatSessionNodes, updateNode, updateEdge, updateTitle, updateCursor, deleteNodes, deleteEdges, saveState, cloudError, importSnapshot, canUndo, canRedo, undo, redo } = useCollaborativeSession(sessionId, emptyNodes, emptyEdges, privacy, cloudProject);
   const sessionCreator = useMemo<SessionPerson | undefined>(() => user ? { id: user.id, name: user.name, email: user.email, avatar: user.avatar, color: user.color } : undefined, [user]);
   const sessionMembers = useMemo<SessionPerson[]>(() => members.map((member) => ({ id: member.id, name: member.label, ...(member.email ? { email: member.email } : {}), avatar: member.avatar ?? "person", color: member.color })), [members]);
   const selectedNode = useMemo(() => nodes.find((node) => node.id === selectedId), [nodes, selectedId]);
-  const studyEnvironment = useMemo(() => getStudyEnvironment(studyCondition), [studyCondition]);
+  const selectedEdge = useMemo(() => edges.find((edge) => edge.id === selectedEdgeId), [edges, selectedEdgeId]);
   const diagnostics = useMemo(() => diagnoseModel(nodes, edges), [edges, nodes]);
   useEffect(() => {
     modelRef.current = { nodes, edges };
@@ -291,18 +323,99 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
   // immediately and an empty result reads as no highlight at all.
   const liveHighlight = useMemo(() => {
     if (!highlight) return null;
+    if (highlight.source === "guide" && studyCondition !== "integrated_ai") return null;
     const nodeIds = highlight.nodeIds.filter((id) => nodes.some((node) => node.id === id));
     const edgeIds = highlight.edgeIds.filter((id) => edges.some((edge) => edge.id === id));
     if (!nodeIds.length && !edgeIds.length) return null;
     return { ...highlight, nodeIds, edgeIds };
-  }, [edges, highlight, nodes]);
+  }, [edges, highlight, nodes, studyCondition]);
   const highlightedNodeIds = liveHighlight?.nodeIds ?? emptyIds;
   const highlightedEdgeIds = liveHighlight?.edgeIds ?? emptyIds;
   const highlightedNodes = useMemo(() => nodes.filter((node) => highlightedNodeIds.includes(node.id)), [highlightedNodeIds, nodes]);
   const highlightedEdges = useMemo(() => edges.filter((edge) => highlightedEdgeIds.includes(edge.id)), [edges, highlightedEdgeIds]);
+  const assistantErrorDiagnostics = useMemo(() => {
+    if (studyCondition !== "integrated_ai") return [];
+    const seen = new Set<string>();
+    const latestSimulationDiagnostics = simulationDiagnostics?.revision === revision ? simulationDiagnostics.diagnostics : [];
+    return [...diagnostics.filter((diagnostic) => diagnostic.severity === "error"), ...latestSimulationDiagnostics].filter((diagnostic) => {
+      const key = `${diagnostic.code}:${diagnostic.message}:${diagnostic.nodeIds.join(",")}:${diagnostic.linkIds.join(",")}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }, [diagnostics, revision, simulationDiagnostics, studyCondition]);
+  const assistantErrorNodeIds = useMemo(() => [...new Set(assistantErrorDiagnostics.flatMap((diagnostic) => diagnostic.nodeIds))], [assistantErrorDiagnostics]);
+  const assistantErrorEdgeIds = useMemo(() => [...new Set(assistantErrorDiagnostics.flatMap((diagnostic) => diagnostic.linkIds))], [assistantErrorDiagnostics]);
+  const errorMessagesByNode = useMemo(() => {
+    const messages = new Map<string, string[]>();
+    for (const diagnostic of assistantErrorDiagnostics) {
+      for (const nodeId of diagnostic.nodeIds) messages.set(nodeId, [...(messages.get(nodeId) ?? []), diagnostic.message]);
+    }
+    return messages;
+  }, [assistantErrorDiagnostics]);
+  const errorMessagesByEdge = useMemo(() => {
+    const messages = new Map<string, string[]>();
+    for (const diagnostic of assistantErrorDiagnostics) {
+      for (const edgeId of diagnostic.linkIds) messages.set(edgeId, [...(messages.get(edgeId) ?? []), diagnostic.message]);
+    }
+    return messages;
+  }, [assistantErrorDiagnostics]);
+
+  // The assistant conversation is a local project convenience, not part of
+  // the collaborative model or study database. A condition change gets a
+  // fresh conversation so one study treatment cannot inherit another's chat.
+  useEffect(() => {
+    assistantHistoryReadyRef.current = false;
+    if (studyCondition !== "integrated_ai") {
+      guidanceHistoryRef.current = [];
+      assistantHistoryReadyRef.current = true;
+      return;
+    }
+    let cancelled = false;
+    void readAssistantHistory(sessionId, studyCondition).then((saved) => {
+      if (cancelled) return;
+      guidanceHistoryRef.current = saved.history;
+      setWorkingHistory(saved.history);
+      setConversationMemory(saved.context ?? { summary: "", compactions: 0 });
+      setGuideThread(saved.thread);
+      assistantHistoryReadyRef.current = true;
+      setLoadedHistoryKey(`${sessionId}:${studyCondition}`);
+      setInterventionError("");
+    }).catch(() => {
+      if (!cancelled) setInterventionError("Could not load saved chat. Reload to retry. Your model is still available.");
+    });
+    return () => { cancelled = true; assistantHistoryReadyRef.current = false; };
+  }, [sessionId, studyCondition]);
+
+  useEffect(() => {
+    if (!assistantHistoryReadyRef.current || studyCondition !== "integrated_ai") return;
+    let cancelled = false;
+    void writeAssistantHistory(sessionId, studyCondition, guideThread, guidanceHistoryRef.current, conversationMemory).catch(() => {
+      if (!cancelled) setInterventionError("Chat could not be saved on this device. Keep this tab open to retain the conversation.");
+    });
+    return () => { cancelled = true; };
+  }, [guideThread, sessionId, studyCondition, conversationMemory]);
+
+  async function deleteChat(id?: string) {
+    if (interventionLoading || !assistantHistoryReadyRef.current) throw new Error("Chat is busy");
+    await writeAssistantHistory(sessionId, studyCondition, guideThread, guidanceHistoryRef.current, conversationMemory, id ?? "all");
+    const saved = await readAssistantHistory(sessionId, studyCondition);
+    guidanceHistoryRef.current = saved.history;
+    setWorkingHistory(saved.history);
+    setConversationMemory(saved.context ?? { summary: "", compactions: 0 });
+    setGuideThread(saved.thread);
+    setInterventionError("");
+    announce(id ? "Message deleted" : "Chat cleared");
+  }
 
   const errorCount = diagnostics.filter((diagnostic) => diagnostic.severity === "error").length;
-  const effectiveContextPanel = studyCondition !== "integrated_ai" && contextPanel === "assistant" ? "inspector" : contextPanel;
+  const issuesAvailable = studyCondition === "external_ai";
+  const effectiveContextPanel = contextPanel === "assistant" && studyCondition !== "integrated_ai"
+    ? "inspector"
+    : contextPanel === "issues" && !issuesAvailable
+      ? "inspector"
+      : contextPanel;
+  const assistantPanelIsOpen = assistantOpen && studyCondition === "integrated_ai";
   const handleSelectedNodePositionChange = useCallback((position: NodeScreenRect | null) => {
     setInspectorAnchor((current) => {
       if (!position && !current) return current;
@@ -330,6 +443,18 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
     announce("Highlight cleared");
   }, [announce]);
 
+  const removeHighlight = useCallback((id: string, kind: "node" | "edge") => {
+    setHighlight((current) => {
+      if (!current) return null;
+      const nodeIds = kind === "node" ? current.nodeIds.filter((nodeId) => nodeId !== id) : current.nodeIds;
+      const edgeIds = kind === "edge" ? current.edgeIds.filter((edgeId) => edgeId !== id) : current.edgeIds;
+      return nodeIds.length || edgeIds.length ? { ...current, nodeIds, edgeIds } : null;
+    });
+    if (kind === "node") setSelectedId((current) => current === id ? "" : current);
+    else setSelectedEdgeId((current) => current === id ? "" : current);
+    announce("Element removed from focus");
+  }, [announce]);
+
   useEffect(() => {
     if (!sessionMembers.length && !sessionCreator) return;
     const signature = JSON.stringify({ createdBy: sessionCreator, members: sessionMembers });
@@ -338,32 +463,40 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
     updateLocalSessionParticipants(sessionId, sessionMembers, sessionCreator);
   }, [sessionCreator, sessionId, sessionMembers]);
 
-  const requestIntervention = useCallback(async ({ trigger, question, diagnostics, simulationRuns: requestedSimulationRuns }: { trigger: GuideTrigger; question?: string; diagnostics?: Diagnostic[]; simulationRuns?: Array<Record<string, unknown>> }) => {
+  const requestIntervention = useCallback(async ({ trigger, question, contextNodeIds, diagnostics, simulationRuns: requestedSimulationRuns }: { trigger: GuideTrigger; question?: string; contextNodeIds?: string[]; diagnostics?: Diagnostic[]; simulationRuns?: Array<Record<string, unknown>> }) => {
     if (studyCondition !== "integrated_ai") return;
+    if (cloudProject && (saveState === "saving" || cloudError)) {
+      setInterventionError("Wait for the model to finish saving before asking the assistant.");
+      return;
+    }
+    if (!assistantHistoryReadyRef.current) {
+      setInterventionError("Chat history is not ready. Please wait, or reload if it could not be loaded.");
+      return;
+    }
     interventionAbortRef.current?.abort();
     const controller = new AbortController();
     interventionAbortRef.current = controller;
     setInterventionLoading(true);
     setInterventionError("");
+    const attachedNodes = nodes.filter((node) => contextNodeIds?.includes(node.id)).slice(0, 8);
+    const contextNote = attachedNodes.length ? `\n\nContext: ${attachedNodes.map((node) => `@${node.label.replace(/\s+/g, " ").trim()} (${node.id})`).join(", ")}` : "";
     const learnerTurn: GuideTurn = trigger === "simulation"
       ? { id: createTurnId(), role: "learner", kind: "simulation", text: "Ran a simulation", at: new Date().toISOString() }
       : question
-        ? { id: createTurnId(), role: "learner", kind: "question", text: question, at: new Date().toISOString() }
-        : { id: createTurnId(), role: "learner", kind: "step", text: "Asked for the next step", at: new Date().toISOString() };
-    setGuideThread((current) => [...current, learnerTurn].slice(-MAX_GUIDE_TURNS));
-    const taskVersion = getStudyAssignment(sessionId)?.taskVersion ?? DEFAULT_TASK_VERSION;
+        ? { id: createTurnId(), role: "learner", kind: "question", text: question + contextNote, at: new Date().toISOString() }
+        : { id: createTurnId(), role: "learner", kind: "step", text: "Asked for the next step" + contextNote, at: new Date().toISOString() };
+    setGuideThread((current) => [...current, learnerTurn]);
+    const taskVersion = cloudProject?.taskVersion ?? getStudyAssignment(sessionId)?.taskVersion ?? DEFAULT_TASK_VERSION;
     const taskStage = trigger === "simulation" ? "simulation" : "modelling";
     const traceInput = { sessionId, condition: studyCondition, taskVersion, taskStage, trigger, modelRevision: revision, question };
     try {
-      const response = await fetch("/api/intervention", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
+      const pendingRequest = {
           sessionId,
           condition: studyCondition,
           trigger,
           question,
           selectedNodeId: selectedId,
+          contextNodeIds: attachedNodes.map((node) => node.id),
           modelRevision: revision,
           taskVersion,
           taskStage,
@@ -378,19 +511,41 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
           })),
           recentChanges,
           history: guidanceHistoryRef.current,
-          simulationRuns: requestedSimulationRuns,
+          summary: conversationMemory.summary,
+          compactions: conversationMemory.compactions,
+          simulationRuns: requestedSimulationRuns ?? simulationRuns.slice(-6).map((run) => ({
+            runId: run.runId, changedVariable: run.changedVariable, value: run.parameterValue ?? run.delay,
+            modelRevision: run.modelRevision, occurredAt: run.occurredAt,
+            summaryMetrics: { start: run.initialUsers, end: run.finalUsers, peak: run.peakUsers, netChange: run.netChange },
+          })),
           nodes,
           edges,
           diagnostics,
-        }),
+        };
+      const normalizedRequest = normalizeGuideRequest(pendingRequest);
+      if (!normalizedRequest) throw new Error("Invalid guide request");
+      const prepared = await prepareGuideContextWithStatus(normalizedRequest, diagnoseModel(nodes, edges), active => {
+        if (interventionAbortRef.current === controller) setCompacting(active);
+      });
+      if (controller.signal.aborted) return;
+      const response = await fetch("/api/intervention", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ...pendingRequest, history: prepared.request.history, summary: prepared.request.summary, compactions: prepared.request.compactions }),
         signal: controller.signal,
       });
       if (!response.ok) {
+        if (response.status === 413) throw new Error("CONTEXT_TOO_LARGE");
         let stage = `http_${response.status}`;
         try {
-          const failure = await response.json() as { stage?: unknown };
+          const failure = await response.json() as { stage?: unknown; code?: unknown };
+          if (failure.code === "ASSISTANCE_PAUSED" || failure.code === "ASSISTANCE_STATUS_UNAVAILABLE") {
+            recordGuidanceUnavailable(traceInput, failure.code === "ASSISTANCE_PAUSED" ? "assistance_paused" : "assistance_status");
+            throw new Error(failure.code);
+          }
           if (typeof failure.stage === "string") stage = failure.stage;
-        } catch {
+        } catch (error) {
+          if (error instanceof Error && ["ASSISTANCE_PAUSED", "ASSISTANCE_STATUS_UNAVAILABLE"].includes(error.message)) throw error;
           // Keep the HTTP status as the failure stage.
         }
         if (!controller.signal.aborted) recordGuidanceUnavailable(traceInput, stage);
@@ -400,8 +555,13 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
       if (controller.signal.aborted) return;
       recordGuidanceResponse(traceInput, payload);
       // The chat history the model sees: what the learner asked, then what the guide said.
-      const learnerContent = question?.trim() || (trigger === "simulation" ? "I just ran a simulation. What should I look at in the result?" : "Give me the next step.");
-      guidanceHistoryRef.current = [...guidanceHistoryRef.current, { role: "user" as const, content: learnerContent }, { role: "assistant" as const, content: payload.message }].slice(-MAX_GUIDE_HISTORY);
+      const learnerContent = (question?.trim() || (trigger === "simulation" ? "I just ran a simulation. What should I look at in the result?" : "Give me the next step.")) + contextNote;
+      guidanceHistoryRef.current = [...(payload.context?.history ?? guidanceHistoryRef.current), { role: "user" as const, content: learnerContent }, { role: "assistant" as const, content: payload.message }];
+      setWorkingHistory(guidanceHistoryRef.current);
+      if (payload.context) {
+        setConversationMemory({ summary: payload.context.summary, compactions: payload.context.compactions });
+        if (payload.context.compacted) announce("Older chat context compacted. Original messages remain in History.");
+      }
       // Validate against the live model: the learner may have edited while waiting.
       const live = modelRef.current;
       const nodeIds = payload.highlightNodeIds.filter((id) => live.nodes.some((node) => node.id === id));
@@ -413,24 +573,23 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
           ...live.edges.filter((edge) => edgeIds.includes(edge.id)).map((edge) => edge.label?.trim() || "an arrow"),
         ];
         const guideTurn: GuideTurn = { id: createTurnId(), role: "guide", text: payload.message, highlightNames, source: payload.source, model: payload.model, at: new Date().toISOString() };
-        setGuideThread((current) => [...current, guideTurn].slice(-MAX_GUIDE_TURNS));
-        setContextPanel("assistant");
-        setPanelOpen(true);
-        announce("Guide response ready");
+        setGuideThread((current) => [...current, guideTurn]);
+        announce("Assistant response ready");
       }
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return;
       if (controller.signal.aborted) return;
-      if (!(error instanceof Error && error.message === "The guide could not be reached")) recordGuidanceUnavailable(traceInput, "network");
-      setInterventionError("The guide is unavailable right now. Try again in a moment.");
-      announce("The guide is unavailable");
+      if (!(error instanceof Error && ["The guide could not be reached", "ASSISTANCE_PAUSED", "ASSISTANCE_STATUS_UNAVAILABLE"].includes(error.message))) recordGuidanceUnavailable(traceInput, error instanceof Error && error.message === "CONTEXT_TOO_LARGE" ? "context_limit" : "network");
+      setInterventionError(error instanceof Error && error.message === "ASSISTANCE_PAUSED" ? "AI assistance is paused by the administrator. Modelling and simulation are still available." : error instanceof Error && error.message === "ASSISTANCE_STATUS_UNAVAILABLE" ? "Assistance availability could not be checked. Try again when connected." : error instanceof Error && error.message === "CONTEXT_TOO_LARGE" ? "The model and recent messages exceed the working context budget. Shorten long model text or your question, then try again. Your chat history is unchanged." : "The assistant is unavailable right now. Try again in a moment.");
+      announce("The assistant is unavailable");
     } finally {
       if (interventionAbortRef.current === controller) {
         interventionAbortRef.current = null;
         setInterventionLoading(false);
+        setCompacting(false);
       }
     }
-  }, [announce, edges, learnerPrediction, nodes, recentChanges, revision, selectedId, sessionId, studyCondition]);
+  }, [announce, cloudProject, cloudError, conversationMemory, saveState, edges, learnerPrediction, nodes, recentChanges, revision, selectedId, sessionId, simulationRuns, studyCondition]);
 
   useEffect(() => () => {
     if (simulationTimerRef.current !== null) window.clearTimeout(simulationTimerRef.current);
@@ -439,10 +598,13 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
 
   useEffect(() => {
     const refreshCondition = () => {
+      if (cloudProject) return;
       const nextCondition = getStudyCondition(sessionId, user?.id);
       setStudyCondition((current) => {
         // A condition change is a new study context; do not carry escalation across it.
         if (current !== nextCondition) {
+          assistantHistoryReadyRef.current = false;
+          setLoadedHistoryKey(null);
           guidanceHistoryRef.current = [];
           setGuideThread([]);
           setInterventionError("");
@@ -456,7 +618,19 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
       window.removeEventListener("storage", refreshCondition);
       window.removeEventListener("utc2704:study-config-changed", refreshCondition);
     };
-  }, [sessionId, user?.id]);
+  }, [cloudProject, sessionId, user?.id]);
+
+  useEffect(() => {
+    if (!cloudProject) return;
+    let active = true;
+    const refresh = () => void loadCloudProject(sessionId).then((p) => {
+      if (!active) return;
+      setStudyCondition(p.condition);
+      setResearchConsent(p.researchConsent);
+    }).catch(() => {});
+    const stop = watchCloud(`studio:${sessionId}`, "project_changed", refresh, () => {});
+    return () => { active = false; stop(); };
+  }, [cloudProject, sessionId]);
 
   const safeTitle = sessionTitle.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "model";
 
@@ -482,11 +656,11 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
   const exportGuidanceTrace = useCallback(() => {
     const trace = createGuidanceTraceExport(sessionId);
     if (!trace.entryCount) {
-      announce("No guide turns recorded for this project yet");
+      announce("No assistant turns recorded for this project yet");
       return;
     }
-    downloadJson(`nodal-${safeTitle}-guide-trace.json`, trace);
-    announce(`Exported ${trace.entryCount} guide ${trace.entryCount === 1 ? "turn" : "turns"} as JSON`);
+    downloadJson(`nodal-${safeTitle}-assistant-trace.json`, trace);
+    announce(`Exported ${trace.entryCount} assistant ${trace.entryCount === 1 ? "turn" : "turns"} as JSON`);
   }, [announce, safeTitle, sessionId]);
 
   const openImportPicker = useCallback(() => {
@@ -636,14 +810,22 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
   }
 
   function handleNodeSelect(id: string, position?: { x: number; y: number }) {
+    const isAssistantErrorNode = studyCondition === "integrated_ai" && assistantErrorNodeIds.includes(id);
     setEditingNodeId("");
     setSelectedId(id);
     setSelectedEdgeId("");
     setEdgeMenu(null);
-    setContextPanel("inspector");
-    setPanelOpen(false);
+    if (!assistantPanelIsOpen) {
+      setContextPanel("inspector");
+      setPanelOpen(false);
+    }
     setNodeMenu(null);
     setPendingConnection(null);
+
+    if (isAssistantErrorNode && activeTool !== "link" && activeTool !== "flow") {
+      if (!assistantPanelIsOpen) setPanelOpen(true);
+      return;
+    }
 
     if (activeTool !== "link" && activeTool !== "flow") {
       if (!position) {
@@ -738,7 +920,7 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
     if (nodeIds.includes(editingNodeId)) setEditingNodeId("");
     if (nodeIds.includes(selectedId)) {
       setSelectedId("");
-      setPanelOpen(false);
+      if (!assistantPanelIsOpen) setPanelOpen(false);
     }
     setSelectedEdgeId("");
     setEdgeMenu(null);
@@ -764,6 +946,7 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
   function handleCanvasClick(point: { x: number; y: number }) {
     setEditingNodeId("");
     setSelectedId("");
+    if (!assistantPanelIsOpen) setPanelOpen(false);
     setNodeMenu(null);
     setEdgeMenu(null);
     setSelectedEdgeId("");
@@ -771,6 +954,7 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
     const node = createModelNode("variable", snapCanvasPoint(point, { width: 144, height: 64 }));
     addNode(node);
     setSelectedId(node.id);
+    setFocusRequest((current) => ({ nodeIds: [node.id], token: (current?.token ?? 0) + 1 }));
     setEditingNodeId(node.id);
     setActiveTool("select");
     announce("Variable added for everyone in this project");
@@ -789,6 +973,7 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
     const node = createModelNode(kind, getNextVariablePosition());
     addNode(node);
     setSelectedId(node.id);
+    setFocusRequest((current) => ({ nodeIds: [node.id], token: (current?.token ?? 0) + 1 }));
     setEditingNodeId(node.id);
     setActiveTool("select");
     setPendingLinkId(null);
@@ -920,16 +1105,24 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
   function openEdgeEditor(edgeId: string, position: { x: number; y: number }) {
     const edge = edges.find((item) => item.id === edgeId);
     if (!edge) return;
+    const isAssistantErrorEdge = studyCondition === "integrated_ai" && assistantErrorEdgeIds.includes(edgeId);
     setSelectedId("");
     setSelectedEdgeId(edgeId);
     setNodeMenu(null);
     setPendingConnection(null);
     setPendingLinkId(null);
     setActiveTool("select");
+    if (isAssistantErrorEdge && edge.kind !== "flow" && !assistantPanelIsOpen) {
+      setContextPanel("inspector");
+      setPanelOpen(true);
+      setEdgeMenu(null);
+      return;
+    }
+    if (!assistantPanelIsOpen) setPanelOpen(false);
     setEdgeMenu({
       edgeId,
-      x: Math.max(12, Math.min(position.x + 14, window.innerWidth - 300)),
-      y: Math.max(12, Math.min(position.y + 14, window.innerHeight - 280)),
+      x: position.x,
+      y: position.y,
     });
   }
 
@@ -962,7 +1155,7 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
     setPendingConnection(null);
     setPendingLinkId(null);
     setActiveTool("select");
-    setPanelOpen(false);
+    if (!assistantPanelIsOpen) setPanelOpen(false);
     setNodeMenu({
       nodeId: id,
       x: Math.max(12, Math.min(position.x + 10, window.innerWidth - 230)),
@@ -973,7 +1166,7 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
   function startInlineNodeEdit(nodeId: string) {
     setSelectedId(nodeId);
     setEditingNodeId(nodeId);
-    setPanelOpen(false);
+    if (!assistantPanelIsOpen) setPanelOpen(false);
     setNodeMenu(null);
     setEdgeMenu(null);
     setSelectedEdgeId("");
@@ -1036,46 +1229,44 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
     };
   }
 
-  function summarizeSimulationRun(run: SimulationRun) {
-    return {
-      runId: run.runId,
-      changedVariable: run.changedVariable,
-      value: run.parameterValue ?? run.delay,
-      modelRevision: run.modelRevision,
-      summaryMetrics: { start: run.initialUsers, end: run.finalUsers, peak: run.peakUsers, netChange: run.netChange },
-      occurredAt: run.occurredAt,
-    };
+  function runSimulationWithSettings(settings: SimulationSettings) {
+    if (cloudProject && (saveState === "saving" || cloudError)) { toast.error("Finish saving the model before running a simulation."); return; }
+    const resolved = resolveSimulationSettings(settings);
+    setSimulationSettings({ startTime: resolved.startTime, endTime: resolved.endTime, timeStep: resolved.timeStep, timeUnit: settings.timeUnit });
+    const run = createSimulationRun(simulateModel(nodes, edges, resolved.steps, resolved.timeStep, { startTime: resolved.startTime, timeUnit: settings.timeUnit }), {});
+    if (cloudProject?.canEdit) void recordStudyEvent(sessionId, "simulation", run.errors.length).catch(() => toast.error("Study run could not be recorded."));
+    setSimulationPlaybackFrame({ nodeIds: [], edgeIds: [] });
+    setSimulation(run);
+    setSimulationRuns([run]);
+    setSimulationDiagnostics({ revision, diagnostics: simulationErrorDiagnostics(run.errors, nodes, edges) });
+    setSimulationOpen(true);
+    const stockCount = run.series.filter((series) => series.kind === "stock").length;
+    announce(run.errors.length
+      ? "Simulation needs attention before it can be trusted"
+      : run.mode === "cld"
+        ? "CLD replay ready · causal influence can be followed on the canvas"
+        : `Simulation complete · ${stockCount} stock${stockCount === 1 ? "" : "s"} projected`);
   }
 
   function runSimulationVariant(options: SimulationOptions) {
-    const run = createSimulationRun(simulateModel(nodes, edges, 24, 1, options), options);
+    if (cloudProject && (saveState === "saving" || cloudError)) { toast.error("Finish saving the model before running a simulation."); return; }
+    const resolved = resolveSimulationSettings(simulationSettings);
+    const run = createSimulationRun(simulateModel(nodes, edges, resolved.steps, resolved.timeStep, { ...options, startTime: resolved.startTime, timeUnit: simulationSettings.timeUnit }), options);
+    if (cloudProject?.canEdit) void recordStudyEvent(sessionId, "simulation", run.errors.length).catch(() => toast.error("Study run could not be recorded."));
+    setSimulationPlaybackFrame({ nodeIds: [], edgeIds: [] });
     setSimulation(run);
     setSimulationRuns((current) => [...current, run].slice(-6));
+    setSimulationDiagnostics({ revision, diagnostics: simulationErrorDiagnostics(run.errors, nodes, edges) });
     setSimulationOpen(true);
-    if (studyCondition === "integrated_ai") {
-      void requestIntervention({ trigger: "simulation", diagnostics: simulationErrorDiagnostics(run.errors), simulationRuns: [...simulationRuns, run].slice(-6).map(summarizeSimulationRun) });
-    }
   }
 
   function runSimulation() {
     if (isSimulating) return;
-    if (nodes.length === 0) {
-      announce("Add a stock before running an SFD simulation");
-      return;
-    }
     setIsSimulating(true);
     simulationTimerRef.current = window.setTimeout(() => {
       simulationTimerRef.current = null;
-      const run = createSimulationRun(simulateModel(nodes, edges), {});
-      setSimulation(run);
-      setSimulationRuns([run]);
-      setSimulationOpen(true);
+      runSimulationWithSettings(simulationSettings);
       setIsSimulating(false);
-      const stockCount = run.series.filter((series) => series.kind === "stock").length;
-      announce(run.errors.length ? "Simulation needs attention before it can be trusted" : `Simulation complete · ${stockCount} stock${stockCount === 1 ? "" : "s"} projected`);
-      if (studyCondition === "integrated_ai") {
-        void requestIntervention({ trigger: "simulation", diagnostics: simulationErrorDiagnostics(run.errors), simulationRuns: [summarizeSimulationRun(run)] });
-      }
     }, 180);
   }
 
@@ -1102,7 +1293,12 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
     }
   }
 
-  function changePrivacy(nextPrivacy: SessionPrivacy) {
+  async function changePrivacy(nextPrivacy: SessionPrivacy) {
+    if (cloudProject) {
+      try { await configureCloudProject(sessionId, { privacy: nextPrivacy }); window.location.reload(); }
+      catch (error) { toast.error(error instanceof Error ? error.message : "Privacy could not be saved."); }
+      return;
+    }
     setPrivacy(nextPrivacy);
     const url = new URL(window.location.href);
     if (nextPrivacy === "shared") url.searchParams.set("access", "shared");
@@ -1125,6 +1321,14 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
     setEdgeMenu(null);
   }
 
+  function openAssistant() {
+    if (studyCondition !== "integrated_ai") return;
+    setAssistantOpen(true);
+    setPanelOpen(false);
+    setNodeMenu(null);
+    setEdgeMenu(null);
+  }
+
   function focusDiagnostic(diagnostic: Diagnostic) {
     setHighlight(diagnostic.nodeIds.length || diagnostic.linkIds.length ? { nodeIds: diagnostic.nodeIds, edgeIds: diagnostic.linkIds, source: "issue", revision } : null);
     setSelectedEdgeId(diagnostic.linkIds[0] ?? "");
@@ -1138,9 +1342,11 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
     announce(diagnostic.nodeIds.length || diagnostic.linkIds.length ? "Issue highlighted on the canvas" : "This issue is not tied to one element");
   }
 
+  const isUtilityPanelOpen = assistantPanelIsOpen || (panelOpen && (effectiveContextPanel !== "inspector" || Boolean(selectedEdge)));
+
   return (
-    <div className="studio-app">
-      <SiteNav studio />
+    <div className={cn("studio-app", isUtilityPanelOpen && "has-utility-panel", assistantPanelIsOpen && "has-assistant-panel")}>
+      {cloudError ? <div role="alert" className="fixed inset-x-4 top-16 z-[100] rounded-lg border border-ink bg-white p-4 shadow-lg"><p>{cloudError}</p><Button onClick={exportModel}>Export draft</Button><Button onClick={() => window.location.reload()}>Reload server version</Button></div> : null}
       <header className="studio-app-header">
         <div className="studio-header-main">
           <DropdownMenu>
@@ -1150,6 +1356,11 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" side="bottom" aria-label="Studio menu">
+              {cloudProject?.isOwner ? <DropdownMenuItem onSelect={() => {
+                if (!researchConsent && !window.confirm("Allow this project's model-change counts, simulation error counts, help-request counts and scored assessments to be used for the study? Chat text is not collected. You can stop new collection here at any time; existing records remain until you request removal.")) return;
+                void configureCloudProject(sessionId, { research_consent: !researchConsent }).then(() => { setResearchConsent(!researchConsent); toast.success(researchConsent ? "New study collection stopped" : "Study collection enabled"); }).catch(() => toast.error("Consent could not be saved."));
+              }}>{researchConsent ? "Stop study data collection" : "Allow study data collection…"}</DropdownMenuItem> : null}
+              {cloudProject && !cloudProject.canEdit ? <DropdownMenuItem disabled>Read-only admin inspection</DropdownMenuItem> : null}
               <DropdownMenuItem asChild>
                 <Link href="/studio">Back to dashboard</Link>
               </DropdownMenuItem>
@@ -1169,7 +1380,7 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
               </DropdownMenuItem>
               {studyCondition === "integrated_ai" ? (
                 <DropdownMenuItem disabled={!traceCount} onSelect={exportGuidanceTrace}>
-                  <span>Export guide trace</span>
+                  <span>Export assistant trace</span>
                   <DropdownMenuShortcut>{traceCount}</DropdownMenuShortcut>
                 </DropdownMenuItem>
               ) : null}
@@ -1223,9 +1434,6 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
             {isSaving ? <LoaderCircle className="studio-save-icon spin-icon" size={12} /> : null}
             <span>{isSaving ? "Saving" : "Saved"}</span>
           </div>
-          <Badge className="studio-condition-badge" tone="neutral" title={studyEnvironment.description}>
-            {studyEnvironment.label}
-          </Badge>
         </div>
         <div className="studio-header-actions">
           <div className="studio-history-actions" aria-label="Edit history">
@@ -1243,26 +1451,38 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
             </span>
           </div>
           <PresenceStack members={members} />
-          <span className="t-tt-wrap">
-            <Button type="button" variant="ghost" size="sm" className={cn("studio-issues-button t-tt-trigger", errorCount > 0 && "has-errors")} onClick={openIssues} aria-label={`Open issues: ${diagnostics.length} ${diagnostics.length === 1 ? "issue" : "issues"}, ${errorCount} ${errorCount === 1 ? "error" : "errors"}`} aria-describedby="studio-tooltip-issues" aria-pressed={panelOpen && effectiveContextPanel === "issues"}>
-              <CircleAlert aria-hidden="true" size={15} strokeWidth={1.7} />
-              <span>Issues</span>
-              <span className="context-count" aria-hidden="true">{diagnostics.length}</span>
-            </Button>
-            <span className="t-tt" id="studio-tooltip-issues" role="tooltip"><span>{diagnostics.length ? `${errorCount} ${errorCount === 1 ? "error" : "errors"} · ${diagnostics.length - errorCount} ${diagnostics.length - errorCount === 1 ? "note" : "notes"}` : "No open issues"}</span></span>
-          </span>
+          {issuesAvailable ? (
+            <span className="t-tt-wrap">
+              <Button type="button" variant="ghost" size="sm" className={cn("studio-issues-button t-tt-trigger", errorCount > 0 && "has-errors")} onClick={openIssues} aria-label={`Open issues: ${diagnostics.length} ${diagnostics.length === 1 ? "issue" : "issues"}, ${errorCount} ${errorCount === 1 ? "error" : "errors"}`} aria-describedby="studio-tooltip-issues" aria-pressed={panelOpen && effectiveContextPanel === "issues"}>
+                <CircleAlert aria-hidden="true" size={15} strokeWidth={1.7} />
+                <span>Issues</span>
+                <span className="context-count" aria-hidden="true">{diagnostics.length}</span>
+              </Button>
+              <span className="t-tt" id="studio-tooltip-issues" role="tooltip"><span>{diagnostics.length ? `${errorCount} ${errorCount === 1 ? "error" : "errors"} · ${diagnostics.length - errorCount} ${diagnostics.length - errorCount === 1 ? "note" : "notes"}` : "No open issues"}</span></span>
+            </span>
+          ) : null}
+          {studyCondition === "integrated_ai" ? (
+            <span className="t-tt-wrap">
+              <Button type="button" variant="ghost" size="sm" className="studio-assistant-button t-tt-trigger" onClick={openAssistant} aria-label="Open assistant" aria-describedby="studio-tooltip-assistant" aria-pressed={assistantPanelIsOpen}>
+                <Sparkles aria-hidden="true" size={15} strokeWidth={1.7} />
+                <span>Assistant</span>
+              </Button>
+              <span className="t-tt" id="studio-tooltip-assistant" role="tooltip"><span>Assistant</span></span>
+            </span>
+          ) : null}
           <span className="t-tt-wrap studio-help-wrap">
             <Button type="button" variant="ghost" size="icon" className="studio-help-button t-tt-trigger" onClick={() => setHelpOpen(true)} aria-label="Keyboard shortcuts" aria-describedby="studio-tooltip-shortcuts" aria-keyshortcuts="?"><CircleHelp aria-hidden="true" size={16} strokeWidth={1.65} /></Button>
             <span className="t-tt" id="studio-tooltip-shortcuts" role="tooltip"><span>Keyboard shortcuts</span><Kbd className="tooltip-kbd">?</Kbd></span>
           </span>
           <Button size="sm" variant="secondary" onClick={openShareDialog}>Share</Button>
           <Button className="studio-simulate-button" size="sm" variant="dark" onClick={runSimulation} disabled={isSimulating}> {isSimulating ? <LoaderCircle className="spin-icon" size={14} /> : null} {isSimulating ? "Running" : "Simulate"}</Button>
+          <UserMenu />
         </div>
       </header>
 
       <Input ref={importInputRef} className="studio-file-input" type="file" accept="application/json,.json" onChange={(event) => void handleImportFile(event)} aria-label="Import model JSON file" />
 
-      <main className="studio-stage" id="main-content">
+      <main className={cn("studio-stage", isUtilityPanelOpen && "has-utility-panel")} id="main-content">
         <aside className="studio-tools" aria-label="Canvas tools">
           <span className="t-tt-wrap">
             <Button type="button" variant="ghost" size="sm" className={cn("tool-button t-tt-trigger", activeTool === "select" && "is-active")} onClick={handleSelectTool} aria-label="Select" aria-pressed={activeTool === "select"} aria-describedby="studio-tooltip-select"><MousePointer2 aria-hidden="true" size={19} strokeWidth={1.6} /></Button>
@@ -1295,24 +1515,27 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
         </aside>
 
         <section className="studio-canvas-shell" aria-label="Model editor">
-          <GraphCanvas nodes={nodes} edges={edges} selectedId={selectedId} editingNodeId={editingNodeId} selectedEdgeId={selectedEdgeId} onSelect={handleNodeSelect} onNodeDoubleClick={startInlineNodeEdit} onNodeEditCancel={cancelInlineNodeEdit} onNodeLabelSave={saveNodeLabel} onCanvasClick={handleCanvasClick} onNodesMove={moveNodes} onNodeContextMenu={handleNodeContextMenu} onConnect={handleConnect} onEdgeSelect={openEdgeEditor} onEdgeContextMenu={openEdgeEditor} onNodesDelete={handleDeleteNodes} onEdgesDelete={handleDeleteEdges} cursors={cursors} onCursorMove={updateCursor} highlightedNodeIds={highlightedNodeIds} highlightedEdgeIds={highlightedEdgeIds} highlightLabel={liveHighlight?.source === "issue" ? "Issue" : "Guide"} focusRequest={focusRequest} onSelectedNodePositionChange={handleSelectedNodePositionChange} />
+          <GraphCanvas nodes={nodes} edges={edges} selectedId={selectedId} editingNodeId={editingNodeId} selectedEdgeId={selectedEdgeId} onSelect={handleNodeSelect} onNodeDoubleClick={startInlineNodeEdit} onNodeEditCancel={cancelInlineNodeEdit} onNodeLabelSave={saveNodeLabel} onCanvasClick={handleCanvasClick} onNodesMove={moveNodes} onNodeContextMenu={handleNodeContextMenu} onConnect={handleConnect} onEdgeSelect={openEdgeEditor} onEdgeContextMenu={openEdgeEditor} onNodesDelete={handleDeleteNodes} onEdgesDelete={handleDeleteEdges} cursors={cursors} onCursorMove={updateCursor} highlightedNodeIds={highlightedNodeIds} highlightedEdgeIds={highlightedEdgeIds} simulationNodeIds={simulationPlaybackFrame.nodeIds} simulationEdgeIds={simulationPlaybackFrame.edgeIds} errorNodeIds={assistantErrorNodeIds} errorEdgeIds={assistantErrorEdgeIds} focusRequest={focusRequest} onSelectedNodePositionChange={handleSelectedNodePositionChange} />
           <div className="canvas-helper">{activeTool === "flow" ? "Flow mode: select a stock or cloud, then another stock or cloud." : activeTool === "link" ? "Causal link mode: select a source and target, then choose its polarity." : "Tip: select a variable to inspect its role in the system."}</div>
         </section>
 
-        {panelOpen ? (
-          <ContextPanelShell
-            effectiveContextPanel={effectiveContextPanel}
-            studyCondition={studyCondition}
-            issueCount={diagnostics.length}
+        {panelOpen && (effectiveContextPanel !== "inspector" || Boolean(selectedNode) || Boolean(selectedEdge)) ? (
+            <ContextPanelShell
+              effectiveContextPanel={effectiveContextPanel}
+              issueCount={diagnostics.length}
             anchored={effectiveContextPanel === "inspector" && Boolean(selectedNode)}
             anchor={inspectorAnchor}
             anchorId={selectedNode?.id}
-            onTabChange={setContextPanel}
             onClose={() => setPanelOpen(false)}
           >
-            {effectiveContextPanel === "inspector" && selectedNode ? <InspectorPanel key={selectedNode.id} node={selectedNode} canOfferGuide={studyCondition === "integrated_ai"} onOpenGuide={() => setContextPanel("assistant")} onUpdateNode={updateNode} /> : null}
+            {effectiveContextPanel === "inspector" && selectedNode ? <InspectorPanel key={selectedNode.id} node={selectedNode} errors={errorMessagesByNode.get(selectedNode.id) ?? []} canOfferGuide={studyCondition === "integrated_ai"} onOpenGuide={openAssistant} onUpdateNode={updateNode} /> : null}
+            {effectiveContextPanel === "inspector" && selectedEdge && !selectedNode ? <EdgeInspectorPanel key={selectedEdge.id} edge={selectedEdge} errors={errorMessagesByEdge.get(selectedEdge.id) ?? []} nodes={nodes} /> : null}
             {effectiveContextPanel === "issues" ? <IssuesPanel diagnostics={diagnostics} onFocus={focusDiagnostic} /> : null}
-            {effectiveContextPanel === "assistant" && studyCondition === "integrated_ai" ? <AssistantPanel thread={guideThread} loading={interventionLoading} error={interventionError} onRequest={requestIntervention} nodes={nodes} highlightedNodes={liveHighlight?.source === "guide" ? highlightedNodes : emptyNodes} highlightedEdges={liveHighlight?.source === "guide" ? highlightedEdges : emptyEdges} onFocusHighlight={focusHighlight} onClearHighlight={clearHighlight} /> : null}
+          </ContextPanelShell>
+        ) : null}
+        {assistantPanelIsOpen ? (
+          <ContextPanelShell effectiveContextPanel="assistant" issueCount={0} anchored={false} anchor={null} onClose={() => setAssistantOpen(false)}>
+            <AssistantPanel onDeleteChat={deleteChat} thread={guideThread} contextRequest={{ sessionId, condition: studyCondition, trigger: "request", modelRevision: revision, taskStage: "modelling", learnerPrediction, history: workingHistory, ...conversationMemory, nodes, edges, simulationRuns: simulationRuns.slice(-6).map(run => ({ runId: run.runId, changedVariable: run.changedVariable, value: run.parameterValue ?? run.delay, modelRevision: run.modelRevision, occurredAt: run.occurredAt, summaryMetrics: { start: run.initialUsers, end: run.finalUsers, peak: run.peakUsers, netChange: run.netChange } })) }} historyReady={loadedHistoryKey === `${sessionId}:${studyCondition}`} loading={interventionLoading} compacting={compacting} error={interventionError} onRequest={requestIntervention} nodes={nodes} highlightedNodes={liveHighlight?.source === "guide" ? highlightedNodes : emptyNodes} highlightedEdges={liveHighlight?.source === "guide" ? highlightedEdges : emptyEdges} onFocusHighlight={focusHighlight} onClearHighlight={clearHighlight} onRemoveHighlight={removeHighlight} />
           </ContextPanelShell>
         ) : null}
       </main>
@@ -1362,7 +1585,7 @@ export function StudioSession({ sessionId, sharedAccess = false }: { sessionId: 
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <SimulationPanel key={simulationRuns.at(-1)?.runId ?? "simulation"} result={simulation} runs={simulationRuns} parameters={nodes.filter((node) => node.kind === "variable")} learnerPrediction={learnerPrediction} explanation={simulationExplanation} onPredictionChange={setLearnerPrediction} onExplanationChange={setSimulationExplanation} open={simulationOpen} onClose={() => setSimulationOpen(false)} onRunVariant={runSimulationVariant} />
+      <SimulationPanel key={simulationRuns.at(-1)?.runId ?? "simulation"} result={simulation} runs={simulationRuns} parameters={nodes.filter((node) => node.kind === "variable")} modelNodes={nodes} modelEdges={edges} simulationSettings={simulationSettings} learnerPrediction={learnerPrediction} explanation={simulationExplanation} onPredictionChange={setLearnerPrediction} onExplanationChange={setSimulationExplanation} onRunSimulation={runSimulationWithSettings} open={simulationOpen} onClose={() => { setSimulationOpen(false); setSimulationPlaybackFrame({ nodeIds: [], edgeIds: [] }); }} onPlaybackChange={setSimulationPlaybackFrame} onRunVariant={runSimulationVariant} />
       <HotkeysDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
 
     </div>
@@ -1438,6 +1661,21 @@ function EdgeEditPopover({ edge, position, isPhysicalConnection, isFlowConnectio
   const [flowLabel, setFlowLabel] = useState(() => edge?.label ?? "");
   const [flowEquation, setFlowEquation] = useState(() => edge?.equation ?? "");
   const [flowUnits, setFlowUnits] = useState(() => edge?.units ?? "");
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const [placement, setPlacement] = useState({ left: position.x, top: position.y });
+  useLayoutEffect(() => {
+    const element = popoverRef.current;
+    if (!element) return;
+    const place = () => {
+      const bounds = element.getBoundingClientRect();
+      setPlacement(anchoredPopoverPosition({ x: position.x, y: position.y }, bounds, { width: window.innerWidth, height: window.innerHeight }));
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(element);
+    window.addEventListener("resize", place);
+    return () => { observer.disconnect(); window.removeEventListener("resize", place); };
+  }, [position.x, position.y]);
 
   function commitFlowLabel() {
     const nextLabel = flowLabel.trim() || "New flow";
@@ -1458,12 +1696,10 @@ function EdgeEditPopover({ edge, position, isPhysicalConnection, isFlowConnectio
   }
 
   if (!edge) return null;
-  const left = Math.max(12, Math.min(position.x, window.innerWidth - 300));
-  const top = Math.max(12, Math.min(position.y, window.innerHeight - 440));
   const connectionStyle = edge.connectionStyle ?? "smoothstep";
 
   return (
-    <div className="edge-edit-popover" style={{ left, top }} role="dialog" aria-label="Modify arrow" onPointerDown={(event) => event.stopPropagation()} onContextMenu={(event) => event.preventDefault()}>
+    <div ref={popoverRef} className="edge-edit-popover" style={placement} role="dialog" aria-label="Modify arrow" onPointerDown={(event) => event.stopPropagation()} onContextMenu={(event) => event.preventDefault()}>
       <div className="edge-edit-popover-head">
         <div><span className="eyebrow">Modify connection</span><strong>{isFlowConnection ? "Flow" : isPhysicalConnection ? "Physical flow connection" : edge.polarity ? `${edge.polarity} polarity` : "No polarity"}</strong></div>
           <Button type="button" variant="ghost" size="sm" className="popover-close-button" aria-label="Close arrow editor" onClick={onClose}>Close</Button>
@@ -1477,7 +1713,8 @@ function EdgeEditPopover({ edge, position, isPhysicalConnection, isFlowConnectio
           </div>
           <div className="edge-flow-field">
             <label htmlFor={`flow-equation-${edge.id}`}>Rate equation</label>
-            <Input id={`flow-equation-${edge.id}`} value={flowEquation} placeholder="e.g. 10 or orders / delay" onChange={(event) => setFlowEquation(event.target.value)} onBlur={commitFlowEquation} />
+            <Input id={`flow-equation-${edge.id}`} value={flowEquation} placeholder="e.g. 10 or orders / delay" onChange={(event) => setFlowEquation(event.target.value)} onBlur={commitFlowEquation} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } }} aria-describedby={`flow-equation-help-${edge.id}`} />
+            <p id={`flow-equation-help-${edge.id}`} className="edge-edit-note">Use names with underscores. STEP(10, 5) adds a rate of 10 from time 5. PULSE(5, 1) is 1 for one time unit. LOOKUP(TIME, 0, 5, 10, 0, 20, 10) interpolates three x values followed by three y values. Press Enter or leave the field to save.</p>
           </div>
           <div className="edge-flow-field">
             <label htmlFor={`flow-units-${edge.id}`}>Units</label>
@@ -1596,27 +1833,45 @@ function ShareDialog({ open, shareUrl, linkCopied, privacy, onCopy, onPrivacyCha
   );
 }
 
-function SimulationPanel({ result, runs, parameters, learnerPrediction, explanation, onPredictionChange, onExplanationChange, open, onClose, onRunVariant }: { result: SimulationResult | null; runs: SimulationRun[]; parameters: GraphNode[]; learnerPrediction: string; explanation: string; onPredictionChange: (value: string) => void; onExplanationChange: (value: string) => void; open: boolean; onClose: () => void; onRunVariant: (options: SimulationOptions) => void }) {
+function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, simulationSettings, onRunSimulation, open, onClose, onPlaybackChange, onRunVariant }: { result: SimulationResult | null; runs: SimulationRun[]; parameters: GraphNode[]; modelNodes: GraphNode[]; modelEdges: GraphEdge[]; simulationSettings: SimulationSettings; learnerPrediction: string; explanation: string; onPredictionChange: (value: string) => void; onExplanationChange: (value: string) => void; onRunSimulation: (settings: SimulationSettings) => void; open: boolean; onClose: () => void; onPlaybackChange: (frame: SimulationPlaybackFrame) => void; onRunVariant: (options: SimulationOptions) => void }) {
   const [parameterId, setParameterId] = useState(parameters[0]?.id ?? "");
   const [parameterValue, setParameterValue] = useState(() => parameters[0]?.value?.replace(/,/g, "") ?? "10");
   const [delayValue, setDelayValue] = useState("1");
-  const [playbackIndex, setPlaybackIndex] = useState(() => result ? Math.max(result.points.length - 1, 0) : 0);
-  const [isPlaybackPlaying, setIsPlaybackPlaying] = useState(false);
+  const [startTimeDraft, setStartTimeDraft] = useState(() => String(simulationSettings.startTime));
+  const [endTimeDraft, setEndTimeDraft] = useState(() => String(simulationSettings.endTime));
+  const [timeStepDraft, setTimeStepDraft] = useState(() => String(simulationSettings.timeStep));
+  const [timeUnitDraft, setTimeUnitDraft] = useState(simulationSettings.timeUnit ?? "");
+  const [settingsError, setSettingsError] = useState("");
+  const [playbackIndex, setPlaybackIndex] = useState(0);
+  const [isPlaybackPlaying, setIsPlaybackPlaying] = useState(() => Boolean(result && !result.errors.length && result.points.length > 1));
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
 
   useEffect(() => {
     const mediaQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
     const updatePreference = () => {
       setPrefersReducedMotion(mediaQuery.matches);
-      if (mediaQuery.matches) setIsPlaybackPlaying(false);
+      if (mediaQuery.matches) {
+        setIsPlaybackPlaying(false);
+        setPlaybackIndex(Math.max((result?.points.length ?? 1) - 1, 0));
+      }
     };
     updatePreference();
     mediaQuery.addEventListener("change", updatePreference);
     return () => mediaQuery.removeEventListener("change", updatePreference);
-  }, []);
+  }, [result?.points.length]);
 
   useEffect(() => {
-    if (!isPlaybackPlaying || prefersReducedMotion || !result || result.points.length < 2) return;
+    if (!open || !result) {
+      onPlaybackChange({ nodeIds: [], edgeIds: [] });
+      return;
+    }
+    const lastIndex = Math.max((result?.points.length ?? 1) - 1, 0);
+    const point = result?.points[Math.min(playbackIndex, lastIndex)];
+    onPlaybackChange({ nodeIds: point?.activeNodeIds ?? [], edgeIds: point?.activeEdgeIds ?? [] });
+  }, [onPlaybackChange, open, playbackIndex, result]);
+
+  useEffect(() => {
+    if (!open || !isPlaybackPlaying || prefersReducedMotion || !result || result.points.length < 2) return;
     const playbackTimer = window.setInterval(() => {
       setPlaybackIndex((current) => {
         const lastIndex = result.points.length - 1;
@@ -1628,31 +1883,31 @@ function SimulationPanel({ result, runs, parameters, learnerPrediction, explanat
       });
     }, 90);
     return () => window.clearInterval(playbackTimer);
-  }, [isPlaybackPlaying, prefersReducedMotion, result]);
+  }, [open, isPlaybackPlaying, prefersReducedMotion, result]);
 
   if (!result) return null;
   const simulationResult = result;
-  const chartWidth = 370;
-  const chartHeight = 122;
+  const isCausalLoop = simulationResult.mode === "cld";
   const chartRuns: Array<SimulationResult & { variantLabel: string; runId?: string }> = runs.length ? runs : [{ ...result, variantLabel: "Current run" }];
   const stockSeries = result.series.filter((series) => series.kind === "stock");
   const primaryStockSeries = stockSeries[0];
-  const canCompare = !result.errors.length && stockSeries.length > 0;
+  const canCompare = !result.errors.length && !isCausalLoop && stockSeries.length > 0;
+  const canAnimate = !result.errors.length && result.points.length > 1;
   const activeParameterId = parameters.some((parameter) => parameter.id === parameterId) ? parameterId : parameters[0]?.id ?? "";
   const activeParameter = parameters.find((parameter) => parameter.id === activeParameterId);
-  const values = chartRuns.flatMap((run) => run.series.filter((series) => series.kind === "stock").flatMap((series) => series.values));
-  const minValue = values.length ? Math.min(...values) : 0;
-  const maxValue = values.length ? Math.max(...values) : 1;
-  const valueRange = Math.max(maxValue - minValue, 1);
   const formatter = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
-  const seriesColors = ["#111111", "#4b4b4b", "#777777", "#9a9a9a"];
-  const xForIndex = (index: number) => (index / Math.max(result.points.length - 1, 1)) * chartWidth;
-  const yForValue = (value: number) => chartHeight - ((value - minValue) / valueRange) * (chartHeight - 16) - 8;
   const lastPlaybackIndex = Math.max(result.points.length - 1, 0);
   const activePlaybackIndex = Math.min(playbackIndex, lastPlaybackIndex);
   const activePlaybackPoint = result.points[activePlaybackIndex];
   const activePlaybackValue = primaryStockSeries?.values[activePlaybackIndex];
-  const playbackPercent = lastPlaybackIndex ? (activePlaybackIndex / lastPlaybackIndex) * 100 : 100;
+  const activePlaybackEdge = modelEdges.find((edge) => edge.id === activePlaybackPoint?.activeEdgeIds?.[0]);
+  const activePlaybackEdgeLabel = activePlaybackEdge
+    ? activePlaybackEdge.label?.trim() || `${modelNodes.find((node) => node.id === activePlaybackEdge.from)?.label ?? "Source"} → ${modelNodes.find((node) => node.id === activePlaybackEdge.to)?.label ?? "Target"}`
+    : "Causal link";
+  function seekPlayback(index: number) {
+    setIsPlaybackPlaying(false);
+    setPlaybackIndex(Math.max(0, Math.min(lastPlaybackIndex, index)));
+  }
 
   function startPlayback() {
     if (simulationResult.points.length < 2) return;
@@ -1687,33 +1942,92 @@ function SimulationPanel({ result, runs, parameters, learnerPrediction, explanat
     onRunVariant({ delay: value });
   }
 
-  return (
-    <aside className={cn("simulation-panel t-panel-slide", open && "is-open")} aria-label="Simulation" aria-hidden={!open}>
-      <div className="simulation-panel-head">
-        <div>
-          <span className="eyebrow">Simulation · {formatter.format(result.duration)} time units</span>
-          <h2>Check the model</h2>
-          <p className="simulation-panel-intro">Run the current model, then compare one change at a time.</p>
-        </div>
-        <Button type="button" variant="ghost" size="sm" className="modal-close-button" aria-label="Close simulation" onClick={onClose}>Close</Button>
-      </div>
+  function runWithSettings() {
+    const startTime = Number(startTimeDraft);
+    const endTime = Number(endTimeDraft);
+    const timeStep = Number(timeStepDraft);
+    if (!Number.isFinite(startTime)) {
+      setSettingsError("Initial time must be a valid number.");
+      return;
+    }
+    if (!Number.isFinite(endTime) || endTime <= startTime) {
+      setSettingsError("Final time must be greater than the initial time.");
+      return;
+    }
+    const duration = endTime - startTime;
+    if (duration > 240) {
+      setSettingsError("The simulation window cannot exceed 240 time units.");
+      return;
+    }
+    if (!Number.isFinite(timeStep) || timeStep < 0.1 || timeStep > duration) {
+      setSettingsError("Time step must be between 0.1 and the simulation window.");
+      return;
+    }
+    if (Math.round(duration / timeStep) > MAX_SIMULATION_STEPS) {
+      setSettingsError("Use a larger time step so the run stays within 240 steps.");
+      return;
+    }
+    setSettingsError("");
+    onRunSimulation({ startTime, endTime, timeStep, timeUnit: timeUnitDraft || undefined });
+  }
 
-      {result.errors.length ? (
+  return (
+    <Dialog open={open} onOpenChange={(nextOpen) => { if (!nextOpen) onClose(); }}>
+      <DialogContent className="simulation-dialog-content" aria-describedby="simulation-dialog-description">
+        <aside className="simulation-panel is-open" aria-label="Simulation">
+          <div className="simulation-panel-head">
+            <div>
+              <span className="eyebrow">{isCausalLoop ? "CLD replay" : "Simulation"} · {formatter.format(result.duration)} time units</span>
+              <DialogTitle>{result.errors.length ? "Simulation needs a fix" : isCausalLoop ? "Follow the causal loop" : "Simulation results"}</DialogTitle>
+              <DialogDescription id="simulation-dialog-description" className="simulation-panel-intro">{isCausalLoop ? "Replay signed causal influence one link at a time. A CLD is qualitative, so this does not forecast numeric levels." : "Run the current model, then compare one change at a time."}</DialogDescription>
+            </div>
+            <Button type="button" variant="ghost" size="sm" className="modal-close-button" aria-label="Close simulation" onClick={onClose}>Close</Button>
+          </div>
+
+          {result.errors.length ? (
         <div className="simulation-message simulation-message--error" role="alert">
           <strong>Simulation needs a fix</strong>
           <span>Fix these items, then run Simulate again.</span>
           {result.errors.map((error) => <span key={error}>{error}</span>)}
         </div>
-      ) : null}
-      {result.warnings.length ? (
+          ) : null}
+          {result.warnings.length ? (
         <div className="simulation-message simulation-message--warning" role="status">
           <strong>Model notes</strong>
           {result.warnings.slice(0, 3).map((warning) => <span key={warning}>{warning}</span>)}
           {result.warnings.length > 3 ? <span>+ {result.warnings.length - 3} more note{result.warnings.length - 3 === 1 ? "" : "s"}</span> : null}
         </div>
-      ) : null}
+          ) : null}
 
-      <div className="simulation-variation-panel">
+          <div className="simulation-settings">
+            <div className="simulation-variation-heading"><span className="eyebrow">Global run settings</span><span>Up to 240 steps</span></div>
+            <p className="simulation-section-copy">Set the {isCausalLoop ? "replay window and interval" : "simulation window and update interval"} before you run. Comparisons use these same settings.</p>
+            <div className="simulation-settings-grid">
+              <div className="simulation-settings-field">
+                <label htmlFor="simulation-start-time">Initial time</label>
+                <Input id="simulation-start-time" type="number" step="1" inputMode="decimal" value={startTimeDraft} onChange={(event) => setStartTimeDraft(event.target.value)} aria-describedby="simulation-settings-help" />
+              </div>
+              <div className="simulation-settings-field">
+                <label htmlFor="simulation-end-time">Final time</label>
+                <Input id="simulation-end-time" type="number" step="1" inputMode="decimal" value={endTimeDraft} onChange={(event) => setEndTimeDraft(event.target.value)} aria-describedby="simulation-settings-help" />
+              </div>
+              <div className="simulation-settings-field">
+                <label htmlFor="simulation-time-step">Time step</label>
+                <Input id="simulation-time-step" type="number" min="0.1" step="0.1" inputMode="decimal" value={timeStepDraft} onChange={(event) => setTimeStepDraft(event.target.value)} aria-describedby="simulation-settings-help" />
+              </div>
+              <Button type="button" size="sm" variant="dark" className="simulation-settings-button" onClick={runWithSettings}>{isCausalLoop ? "Run replay" : "Run simulation"}</Button>
+            </div>
+            <div className="simulation-settings-field">
+              <label htmlFor="simulation-time-unit">Time unit</label>
+              <select id="simulation-time-unit" className="h-10 rounded-lg border border-mist bg-white px-3 text-sm" value={timeUnitDraft} onChange={(event) => setTimeUnitDraft(event.target.value)}>
+                <option value="">Infer from model units</option>
+                {["second", "minute", "hour", "day", "month", "year", "time"].map((unit) => <option key={unit} value={unit}>{unit}</option>)}
+              </select>
+            </div>
+            {settingsError ? <p className="simulation-settings-error" id="simulation-settings-help" role="alert">{settingsError}</p> : <p className="simulation-settings-help" id="simulation-settings-help">The current run covers {formatter.format(result.points[0]?.time ?? 0)} to {formatter.format(result.points.at(-1)?.time ?? result.duration)} with a Δt of {formatter.format(result.timeStep)}.{isCausalLoop ? " This controls the replay pace." : " Integration method: Euler."}</p>}
+          </div>
+
+          {canCompare ? <div className="simulation-variation-panel">
         <div className="simulation-variation-heading"><span className="eyebrow">Explore changes</span><span>{chartRuns.length} {chartRuns.length === 1 ? "run" : "runs"}</span></div>
         <p className="simulation-section-copy">Change one input at a time to see how the stock level responds.</p>
         <div className="simulation-variation-row">
@@ -1730,31 +2044,27 @@ function SimulationPanel({ result, runs, parameters, learnerPrediction, explanat
           </div>
         </div>
         <div className="simulation-variation-row simulation-variation-row--delay">
-          <div className="simulation-variation-control"><label>Delay to test</label><div className="simulation-option-list" role="group" aria-label="Delay values">{["1", "3", "5"].map((value) => <Button key={value} type="button" size="sm" variant={delayValue === value ? "dark" : "secondary"} onClick={() => setDelayValue(value)} disabled={!canCompare}>{value} {value === "1" ? "unit" : "units"}</Button>)}</div></div>
+          <div className="simulation-variation-control"><label id="simulation-delay-label">Global flow delay</label><div className="simulation-option-list" role="group" aria-labelledby="simulation-delay-label">{["1", "3", "5"].map((value) => <Button key={value} type="button" size="sm" variant={delayValue === value ? "dark" : "secondary"} aria-pressed={delayValue === value} onClick={() => setDelayValue(value)} disabled={!canCompare}>{value} {value === "1" ? "unit" : "units"}</Button>)}</div></div>
           <Button type="button" size="sm" variant="dark" onClick={runDelayVariant} disabled={!canCompare}>Run delay test</Button>
         </div>
-      </div>
+        <p className="simulation-control-note">Postpones all flow effects by the selected time units. This is an exploratory comparison, not a model-specific treatment or disease delay.</p>
+          </div> : null}
 
-      <div className="simulation-notes">
-        <div className="simulation-variation-heading"><span className="eyebrow">Write it down</span><span>Optional</span></div>
-        <label htmlFor="simulation-prediction">Before running</label>
-        <Textarea id="simulation-prediction" rows={2} value={learnerPrediction} onChange={(event) => onPredictionChange(event.target.value)} placeholder="What do you expect to happen?" />
-        <label htmlFor="simulation-explanation">After comparing</label>
-        <Textarea id="simulation-explanation" rows={2} value={explanation} onChange={(event) => onExplanationChange(event.target.value)} placeholder="What changed, and why?" />
-      </div>
 
-      {canCompare ? (
+          {canCompare || (isCausalLoop && canAnimate) ? (
         <>
+          {canCompare ? <>
           <div className="simulation-results-heading"><span className="eyebrow">Results</span><span>Stock level over time{primaryStockSeries?.units ? ` · ${primaryStockSeries.units}` : ""}</span></div>
           <div className="simulation-stats">
             <div><span>Starting level{primaryStockSeries?.units ? ` (${primaryStockSeries.units})` : ""}</span><strong>{formatter.format(result.initialUsers)}</strong></div>
             <div><span>Final level{primaryStockSeries?.units ? ` (${primaryStockSeries.units})` : ""}</span><strong>{formatter.format(result.finalUsers)}</strong></div>
             <div><span>Change{primaryStockSeries?.units ? ` (${primaryStockSeries.units})` : ""}</span><strong className={result.netChange >= 0 ? "stat-positive" : "stat-negative"}>{result.netChange >= 0 ? "+" : ""}{formatter.format(result.netChange)}</strong></div>
           </div>
+          </> : null}
           <div className="simulation-playback" aria-label="Simulation playback">
             <div className="simulation-playback-head">
               <div>
-                <span className="eyebrow">Watch the run</span>
+                <span className="eyebrow">{isCausalLoop ? "Watch the replay" : "Watch the run"}</span>
                 <strong>{activePlaybackPoint ? `Time ${formatter.format(activePlaybackPoint.time)}` : "Ready"}</strong>
               </div>
               <div className="simulation-playback-actions">
@@ -1767,37 +2077,31 @@ function SimulationPanel({ result, runs, parameters, learnerPrediction, explanat
                 </Button>
               </div>
             </div>
-            <div className="simulation-playback-track" role="progressbar" aria-label="Simulation animation progress" aria-valuemin={0} aria-valuemax={lastPlaybackIndex} aria-valuenow={activePlaybackIndex} aria-valuetext={activePlaybackPoint ? `Time ${formatter.format(activePlaybackPoint.time)} of ${formatter.format(result.duration)}` : "Ready"}>
-              <span style={{ width: `${playbackPercent}%` }} />
+            <input className="simulation-playback-slider" type="range" min={0} max={lastPlaybackIndex} step={1} value={activePlaybackIndex} onChange={(event) => seekPlayback(Number(event.target.value))} aria-label="Simulation time" aria-valuetext={`Time ${formatter.format(activePlaybackPoint?.time ?? 0)}, step ${activePlaybackIndex} of ${lastPlaybackIndex}`} />
+            <div className="simulation-seek-controls">
+              <Button type="button" size="sm" variant="secondary" onClick={() => seekPlayback(activePlaybackIndex - 1)} disabled={activePlaybackIndex === 0} aria-label="Previous simulation step">←</Button>
+              <div className="simulation-seek-time">
+                <label htmlFor="simulation-seek-time">Go to time</label>
+                <Input key={activePlaybackIndex} id="simulation-seek-time" type="number" min={result.points[0]?.time ?? 0} max={result.points.at(-1)?.time ?? 0} step={result.timeStep} defaultValue={activePlaybackPoint?.time ?? 0} onFocus={() => setIsPlaybackPlaying(false)} onBlur={(event) => {
+                  const value = event.target.valueAsNumber;
+                  if (Number.isFinite(value)) seekPlayback(playbackIndexAtTime(result.points, value));
+                  event.target.value = String(result.points[Number.isFinite(value) ? playbackIndexAtTime(result.points, value) : activePlaybackIndex]?.time ?? 0);
+                }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } }} aria-label="Go to simulation time" />
+              </div>
+              <Button type="button" size="sm" variant="secondary" onClick={() => seekPlayback(activePlaybackIndex + 1)} disabled={activePlaybackIndex === lastPlaybackIndex} aria-label="Next simulation step">→</Button>
             </div>
-            <div className="simulation-playback-status"><span>{activePlaybackValue === undefined ? "No stock value" : `Stock ${formatter.format(activePlaybackValue)}${primaryStockSeries?.units ? ` ${primaryStockSeries.units}` : ""}`}</span><span>{activePlaybackIndex + 1} / {result.points.length} steps</span></div>
+            <div className="simulation-playback-status"><span>{isCausalLoop ? `Influence: ${activePlaybackEdgeLabel} · ${activePlaybackPoint?.activeNodeIds?.length ?? 0} elements` : activePlaybackValue === undefined ? "No stock value" : `Stock ${formatter.format(activePlaybackValue)}${primaryStockSeries?.units ? ` ${primaryStockSeries.units}` : ""}`}</span><span>{activePlaybackIndex + 1} / {result.points.length} steps</span></div>
           </div>
-          <div className="simulation-chart-wrap">
-            <svg viewBox={`0 0 ${chartWidth} ${chartHeight}`} role="img" aria-label="Stock levels across the local Euler simulation">
-              {[0, 1, 2, 3].map((line) => <line key={line} x1="0" x2={chartWidth} y1={(line / 3) * chartHeight} y2={(line / 3) * chartHeight} className="simulation-grid-line" />)}
-              <line className="simulation-playback-marker" x1={xForIndex(activePlaybackIndex)} x2={xForIndex(activePlaybackIndex)} y1="0" y2={chartHeight} />
-              {chartRuns.map((run, runIndex) => {
-                const series = run.series.find((candidate) => candidate.kind === "stock");
-                if (!series) return null;
-                const visibleValues = series.values.slice(0, Math.min(activePlaybackIndex + 1, series.values.length));
-                const path = visibleValues.map((value, index) => `${index === 0 ? "M" : "L"} ${xForIndex(index).toFixed(1)} ${yForValue(value).toFixed(1)}`).join(" ");
-                const color = seriesColors[runIndex % seriesColors.length];
-                const activeValue = visibleValues.at(-1);
-                return <g key={run.runId ?? `${run.variantLabel}-${runIndex}`}><path d={path} className="simulation-line" style={{ stroke: color }} />{activeValue === undefined ? null : <circle cx={xForIndex(Math.min(activePlaybackIndex, series.values.length - 1))} cy={yForValue(activeValue)} r="3" className="simulation-point" style={{ stroke: color }} />}</g>;
-              })}
-              {primaryStockSeries && activePlaybackValue !== undefined ? <circle className="simulation-playback-focus" cx={xForIndex(activePlaybackIndex)} cy={yForValue(activePlaybackValue)} r="4" /> : null}
-            </svg>
-            <div className="simulation-axis"><span>0</span><span>{formatter.format(result.duration / 2)}</span><span>{formatter.format(result.duration)}</span></div>
-          </div>
-          <div className="simulation-legend">
-            <span>{chartRuns.map((run, index) => <span key={run.runId ?? `${run.variantLabel}-${index}`}><i className="legend-swatch" style={{ background: seriesColors[index % seriesColors.length] }} /> {run.variantLabel}</span>)}</span>
-            <span>Peak {formatter.format(result.peakUsers)}</span>
-          </div>
+          {canCompare ? <>
+          <SimulationChart runs={chartRuns} playbackTime={activePlaybackPoint?.time ?? result.points.at(-1)?.time ?? 0} />
           {result.series.some((series) => series.kind === "flow") ? <div className="simulation-flow-summary"><span className="simulation-flow-summary-label">Rates at end</span>{result.series.filter((series) => series.kind === "flow").map((series) => <span key={series.id}><strong>{series.label}</strong> {formatter.format(series.values.at(-1) ?? 0)}{series.units ? ` ${series.units}` : ""}</span>)}</div> : null}
-        </>
-      ) : <p className="simulation-empty">The chart will appear here after the model passes its checks.</p>}
-      <p className="simulation-note">Each step uses Euler integration (Δt {formatter.format(result.timeStep)}). A flow into a stock adds; a flow out subtracts.</p>
-    </aside>
+          </> : <div className="simulation-cld-replay-card" role="status"><strong>Qualitative causal replay</strong><span>The active link is highlighted on the canvas. Positive links move the target in the same direction as the source; negative links move it in the opposite direction.</span></div>}
+          </>
+          ) : <p className="simulation-empty">The animation will appear here after the model passes its checks.</p>}
+          <p className="simulation-note">{isCausalLoop ? "CLD replay is qualitative: polarity explains direction of influence, while loop structure suggests possible behaviour rather than forecasting it." : `Each step uses Euler integration (Δt ${formatter.format(result.timeStep)}). A flow into a stock adds; a flow out subtracts.`}</p>
+        </aside>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -1861,7 +2165,7 @@ function PresenceStack({ members }: { members: Collaborator[] }) {
 
 type PanelPlacement = "right" | "left" | "above" | "below";
 
-function ContextPanelShell({ effectiveContextPanel, studyCondition, issueCount, anchored, anchor, anchorId, onTabChange, onClose, children }: { effectiveContextPanel: ContextPanel; studyCondition: string; issueCount: number; anchored: boolean; anchor: NodeScreenRect | null; anchorId?: string; onTabChange: (panel: ContextPanel) => void; onClose: () => void; children: ReactNode }) {
+function ContextPanelShell({ effectiveContextPanel, issueCount, anchored, anchor, anchorId, onClose, children }: { effectiveContextPanel: ContextPanel; issueCount: number; anchored: boolean; anchor: NodeScreenRect | null; anchorId?: string; onClose: () => void; children: ReactNode }) {
   const panelRef = useRef<HTMLElement>(null);
   const [layout, setLayout] = useState<{ placement: PanelPlacement; style: CSSProperties }>(() => ({
     placement: "right",
@@ -1975,28 +2279,32 @@ function ContextPanelShell({ effectiveContextPanel, studyCondition, issueCount, 
     };
   }, [anchored, reposition]);
 
+  const panelTitle = effectiveContextPanel === "assistant" ? "Assistant" : effectiveContextPanel === "issues" ? "Issues" : "Inspector";
+  const panelEyebrow = effectiveContextPanel === "issues" ? `${issueCount} ${issueCount === 1 ? "item" : "items"}` : "";
+
   return (
     <aside
       ref={panelRef}
-      className={cn("studio-context t-panel-slide is-open", anchored ? "studio-context--anchored" : "studio-context--utility")}
+      className={cn("studio-context t-panel-slide is-open", anchored ? "studio-context--anchored" : "studio-context--utility", effectiveContextPanel === "assistant" && "studio-context--assistant")}
       data-placement={layout.placement}
+      data-panel={effectiveContextPanel}
       style={anchored ? layout.style : undefined}
-      aria-label="Context panel"
+      aria-label={`${panelTitle} panel`}
     >
       <div className="studio-context-header">
-        <div className="context-tabs" role="tablist" aria-label="Project context">
-          <Button type="button" variant="ghost" size="sm" className={cn("context-tab", effectiveContextPanel === "inspector" && "is-active")} onClick={() => onTabChange("inspector")} role="tab" aria-selected={effectiveContextPanel === "inspector"}>Inspector</Button>
-          <Button type="button" variant="ghost" size="sm" className={cn("context-tab", effectiveContextPanel === "issues" && "is-active")} onClick={() => onTabChange("issues")} role="tab" aria-selected={effectiveContextPanel === "issues"}>Issues <span className="context-count">{issueCount}</span></Button>
-          {studyCondition === "integrated_ai" ? <Button type="button" variant="ghost" size="sm" className={cn("context-tab", effectiveContextPanel === "assistant" && "is-active")} onClick={() => onTabChange("assistant")} role="tab" aria-selected={effectiveContextPanel === "assistant"}>Guide</Button> : null}
+        <div className={cn("context-panel-heading", effectiveContextPanel === "assistant" && "context-panel-heading--assistant")}>
+          {effectiveContextPanel === "assistant" ? <Sparkles className="context-panel-heading-icon" aria-hidden="true" size={17} strokeWidth={1.8} /> : null}
+          {panelEyebrow ? <span className="eyebrow">{panelEyebrow}</span> : null}
+          <strong>{panelTitle}</strong>
         </div>
-        <Button type="button" variant="ghost" size="sm" className="context-close-button" aria-label="Close context panel" onClick={onClose}>Close</Button>
+        <Button type="button" variant="ghost" size={effectiveContextPanel === "assistant" ? "icon" : "sm"} className="context-close-button" aria-label="Close context panel" onClick={onClose}>{effectiveContextPanel === "assistant" ? <X aria-hidden="true" size={17} strokeWidth={1.7} /> : "Close"}</Button>
       </div>
       <div className="context-body" data-panel={effectiveContextPanel}>{children}</div>
     </aside>
   );
 }
 
-function InspectorPanel({ node, canOfferGuide, onOpenGuide, onUpdateNode }: { node: GraphNode; canOfferGuide: boolean; onOpenGuide: () => void; onUpdateNode: (nodeId: string, patch: Partial<Pick<GraphNode, "units" | "value" | "initialValue" | "equation">>) => void }) {
+function InspectorPanel({ node, errors, canOfferGuide, onOpenGuide, onUpdateNode }: { node: GraphNode; errors: string[]; canOfferGuide: boolean; onOpenGuide: () => void; onUpdateNode: (nodeId: string, patch: Partial<Pick<GraphNode, "units" | "value" | "initialValue" | "equation">>) => void }) {
   const [initialValueDraft, setInitialValueDraft] = useState(() => node.initialValue !== undefined ? String(node.initialValue) : node.value ?? "");
   const [equationDraft, setEquationDraft] = useState(() => node.equation ?? node.value ?? "");
   const [unitsDraft, setUnitsDraft] = useState(() => node.units ?? "");
@@ -2021,8 +2329,9 @@ function InspectorPanel({ node, canOfferGuide, onOpenGuide, onUpdateNode }: { no
   return (
     <div className="inspector-panel">
       <div className="inspector-head">
-        <div><span className="eyebrow">Selected element</span><h2>{node.label}</h2></div>
+        <div><h2>{node.label}</h2></div>
       </div>
+      {errors.length ? <div className="inspector-error" role="alert"><div className="inspector-error-heading"><span className="inspector-error-icon" aria-hidden="true">!</span><strong>Simulation error</strong></div>{errors.map((error) => <p key={error}>{error}</p>)}</div> : null}
       <p className="inspector-detail">{node.detail}</p>
       <dl className="field-list">
         <div className="field-row"><dt>Type</dt><dd>{node.kind}</dd></div>
@@ -2034,7 +2343,7 @@ function InspectorPanel({ node, canOfferGuide, onOpenGuide, onUpdateNode }: { no
         <div className="inspector-equation-section">
           <label className="studio-modal-label" htmlFor={`units-${node.id}`}>Units</label>
           <Input id={`units-${node.id}`} value={unitsDraft} maxLength={40} placeholder="e.g. people, dollars, people/day" onChange={(event) => setUnitsDraft(event.target.value)} onBlur={commitUnits} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); commitUnits(); event.currentTarget.blur(); } }} />
-          <span className="inspector-field-hint">Used to label this value in simulation results.</span>
+          <span className="inspector-field-hint">Checked before simulation. Use kg for a stock, kg/day for its flows, and dmnl for a dimensionless value. Use one time unit throughout.</span>
         </div>
       ) : null}
       {node.kind === "stock" ? (
@@ -2055,7 +2364,7 @@ function InspectorPanel({ node, canOfferGuide, onOpenGuide, onUpdateNode }: { no
         <div className="inspector-equation-section">
           <label className="studio-modal-label" htmlFor={`variable-equation-${node.id}`}>Variable equation</label>
           <Input id={`variable-equation-${node.id}`} value={equationDraft} placeholder="10 or Demand * 0.2" onChange={(event) => setEquationDraft(event.target.value)} onBlur={commitEquation} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); commitEquation(); event.currentTarget.blur(); } }} />
-          <span className="inspector-field-hint">Use a number for a fixed value, or reference another element by name with underscores for spaces (target_inventory).</span>
+          <span className="inspector-field-hint">Use a number or names_with_underscores. Functions include STEP(height, start), PULSE(start, duration), RAMP(slope, start, end), IF(condition, yes, no), and WITH LOOKUP(TIME, ((0, 0), (5, 20), (10, 10))).</span>
         </div>
       ) : null}
       {node.kind === "stock" || node.kind === "flow" ? <p className="inspector-sfd-hint"><strong>SFD behavior</strong> Flow → stock adds to the level. Stock → flow subtracts from the level.</p> : null}
@@ -2063,11 +2372,32 @@ function InspectorPanel({ node, canOfferGuide, onOpenGuide, onUpdateNode }: { no
         <>
           <div className="inspector-divider" />
           <div className="inspector-guidance">
-            <div><strong>Want a second perspective?</strong><span>Ask the guide about this part of the model.</span></div>
+            <div><strong>Want a second perspective?</strong><span>Ask the assistant about this part of the model.</span></div>
           </div>
-          <Button variant="secondary" className="full-button" onClick={onOpenGuide}>Ask the guide</Button>
+          <Button variant="secondary" className="full-button" onClick={onOpenGuide}>Ask the assistant</Button>
         </>
       ) : null}
+    </div>
+  );
+}
+
+function EdgeInspectorPanel({ edge, errors, nodes }: { edge: GraphEdge; errors: string[]; nodes: GraphNode[] }) {
+  const source = nodes.find((node) => node.id === edge.from)?.label ?? edge.from;
+  const target = nodes.find((node) => node.id === edge.to)?.label ?? edge.to;
+  return (
+    <div className="inspector-panel">
+      <div className="inspector-head">
+        <div><span className="eyebrow">Selected connection</span><h2>{edge.label?.trim() || "Arrow"}</h2></div>
+      </div>
+      {errors.length ? <div className="inspector-error" role="alert"><div className="inspector-error-heading"><span className="inspector-error-icon" aria-hidden="true">!</span><strong>Simulation error</strong></div>{errors.map((error) => <p key={error}>{error}</p>)}</div> : null}
+      <p className="inspector-detail">This connection carries influence or flow between two model elements.</p>
+      <dl className="field-list">
+        <div className="field-row"><dt>Type</dt><dd>{edge.kind === "flow" ? "flow" : "causal arrow"}</dd></div>
+        <div className="field-row"><dt>From</dt><dd>{source}</dd></div>
+        <div className="field-row"><dt>To</dt><dd>{target}</dd></div>
+        {edge.kind === "flow" ? <div className="field-row"><dt>Rate</dt><dd className="field-value-muted">{edge.equation?.trim() || "Missing equation"}</dd></div> : null}
+        {edge.kind !== "flow" && edge.polarity ? <div className="field-row"><dt>Polarity</dt><dd>{edge.polarity}</dd></div> : null}
+      </dl>
     </div>
   );
 }
@@ -2102,4 +2432,3 @@ function IssuesPanel({ diagnostics, onFocus }: { diagnostics: Diagnostic[]; onFo
     </div>
   );
 }
-

@@ -34,6 +34,8 @@ export type PhrasingRequest = {
   format?: PhrasingFormat;
   temperature?: number;
   maxTokens?: number;
+  /** Native local-provider context allocation for this request. */
+  contextTokens?: number;
 };
 
 export type PhrasingFailure = "no_provider" | "http_error" | "timeout" | "network" | "empty" | "refused";
@@ -235,7 +237,7 @@ async function phraseWithOllama(request: PhrasingRequest, config: AIProviderConf
     messages: request.messages,
     stream: false,
     keep_alive: "30m",
-    options: { temperature: request.temperature ?? 0.2, top_p: 0.8, num_predict: request.maxTokens ?? 200 },
+    options: { temperature: request.temperature ?? 0.2, top_p: 0.8, num_predict: request.maxTokens ?? 200, ...(request.contextTokens ? { num_ctx: request.contextTokens } : {}) },
     ...(format.type === "json" ? { format: format.schema } : {}),
   };
   const outcome = await postJson(`${baseUrl}/api/chat`, body, {}, config.timeoutMs, fetchImpl);

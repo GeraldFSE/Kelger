@@ -41,6 +41,7 @@ function result(over: Partial<GuideRunResult> & { message?: string | null }, sce
     provider: "openai",
     model: "test",
     latencyMs: 1200,
+    context: { summary: "", compactions: 0, estimatedTokens: 900, percent: 6, history: [], compacted: false },
     ...over,
   };
 }

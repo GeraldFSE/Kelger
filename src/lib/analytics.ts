@@ -1,6 +1,6 @@
 import type { GraphNodeKind } from "@/lib/demo-model";
 import type { LocalSession } from "@/lib/session-registry";
-import { DEFAULT_USER_CONDITION, type StudyAssignment, type StudyCondition, type StudyUserAssignment } from "@/lib/study-environments";
+import { getStudyAssignment, type StudyAssignment, type StudyCondition } from "@/lib/study-environments";
 
 export type ModelAnalytics = {
   projects: number;
@@ -17,11 +17,7 @@ export type ModelAnalytics = {
 };
 
 export type AdminAnalytics = ModelAnalytics & {
-  defaultCondition: StudyCondition;
   users: number;
-  assignedUsers: number;
-  unassignedUsers: number;
-  userModes: Record<StudyCondition, number>;
   projectModes: Record<StudyCondition, number>;
   unassignedProjects: number;
 };
@@ -98,31 +94,21 @@ export function buildModelAnalytics(sessions: LocalSession[]): ModelAnalytics {
 export function buildAdminAnalytics(
   sessions: LocalSession[],
   users: { id: string }[],
-  userAssignments: StudyUserAssignment[],
   projectAssignments: StudyAssignment[],
-  defaultCondition: StudyCondition,
 ): AdminAnalytics {
   const model = buildModelAnalytics(sessions);
-  const userModes = emptyConditionCounts();
   const projectModes = emptyConditionCounts();
-  const projectIds = new Set(sessions.map((session) => session.sessionId));
-
-  const assignmentsByUser = new Map(userAssignments.map((assignment) => [assignment.userId, assignment]));
-  for (const user of users) userModes[assignmentsByUser.get(user.id)?.condition ?? DEFAULT_USER_CONDITION] += 1;
-  for (const assignment of projectAssignments) {
-    if (projectIds.has(assignment.sessionId)) projectModes[assignment.condition] += 1;
+  const assignmentsByProject = new Map(projectAssignments.map((assignment) => [assignment.sessionId, assignment]));
+  let assignedProjects = 0;
+  for (const session of sessions) {
+    const assignment = assignmentsByProject.get(session.sessionId) ?? getStudyAssignment(session.sessionId);
+    projectModes[assignment?.condition ?? "no_ai"] += 1;
+    if (assignment) assignedProjects += 1;
   }
-
-  const assignedUsers = Object.values(userModes).reduce((total, count) => total + count, 0);
-  const assignedProjects = Object.values(projectModes).reduce((total, count) => total + count, 0);
 
   return {
     ...model,
-    defaultCondition,
     users: users.length,
-    assignedUsers,
-    unassignedUsers: Math.max(0, users.length - assignedUsers),
-    userModes,
     projectModes,
     unassignedProjects: Math.max(0, sessions.length - assignedProjects),
   };

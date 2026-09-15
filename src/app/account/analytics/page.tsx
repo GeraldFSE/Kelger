@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
 
-import { AccountAnalytics } from "@/components/analytics/account-analytics";
-import { AuthGate } from "@/components/auth/auth-gate";
+import { redirect } from "next/navigation";
+import { requireStudioAdmin } from "@/lib/admin-server";
 
 export const metadata: Metadata = {
   title: "Account analytics | Nodal",
   description: "Review local project and modelling activity.",
 };
 
-export default function AccountAnalyticsPage() {
-  return <AuthGate><AccountAnalytics /></AuthGate>;
+export default async function AccountAnalyticsPage() {
+  await requireStudioAdmin();
+  redirect("/admin/analytics");
 }

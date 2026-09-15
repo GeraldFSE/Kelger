@@ -24,9 +24,9 @@ The landing page explains the single pilot study and routes people into the prod
 
 All product routes are gated by the shared authentication provider. With InsForge configured, identities use InsForge Auth and SSR cookies. Without it, the prototype uses a local email identity so offline work remains testable. Presence data is read from that identity; name, avatar, and cursor color are editable only on `/profile`.
 
-Study condition assignment and the research rationale are described in [Study conditions](./study-environments.md). The current `/admin` console lists users known to the current browser and supports project assignments plus optional user overrides for routing tests. It remains intentionally local-only until facilitator auth, a protected InsForge user directory, and InsForge RLS are configured.
+Study condition assignment and the research rationale are described in [Study conditions](./study-environments.md). The current `/admin` console provisions project conditions and treats No AI as the baseline for every user. It remains intentionally local-only until facilitator auth, externally managed project provisioning, and InsForge RLS are configured.
 
-The analytics routes are read-only summaries over the same local project and study configuration. They do not create a second telemetry system: account analytics summarizes the signed-in user's available local project state, while admin analytics summarizes known users, routing, and model readiness. Cross-device analytics and consented research traces require a separately approved InsForge-backed data model.
+The analytics routes are read-only summaries over the same local project and study configuration. They do not create a second telemetry system: account analytics summarizes the signed-in user's available local project state, while admin analytics summarizes project routing and model readiness. Cross-device analytics and consented research traces require a separately approved InsForge-backed data model.
 
 ## Collaboration loop
 

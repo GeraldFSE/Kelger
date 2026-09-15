@@ -6,8 +6,9 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
   return (
     <input
       ref={ref}
+      data-slot="input"
       className={cn(
-        "flex h-10 w-full rounded-[10px] border border-mist bg-panel px-3 py-2 text-sm text-ink outline-none transition-colors placeholder:text-ink-soft/60 focus:border-signal focus:ring-2 focus:ring-signal/15 disabled:cursor-not-allowed disabled:opacity-50",
+        "flex h-10 w-full min-w-0 rounded-[10px] border border-mist bg-panel px-3 py-2 text-base md:text-sm text-ink shadow-sm outline-none transition-colors placeholder:text-ink-soft/60 focus-visible:border-ink focus-visible:ring-[3px] focus-visible:ring-[#afafaf]/50 aria-invalid:border-destructive aria-invalid:ring-[3px] aria-invalid:ring-destructive/20 aria-invalid:focus-visible:border-destructive aria-invalid:focus-visible:ring-destructive/20 disabled:cursor-not-allowed disabled:opacity-50",
         className,
       )}
       {...props}

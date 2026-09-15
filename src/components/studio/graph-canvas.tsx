@@ -56,8 +56,10 @@ type GraphCanvasProps = {
   onCursorMove?: (point: { x: number; y: number } | null) => void;
   highlightedNodeIds?: string[];
   highlightedEdgeIds?: string[];
-  /** Text shown on highlighted nodes so the state is not carried by colour alone. */
-  highlightLabel?: string;
+  simulationNodeIds?: string[];
+  simulationEdgeIds?: string[];
+  errorNodeIds?: string[];
+  errorEdgeIds?: string[];
   /** Changing `token` pans/zooms the viewport to fit the listed nodes. */
   focusRequest?: { nodeIds: string[]; token: number } | null;
   onSelectedNodePositionChange?: (position: { x: number; y: number; width: number; height: number } | null) => void;
@@ -72,7 +74,8 @@ type SystemNodeData = {
   onDraftLabelChange?: (id: string, label: string) => void;
   onContextMenu?: (id: string, position: { x: number; y: number }) => void;
   isHighlighted: boolean;
-  highlightLabel: string;
+  isSimulationActive: boolean;
+  isErrorHighlighted: boolean;
 };
 
 type FlowNode = Node<SystemNodeData, "system">;
@@ -177,7 +180,7 @@ function SystemNode({ data, selected }: NodeProps<FlowNode>) {
 
   return (
     <div
-      className={`graph-node graph-node--${graphNode.kind} ${selected ? "is-selected" : ""} ${data.isHighlighted ? "is-ai-highlighted" : ""}`}
+      className={`graph-node graph-node--${graphNode.kind} ${selected ? "is-selected" : ""} ${data.isHighlighted ? "is-ai-highlighted" : ""} ${data.isSimulationActive ? "is-simulation-active" : ""} ${data.isErrorHighlighted ? "is-error-highlighted" : ""}`}
       style={{ width, height }}
       role="button"
       tabIndex={0}
@@ -202,6 +205,7 @@ function SystemNode({ data, selected }: NodeProps<FlowNode>) {
           <path d="M24 72C14 72 8 66 8 57c0-9 7-16 16-16 4 0 8 1 11 3 3-15 15-26 31-26 12 0 23 6 29 16 4-5 11-8 19-8 14 0 25 11 26 24 7 0 12 5 12 12 0 6-5 10-12 10H24Z" />
         </svg>
       ) : null}
+      {data.isErrorHighlighted ? <span className="graph-node-error-tag" aria-hidden="true">Error</span> : null}
       {data.isEditing ? (
         <Textarea
           ref={labelInputRef}
@@ -235,7 +239,6 @@ function SystemNode({ data, selected }: NodeProps<FlowNode>) {
         />
       ) : <span className="graph-node-label">{graphNode.label}</span>}
       {graphNode.value ? <span className="graph-node-value">{graphNode.value}</span> : null}
-      {data.isHighlighted ? <span className="graph-node-highlight-tag">{data.highlightLabel}</span> : null}
     </div>
   );
 }
@@ -250,7 +253,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
   );
 }
 
-function GraphCanvasInner({ nodes, edges, selectedId, onNodeDoubleClick, editingNodeId = "", onSelect, onNodeEditCancel, onNodeLabelSave, onNodeLabelDraftChange, onCanvasClick, onNodesMove, onNodeContextMenu, onConnect, selectedEdgeId, onEdgeSelect, onEdgeContextMenu, onNodesDelete, onEdgesDelete, cursors = {}, onCursorMove, highlightedNodeIds = [], highlightedEdgeIds = [], highlightLabel = "Guide", focusRequest = null, onSelectedNodePositionChange }: GraphCanvasProps) {
+function GraphCanvasInner({ nodes, edges, selectedId, onNodeDoubleClick, editingNodeId = "", onSelect, onNodeEditCancel, onNodeLabelSave, onNodeLabelDraftChange, onCanvasClick, onNodesMove, onNodeContextMenu, onConnect, selectedEdgeId, onEdgeSelect, onEdgeContextMenu, onNodesDelete, onEdgesDelete, cursors = {}, onCursorMove, highlightedNodeIds = [], highlightedEdgeIds = [], simulationNodeIds = [], simulationEdgeIds = [], errorNodeIds = [], errorEdgeIds = [], focusRequest = null, onSelectedNodePositionChange }: GraphCanvasProps) {
   const { fitView, getZoom, screenToFlowPosition, zoomIn, zoomOut } = useReactFlow();
   const canvasRef = useRef<HTMLDivElement>(null);
   const limitNoticeTimerRef = useRef<number | null>(null);
@@ -423,12 +426,12 @@ function GraphCanvasInner({ nodes, edges, selectedId, onNodeDoubleClick, editing
       width,
       height,
       measured: { width, height },
-      data: { graphNode: node, onSelect, isEditing: editingNodeId === node.id, onEditCancel: handleEditCancel, onLabelSave: handleLabelSave, onDraftLabelChange: handleDraftLabelChange, onContextMenu: onNodeContextMenu, isHighlighted: highlightedNodeIds.includes(node.id), highlightLabel },
+      data: { graphNode: node, onSelect, isEditing: editingNodeId === node.id, onEditCancel: handleEditCancel, onLabelSave: handleLabelSave, onDraftLabelChange: handleDraftLabelChange, onContextMenu: onNodeContextMenu, isHighlighted: highlightedNodeIds.includes(node.id), isSimulationActive: simulationNodeIds.includes(node.id), isErrorHighlighted: errorNodeIds.includes(node.id) },
       selected: selectedIds.has(node.id),
       draggable: true,
       selectable: true,
     };
-  }), [dragPositions, draftLabels, editingNodeId, handleDraftLabelChange, handleEditCancel, handleLabelSave, highlightLabel, highlightedNodeIds, nodes, onNodeContextMenu, onSelect, selectedIds]);
+  }), [dragPositions, draftLabels, editingNodeId, errorNodeIds, handleDraftLabelChange, handleEditCancel, handleLabelSave, highlightedNodeIds, nodes, onNodeContextMenu, onSelect, selectedIds, simulationNodeIds]);
 
   const reportSelectedNodePosition = useCallback(() => {
     if (!onSelectedNodePositionChange) return;
@@ -473,30 +476,33 @@ function GraphCanvasInner({ nodes, edges, selectedId, onNodeDoubleClick, editing
   const flowEdges = useMemo<FlowEdge[]>(() => edges.map((edge) => {
     const selected = edge.id === selectedEdgeId;
     const highlighted = highlightedEdgeIds.includes(edge.id);
-    const stroke = selected || highlighted ? "#111111" : "#8a8a8a";
+    const simulationActive = simulationEdgeIds.includes(edge.id);
+    const errorHighlighted = errorEdgeIds.includes(edge.id);
+    const stroke = errorHighlighted ? "#b42318" : selected || highlighted || simulationActive ? "#111111" : "#8a8a8a";
     const edgeType = edge.connectionStyle === "straight" ? "straight" : edge.connectionStyle === "bezier" ? "default" : "smoothstep";
     const showPolarity = edge.kind !== "flow" && !isPhysicalFlowConnection(nodeMap.get(edge.from), nodeMap.get(edge.to));
     const displayLabel = edge.kind === "flow" ? edge.label ?? "Flow" : showPolarity ? edge.polarity ?? "" : "";
+    const visibleLabel = errorHighlighted ? `${displayLabel || "Arrow"} · Error` : displayLabel;
     return {
       id: edge.id,
       source: edge.from,
       target: edge.to,
       // React Flow's built-in `default` renderer is its Bezier edge.
       type: edgeType,
-      label: displayLabel,
+      label: visibleLabel,
       data: { polarity: showPolarity ? edge.polarity : undefined, kind: edge.kind, connectionStyle: edge.connectionStyle },
-      className: [edge.kind === "flow" ? "is-flow-edge" : "", dragPositions.has(edge.from) || dragPositions.has(edge.to) ? "is-dragging" : "", highlightedEdgeIds.includes(edge.id) ? "is-ai-highlighted" : ""].filter(Boolean).join(" ") || undefined,
+      className: [edge.kind === "flow" ? "is-flow-edge" : "", dragPositions.has(edge.from) || dragPositions.has(edge.to) ? "is-dragging" : "", highlightedEdgeIds.includes(edge.id) ? "is-ai-highlighted" : "", simulationActive ? "is-simulation-active" : "", errorHighlighted ? "is-error-highlighted" : ""].filter(Boolean).join(" ") || undefined,
       selected,
       markerEnd: { type: MarkerType.ArrowClosed, color: stroke, width: 17, height: 17 },
-      style: { stroke, strokeWidth: edge.kind === "flow" ? (selected ? 2.8 : highlighted ? 2.9 : 2) : selected ? 2.2 : highlighted ? 2.4 : 1.6 },
-      labelStyle: { fill: "#111111", fontSize: edge.kind === "flow" ? 12 : 20, fontWeight: edge.kind === "flow" ? 600 : 700, fontFamily: "var(--font-utility), monospace" },
+      style: { stroke, strokeWidth: errorHighlighted ? 3.2 : simulationActive ? 3 : edge.kind === "flow" ? (selected ? 2.8 : highlighted ? 2.9 : 2) : selected ? 2.2 : highlighted ? 2.4 : 1.6, strokeDasharray: errorHighlighted ? "7 4" : undefined },
+      labelStyle: { fill: errorHighlighted ? "#b42318" : "#111111", fontSize: edge.kind === "flow" ? 12 : 20, fontWeight: edge.kind === "flow" ? 600 : 700, fontFamily: "var(--font-utility), monospace" },
       labelBgStyle: { fill: "#ffffff", fillOpacity: 0.96, stroke: "#ffffff" },
       labelBgPadding: edge.kind === "flow" ? [4, 7] : [6, 10],
       labelBgBorderRadius: edge.kind === "flow" ? 5 : 6,
     };
   // Recreate the edge descriptors while nodes are being dragged so React Flow
   // recalculates every connected path for a multi-node drag frame.
-  }), [dragPositions, edges, highlightedEdgeIds, nodeMap, selectedEdgeId]);
+  }), [dragPositions, edges, errorEdgeIds, highlightedEdgeIds, nodeMap, selectedEdgeId, simulationEdgeIds]);
 
   function getCenter(flowNode: FlowNode) {
     const graphNode = nodeMap.get(flowNode.id);
@@ -519,22 +525,19 @@ function GraphCanvasInner({ nodes, edges, selectedId, onNodeDoubleClick, editing
 
   const handleNodesChange: OnNodesChange<FlowNode> = (changes: NodeChange<FlowNode>[]) => {
     const completedMoves = new Map<string, { x: number; y: number }>();
+    let positionsChanged = false;
+    let selectionChanged = false;
+    const nextSelection = new Set(selectedIds);
+    let nextPreview = dragPreview;
     for (const change of changes) {
       if (change.type === "select") {
-        setSelectedIds((current) => {
-          const next = new Set(current);
-          if (change.selected) next.add(change.id);
-          else next.delete(change.id);
-          return next;
-        });
+        if (change.selected !== nextSelection.has(change.id)) selectionChanged = true;
+        if (change.selected) nextSelection.add(change.id);
+        else nextSelection.delete(change.id);
         continue;
       }
       if (change.type === "remove") {
-        setSelectedIds((current) => {
-          const next = new Set(current);
-          next.delete(change.id);
-          return next;
-        });
+        if (nextSelection.delete(change.id)) selectionChanged = true;
         continue;
       }
       if (change.type !== "position" || !change.position || !Number.isFinite(change.position.x) || !Number.isFinite(change.position.y)) continue;
@@ -546,22 +549,22 @@ function GraphCanvasInner({ nodes, edges, selectedId, onNodeDoubleClick, editing
       if (change.dragging) {
         dragSessionActiveRef.current = true;
         pendingDragCommitRef.current.delete(change.id);
-        dragPositionsRef.current.set(change.id, position);
-        setDragPositions((current) => {
-          if (current.get(change.id)?.x === position.x && current.get(change.id)?.y === position.y) return current;
-          return new Map(dragPositionsRef.current);
-        });
-        setDragPreview({ nodeId: change.id, ...position });
+        const previous = dragPositionsRef.current.get(change.id);
+        if (previous?.x !== position.x || previous?.y !== position.y) {
+          dragPositionsRef.current.set(change.id, position);
+          positionsChanged = true;
+        }
+        nextPreview = { nodeId: change.id, ...position };
       } else {
-        dragPositionsRef.current.delete(change.id);
-        setDragPositions((current) => {
-          if (!current.has(change.id)) return current;
-          return new Map(dragPositionsRef.current);
-        });
-        setDragPreview(null);
+        if (dragPositionsRef.current.delete(change.id)) positionsChanged = true;
+        nextPreview = null;
         if (!dragSessionActiveRef.current) completedMoves.set(change.id, position);
       }
     }
+    // One copy per React Flow batch, not one copy per selected node.
+    if (selectionChanged) setSelectedIds(nextSelection);
+    if (positionsChanged) setDragPositions(new Map(dragPositionsRef.current));
+    if (nextPreview?.nodeId !== dragPreview?.nodeId || nextPreview?.x !== dragPreview?.x || nextPreview?.y !== dragPreview?.y) setDragPreview(nextPreview);
     if (changes.some((change) => change.type === "position")) scheduleSelectedNodePositionReport();
     if (completedMoves.size) onNodesMove?.([...completedMoves.entries()].map(([nodeId, position]) => ({ nodeId, position })));
   };
@@ -679,7 +682,7 @@ function GraphCanvasInner({ nodes, edges, selectedId, onNodeDoubleClick, editing
         nodesConnectable
         elementsSelectable
       >
-        <Background variant={BackgroundVariant.Dots} gap={GRID_SIZE} size={1.8} color="#b6b6b6" />
+        <Background variant={BackgroundVariant.Dots} gap={24} size={1.8} color="#b6b6b6" />
         {limitNotice || dragBoundaryHit ? <div className="canvas-limit-notice" role="status">{boundaryMessage ?? (limitNotice === "canvasEdge" ? "Canvas edge reached" : limitNotice === "minZoom" ? "Minimum zoom reached" : "Maximum zoom reached")}</div> : null}
         <Controls position="bottom-left" showZoom={false} showFitView={false} showInteractive={false} aria-label="Canvas controls">
           <ControlButton onClick={handleZoomIn} title="Zoom in" aria-label="Zoom in"><Plus aria-hidden="true" size={15} strokeWidth={1.7} /></ControlButton>

@@ -4,6 +4,10 @@ import { POST } from "@/app/api/intervention/route";
 import type { GraphEdge, GraphNode } from "@/lib/demo-model";
 import { GUIDE_SYSTEM_PROMPT } from "@/lib/guide-prompt";
 
+const rpc = vi.hoisted(() => vi.fn());
+vi.mock("next/headers", () => ({ cookies: async () => ({}) }));
+vi.mock("@insforge/sdk/ssr", () => ({ createServerClient: () => ({ database: { rpc } }) }));
+
 function node(id: string, label: string, kind: GraphNode["kind"], extra: Partial<GraphNode> = {}): GraphNode {
   return { id, label, kind, x: 0, y: 0, detail: "", ...extra };
 }
@@ -32,6 +36,8 @@ describe("POST /api/intervention (MVP)", () => {
   const fetchMock = vi.fn<typeof fetch>();
 
   beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_INSFORGE_URL", "");
+    rpc.mockReset();
     vi.stubEnv("AI_PROVIDER", "openai");
     vi.stubEnv("OPENAI_API_KEY", "test-key");
     vi.stubGlobal("fetch", fetchMock);
@@ -56,7 +62,7 @@ describe("POST /api/intervention (MVP)", () => {
     const payload = await response.json() as { message: string; highlightNodeIds: string[]; highlightLinkIds: string[]; source: string; model: string };
 
     expect(response.status).toBe(200);
-    expect(payload).toEqual({ message: "Inventory has nothing leaving it yet; check what should drain it.", highlightNodeIds: ["inventory"], highlightLinkIds: ["deliveries"], source: "openai", model: "gpt-4o-mini" });
+    expect(payload).toMatchObject({ message: "Inventory has nothing leaving it yet; check what should drain it.", highlightNodeIds: ["inventory"], highlightLinkIds: ["deliveries"], source: "openai", model: "gpt-4o-mini", context: { compacted: false, compactions: 0 } });
 
     const body = sentBody(fetchMock);
     expect(body.messages.map((message) => message.role)).toEqual(["system", "user", "assistant", "user"]);
@@ -93,5 +99,79 @@ describe("POST /api/intervention (MVP)", () => {
     const outage = await post(baseRequest);
     expect(outage.status).toBe(503);
     expect((await outage.json() as { stage: string; detail: string }).detail).toBe("network");
+  });
+
+  it("denies a forged integrated condition when the database assigns no AI", async () => {
+    vi.stubEnv("NEXT_PUBLIC_INSFORGE_URL", "https://example.invalid");
+    rpc.mockResolvedValue({ data: { canEdit: true, condition: "no_ai" }, error: null });
+    expect((await post(baseRequest)).status).toBe(403);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("denies missing access and readonly administrator inspection", async () => {
+    vi.stubEnv("NEXT_PUBLIC_INSFORGE_URL", "https://example.invalid");
+    for (const result of [{ data: null, error: { message: "Forbidden" } }, { data: { canEdit: false, condition: "integrated_ai" }, error: null }]) {
+      rpc.mockResolvedValue(result);
+      expect((await post(baseRequest)).status).toBe(403);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("uses the saved model instead of client-supplied nodes", async () => {
+    vi.stubEnv("NEXT_PUBLIC_INSFORGE_URL", "https://example.invalid");
+    rpc.mockResolvedValueOnce({ data: { canEdit: true, condition: "integrated_ai", taskVersion: "inventory-v1", nodes, edges }, error: null }).mockResolvedValueOnce({ data: null, error: null }).mockResolvedValueOnce({ data: { enabled: true }, error: null });
+    fetchMock.mockResolvedValueOnce(openaiReply({ message: "Look at Inventory.", highlightNodeIds: ["inventory"], highlightLinkIds: [] }));
+    expect((await post({ ...baseRequest, nodes: [node("forged", "Forged node", "variable")], edges: [] })).status).toBe(200);
+    const content = sentBody(fetchMock).messages.at(-1)?.content;
+    expect(content).toContain('"id":"inventory"');
+    expect(content).not.toContain('"id":"forged"');
+  });
+
+  it("checks the global switch on every request and only calls AI after resuming", async () => {
+    vi.stubEnv("NEXT_PUBLIC_INSFORGE_URL", "https://example.invalid");
+    let enabled = false;
+    rpc.mockImplementation(async (name: string) => ({ data: name === "studio_load_project"
+      ? { canEdit: true, condition: "integrated_ai", taskVersion: "inventory-v1", nodes, edges }
+      : name === "studio_assistance_status" ? { enabled } : null, error: null }));
+    const paused = await post(baseRequest);
+    expect(paused.status).toBe(503);
+    expect(await paused.json()).toMatchObject({ code: "ASSISTANCE_PAUSED" });
+    expect(fetchMock).not.toHaveBeenCalled();
+    enabled = true;
+    fetchMock.mockResolvedValueOnce(openaiReply({ message: "Look at Inventory.", highlightNodeIds: [], highlightLinkIds: [] }));
+    expect((await post(baseRequest)).status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(rpc.mock.calls.filter(([name]) => name === "studio_assistance_status")).toHaveLength(2);
+  });
+
+  it.each([null, {}, { enabled: "true" }, "throw", "error"])("fails closed when assistance status is unavailable: %j", async (status) => {
+    vi.stubEnv("NEXT_PUBLIC_INSFORGE_URL", "https://example.invalid");
+    rpc.mockImplementation(async (name: string) => {
+      if (name === "studio_load_project") return { data: { canEdit: true, condition: "integrated_ai", nodes, edges }, error: null };
+      if (name !== "studio_assistance_status") return { data: null, error: null };
+      if (status === "throw") throw new Error("Offline");
+      return { data: status, error: status === "error" ? { message: "Offline" } : null };
+    });
+    const response = await post(baseRequest);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ code: "ASSISTANCE_STATUS_UNAVAILABLE" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("compacts long history before sending it and returns the working memory", async () => {
+    const longHistory = Array.from({ length: 40 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: `${i}: ${"Discuss accumulation. ".repeat(55)}` }));
+    fetchMock.mockResolvedValueOnce(openaiReply({ message: "Look at Inventory.", highlightNodeIds: [], highlightLinkIds: [] }));
+    const response = await post({ ...baseRequest, history: longHistory });
+    const result = await response.json();
+    expect(result.context.compacted).toBe(true);
+    expect(result.context.history).toHaveLength(6);
+    expect(sentBody(fetchMock).messages).toHaveLength(8);
+    expect(sentBody(fetchMock).messages.at(-1)?.content).toContain("Earlier conversation excerpts");
+  });
+
+  it("rejects oversized model context without calling a provider", async () => {
+    const response = await post({ ...baseRequest, nodes: [node("huge", "x".repeat(60_000), "stock")] });
+    expect(response.status).toBe(413);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

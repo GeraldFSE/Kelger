@@ -1,0 +1,71 @@
+import type { GraphNode, GraphEdge } from "@/lib/demo-model";
+import type { StudyCondition } from "@/lib/study-environments";
+import { getInsForgeBrowserClient } from "@/lib/insforge-browser";
+
+export type CloudProject = {
+  sessionId: string; title: string; revision: number; updatedAt: string;
+  nodes: GraphNode[]; edges: GraphEdge[]; privacy: "private" | "shared";
+  condition: StudyCondition; taskVersion: string; researchConsent: boolean; isOwner: boolean; canEdit: boolean;
+};
+export type ProjectRow = { id: string; owner_id: string; title: string; privacy: "private" | "shared"; condition: StudyCondition; task_version: string; research_consent: boolean; revision: number; created_at: string; updated_at: string };
+export const PROJECT_COLUMNS = "id,owner_id,title,privacy,condition,task_version,research_consent,revision,created_at,updated_at";
+export function cloudClient() {
+  const client = getInsForgeBrowserClient();
+  if (!client) throw new Error("Cloud storage is not configured.");
+  return client;
+}
+export async function cloudRpc<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
+  const { data, error } = await cloudClient().database.rpc(name, args);
+  if (error) throw new Error(error.message);
+  return data as T;
+}
+export const loadCloudProject = (id: string) => cloudRpc<CloudProject>("studio_load_project", { project_id: id });
+/** Tiny authorised probe: own-save invalidations do not download the graph. */
+export async function loadCloudRevision(id: string): Promise<number> {
+  const { data, error } = await cloudClient().database.from("studio_projects").select("revision").eq("id", id).single();
+  if (error) throw new Error(error.message);
+  if (!data || !Number.isSafeInteger(data.revision)) throw new Error("Project revision unavailable.");
+  return data.revision;
+}
+export const configureCloudProject = (id: string, settings: Record<string, unknown>) => cloudRpc<void>("studio_configure_project", { project_id: id, settings });
+export async function listCloudProjects(page = 0, ownerId?: string, lookAhead = false) {
+  let query = cloudClient().database.from("studio_projects").select(PROJECT_COLUMNS).order("updated_at", { ascending: false }).order("id").range(page * 50, page * 50 + (lookAhead ? 50 : 49));
+  if (ownerId) query = query.eq("owner_id", ownerId);
+  const { data, error } = await query;
+  if (error) throw new Error(error.message);
+  return data as ProjectRow[];
+}
+export async function recordStudyEvent(id: string, kind: "simulation" | "guide_request", errors?: number) {
+  return cloudRpc<void>("studio_record_event", { event_id: crypto.randomUUID(), project_id: id, kind, errors: errors ?? null });
+}
+
+/** Realtime carries only invalidations. Always fetch authorised data after one. */
+const channelUsers = new Map<string, number>();
+export function watchCloud(channel: string, event: string, refresh: () => void, status: (live: boolean) => void) {
+  const realtime = cloudClient().realtime;
+  channelUsers.set(channel, (channelUsers.get(channel) ?? 0) + 1);
+  let active = true;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const changed = (message?: { meta?: { channel?: string } }) => {
+    if (!active || (message?.meta?.channel && message.meta.channel !== channel)) return;
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => { if (active) refresh(); }, 200);
+  };
+  const connect = async () => {
+    try { const result = await realtime.subscribe(channel); if (active) { status(result.ok); if (result.ok) changed(); } }
+    catch { if (active) status(false); }
+  };
+  const disconnected = () => { if (active) status(false); };
+  const visible = () => { if (document.visibilityState === "visible") { changed(); void connect(); } };
+  realtime.on(event, changed); realtime.on("connect", connect); realtime.on("disconnect", disconnected); realtime.on("connect_error", disconnected);
+  document.addEventListener("visibilitychange", visible);
+  void connect();
+  return () => {
+    active = false; if (timer) clearTimeout(timer);
+    realtime.off(event, changed); realtime.off("connect", connect); realtime.off("disconnect", disconnected); realtime.off("connect_error", disconnected);
+    const remaining = (channelUsers.get(channel) ?? 1) - 1;
+    if (remaining) channelUsers.set(channel, remaining);
+    else { channelUsers.delete(channel); realtime.unsubscribe(channel); }
+    document.removeEventListener("visibilitychange", visible);
+  };
+}

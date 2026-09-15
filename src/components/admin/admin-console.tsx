@@ -9,8 +9,7 @@ import { PresenceAvatarGlyph } from "@/components/presence-avatar";
 import { SiteNav } from "@/components/site-nav";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { clearStudyUserAssignment, DEFAULT_USER_CONDITION, getDefaultStudyCondition, getStudyAssignment, getStudyEnvironment, getStudyUserAssignment, listStudyAssignments, listStudyUserAssignments, listStudyUsers, setDefaultStudyCondition, setStudyAssignment, setStudyUserAssignment, STUDY_ENVIRONMENTS, type StudyCondition, type StudyUser } from "@/lib/study-environments";
+import { getStudyAssignment, getStudyCondition, getStudyEnvironment, setStudyAssignment, STUDY_ENVIRONMENTS, type StudyCondition } from "@/lib/study-environments";
 import { listLocalSessions, type LocalSession, type SessionPerson } from "@/lib/session-registry";
 
 function formatUpdatedAt(updatedAt: string) {
@@ -73,9 +72,9 @@ function ProjectPersonAvatar({ person, className }: { person: SessionPerson; cla
   );
 }
 
-function ProjectAssignmentRow({ project, defaultCondition, onSaved }: { project: LocalSession; defaultCondition: StudyCondition; onSaved: () => void }) {
+function ProjectAssignmentRow({ project, onSaved }: { project: LocalSession; onSaved: () => void }) {
   const existing = getStudyAssignment(project.sessionId);
-  const condition = existing?.condition ?? defaultCondition;
+  const condition = getStudyCondition(project.sessionId);
 
   function save(nextCondition: StudyCondition) {
     const assignment = setStudyAssignment(project.sessionId, nextCondition);
@@ -115,66 +114,18 @@ function ProjectAssignmentRow({ project, defaultCondition, onSaved }: { project:
       </div>
       <ConditionButtons value={condition} onChange={save} ariaLabel={`Study condition for ${project.title}`} />
       <div className="admin-assignment-meta">
-        <Badge tone={environmentTone(condition)}>{existing ? "Project condition" : "Default"}</Badge>
-        <span>{existing ? `Updated ${formatUpdatedAt(existing.updatedAt)}` : "Uses default mode"}</span>
+        <Badge tone={environmentTone(condition)}>{existing ? "Provisioned" : "No AI default"}</Badge>
+        <span>{existing ? `Updated ${formatUpdatedAt(existing.updatedAt)}` : "No external provision"}</span>
       </div>
     </article>
   );
 }
 
-function UserRow({ index, user, onSaved }: { index: number; user: StudyUser; onSaved: () => void }) {
-  const existing = getStudyUserAssignment(user.id);
-  const [condition, setCondition] = useState<StudyCondition>(existing?.condition ?? DEFAULT_USER_CONDITION);
-
-  function save(nextCondition: StudyCondition) {
-    setCondition(nextCondition);
-    const assignment = setStudyUserAssignment(user.id, nextCondition);
-    if (!assignment) return;
-    toast.success(`${user.name} now uses ${getStudyEnvironment(nextCondition).label}`);
-    onSaved();
-  }
-
-  function useFallback() {
-    clearStudyUserAssignment(user.id);
-    setCondition(DEFAULT_USER_CONDITION);
-    toast.success(`${user.name} will use the project mode, with No AI as the user default`);
-    onSaved();
-  }
-
-  return (
-    <TableRow>
-      <TableCell className="admin-user-index">{index}</TableCell>
-      <TableCell className="admin-user-identity-cell">
-        <div className="admin-user-identity">
-          <span className="admin-user-avatar" style={{ backgroundColor: user.color }} aria-hidden="true">
-            <PresenceAvatarGlyph avatar={user.avatar} />
-          </span>
-          <div>
-            <strong>{user.name}</strong>
-            <span>{user.email}</span>
-          </div>
-        </div>
-      </TableCell>
-      <TableCell className="admin-user-last-seen"><time dateTime={user.lastSeenAt}>{formatUpdatedAt(user.lastSeenAt)}</time></TableCell>
-      <TableCell className="admin-user-mode-cell">
-      <ConditionButtons value={condition} onChange={save} ariaLabel={`Study condition for ${user.name}`} />
-      </TableCell>
-      <TableCell className="admin-user-routing-cell">
-        {existing ? <Button type="button" size="sm" variant="secondary" onClick={useFallback}>Use project mode</Button> : <Badge tone="neutral">No AI default</Badge>}
-      </TableCell>
-    </TableRow>
-  );
-}
-
 export function AdminConsole() {
   const [projects, setProjects] = useState<LocalSession[]>([]);
-  const [users, setUsers] = useState<StudyUser[]>([]);
-  const [defaultCondition, setDefaultCondition] = useState<StudyCondition>("no_ai");
 
   function refresh() {
     setProjects(listLocalSessions());
-    setUsers(listStudyUsers());
-    setDefaultCondition(getDefaultStudyCondition());
   }
 
   useEffect(() => {
@@ -190,15 +141,7 @@ export function AdminConsole() {
   }, []);
 
   const counts: Record<StudyCondition, number> = { no_ai: 0, external_ai: 0, integrated_ai: 0 };
-  for (const assignment of listStudyAssignments()) counts[assignment.condition] += 1;
-  const userCounts: Record<StudyCondition, number> = { no_ai: 0, external_ai: 0, integrated_ai: 0 };
-  for (const assignment of listStudyUserAssignments()) userCounts[assignment.condition] += 1;
-
-  function changeDefault(condition: StudyCondition) {
-    setDefaultStudyCondition(condition);
-    setDefaultCondition(condition);
-    toast.success(`New projects will use ${getStudyEnvironment(condition).label}`);
-  }
+  for (const project of projects) counts[getStudyCondition(project.sessionId)] += 1;
 
   return (
     <div className="studio-shell admin-shell">
@@ -214,14 +157,14 @@ export function AdminConsole() {
         </section>
 
         <aside className="admin-prototype-note" role="note">
-          <span><strong>Local prototype.</strong> Settings are stored on this device and are visible only to the signed-in admin here.</span>
+          <span><strong>Provisioning rule.</strong> Every user starts with No AI. External AI and Integrated AI are assigned at the project level when externally provisioned.</span>
         </aside>
 
         <section className="admin-section admin-project-section" aria-labelledby="projects-title">
           <div className="admin-section-heading">
             <div>
               <span className="eyebrow">Projects</span>
-              <h2 id="projects-title">Assign a condition</h2>
+              <h2 id="projects-title">Provision a project</h2>
             </div>
             <div className="admin-counts" aria-label="Project assignment counts">
               {STUDY_ENVIRONMENTS.map((environment) => <span key={environment.id}><strong>{counts[environment.id]}</strong>{environment.label}</span>)}
@@ -230,10 +173,10 @@ export function AdminConsole() {
 
           <div className="admin-default-row">
             <div>
-              <strong>Default for new projects</strong>
-              <span>Existing project choices stay unchanged.</span>
+              <strong>Participant baseline</strong>
+              <span>All users start with No AI until a project is provisioned.</span>
             </div>
-            <ConditionButtons value={defaultCondition} onChange={changeDefault} ariaLabel="Default study condition for new projects" />
+            <Badge tone="neutral">No AI</Badge>
           </div>
 
             <div className="admin-mode-legend" aria-label="Available study conditions">
@@ -248,7 +191,7 @@ export function AdminConsole() {
 
           {projects.length ? (
             <div className="admin-assignment-list">
-              {projects.map((project) => <ProjectAssignmentRow key={`${project.sessionId}-${defaultCondition}-${getStudyAssignment(project.sessionId)?.updatedAt ?? "default"}`} project={project} defaultCondition={defaultCondition} onSaved={refresh} />)}
+              {projects.map((project) => <ProjectAssignmentRow key={`${project.sessionId}-${getStudyAssignment(project.sessionId)?.updatedAt ?? "no-provision"}`} project={project} onSaved={refresh} />)}
             </div>
           ) : (
             <div className="admin-empty-state">
@@ -259,41 +202,6 @@ export function AdminConsole() {
           )}
         </section>
 
-        <section className="admin-section" aria-labelledby="users-title">
-          <div className="admin-section-heading">
-            <div>
-              <span className="eyebrow">Users</span>
-              <h2 id="users-title">User overrides</h2>
-            </div>
-            <div className="admin-counts" aria-label="User assignment counts">
-              {STUDY_ENVIRONMENTS.map((environment) => <span key={environment.id}><strong>{userCounts[environment.id]}</strong>{environment.label}</span>)}
-            </div>
-          </div>
-          <p className="admin-section-intro">Users start with No AI. Assign another condition only for a specific test; explicit project assignments still apply where they are set.</p>
-          {users.length ? (
-            <div className="admin-user-table-wrap">
-              <Table className="admin-user-table">
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="admin-user-index-heading">#</TableHead>
-                    <TableHead>User</TableHead>
-                    <TableHead>Last seen</TableHead>
-                    <TableHead>Condition</TableHead>
-                    <TableHead className="admin-table-action-heading"><span className="sr-only">Routing</span></TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {users.map((user, index) => <UserRow key={`${user.id}-${getStudyUserAssignment(user.id)?.updatedAt ?? "fallback"}`} index={index + 1} user={user} onSaved={refresh} />)}
-                </TableBody>
-              </Table>
-            </div>
-          ) : (
-            <div className="admin-empty-state">
-              <strong>No known users yet</strong>
-              <p>Users appear here after they sign in on this device. A production directory would make this cross-device.</p>
-            </div>
-          )}
-        </section>
       </main>
       <footer className="site-footer studio-dashboard-footer">
         <span>Study administration · Nodal</span>

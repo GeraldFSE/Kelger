@@ -1,0 +1,55 @@
+import { describe, expect, it } from "vitest";
+import { evaluateExpression, checkExpression, simulateModel } from "@/lib/simulation";
+import { parseUnits, checkModelDimensions } from "@/lib/dimensions";
+import { parseSessionFile } from "@/lib/session-file";
+import sample from "../../sand-pile-functions.json";
+
+const at = (expression: string, time: number) => evaluateExpression(expression, new Map([["time", time], ["time_step", 1]]));
+describe("SFD functions", () => {
+  it("evaluates STEP on the sampled time grid and PULSE as a finite rate switch", () => {
+    expect([4, 5, 6].map((t) => at("STEP(10, 5)", t))).toEqual([0, 10, 10]);
+    expect([4, 5, 6].map((t) => at("PULSE(5, 1)", t))).toEqual([0, 1, 0]);
+  });
+  it("interpolates coordinate and legacy lookups and holds endpoints", () => {
+    for (const equation of ["WITH LOOKUP(TIME, ((0,0), (5,20), (10,10)))", "LOOKUP(TIME, 0, 5, 10, 0, 20, 10)"]) {
+      expect([-1, 2.5, 5, 7.5, 15].map((t) => at(equation, t))).toEqual([0, 10, 20, 15, 10]);
+      expect(checkExpression(equation, []).ok).toBe(true);
+    }
+    expect(() => at("LOOKUP(TIME, 0, 0, 1, 2)", 1)).toThrow("strictly increase");
+    expect(checkExpression("LOOKUP(1,2,3)", []).ok).toBe(false);
+  });
+  it("supports bounded RAMP, lazy IF THEN ELSE, and exponent precedence", () => {
+    expect([0, 2, 4, 9].map((t) => at("RAMP(3, 2, 4)", t))).toEqual([0, 0, 6, 6]);
+    expect(at("IF THEN ELSE(TIME = 0, 0, 1/TIME)", 0)).toBe(0);
+    expect(at("-2^2", 0)).toBe(-4);
+    expect(at("2^3^2", 0)).toBe(512);
+    expect(checkExpression("IF(1, 3, UNKNOWN_FUNCTION(2))", []).ok).toBe(false);
+  });
+  it("imports the example and produces the documented stock levels", () => {
+    const parsed = parseSessionFile(sample);
+    if (!parsed.ok) throw new Error(parsed.error);
+    const result = simulateModel(parsed.value.nodes, parsed.value.edges, 24, 1, { timeUnit: "day" });
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([]);
+    const step = result.series.find((s) => s.id === "step-sand")!.values;
+    const lookup = result.series.find((s) => s.id === "lookup-sand")!.values;
+    expect([step[5], step[10], step[24]]).toEqual([50, 150, 430]);
+    expect([lookup[5], lookup[10], lookup[24]]).toEqual([40, 120, 260]);
+  });
+  it("checks rate and equation units, including mixed time scales", () => {
+    const parsed = parseSessionFile(sample);
+    if (!parsed.ok) throw new Error(parsed.error);
+    const { nodes, edges } = parsed.value;
+    expect(parseUnits("kg/day^2")).toEqual({ kg: 1, day: -2 });
+    expect(checkModelDimensions(nodes, edges.map((e) => ({ ...e, units: "kg" }))).some((i) => i.severity === "error")).toBe(true);
+    expect(simulateModel(nodes, edges, 2, 1, { timeUnit: "year" }).errors.join()).toContain("Mixed time units");
+    const bad = [...nodes, { id: "bad", label: "Bad", kind: "variable" as const, x: 0, y: 0, detail: "", units: "kg", equation: "step_sand + TIME" }];
+    expect(simulateModel(bad, edges).errors.join()).toContain("Incompatible dimensions");
+  });
+  it("resolves equations from references instead of array or arrow order", () => {
+    const parsed = parseSessionFile(sample);
+    if (!parsed.ok) throw new Error(parsed.error);
+    const nodes = [...parsed.value.nodes, { id: "summary", label: "Summary", kind: "variable" as const, x: 0, y: 0, detail: "", units: "kg/day", equation: "step_supply" }];
+    expect(simulateModel(nodes, parsed.value.edges).errors).toEqual([]);
+  });
+});
