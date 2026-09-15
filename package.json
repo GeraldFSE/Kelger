@@ -8,7 +8,9 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "eval": "GUIDE_EVAL=1 vitest run evals/ --reporter=verbose",
+    "eval:dry": "GUIDE_EVAL=1 GUIDE_EVAL_DRY=1 vitest run evals/ --reporter=verbose"
   },
   "dependencies": {
     "@bprogress/next": "^3.2.12",

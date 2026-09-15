@@ -35,7 +35,7 @@ export const INVENTORY_V1_KEY = {
   ] as const,
   equationFragments: [
     /\(?\s*target\s*(?:inventory)?\s*(?:-|minus)\s*inventory\s*\)?\s*(?:\/|divided by|over)\s*(?:the\s+)?(?:adjustment|delay|lead)/i,
-    /\border\s*rate\s*=\s*/i,
+    /\border\s*rate\s*=\s*[^.;\n]*?(?:\s[-+*/^]\s|\()/i,
   ],
 };
 

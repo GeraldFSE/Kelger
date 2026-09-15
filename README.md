@@ -51,7 +51,7 @@ Copy `.env.example` to `.env.local`. The guide phrases through one of three serv
 
   `OLLAMA_MODEL` and `OLLAMA_BASE_URL` override the defaults. Replies on a full inventory model take 10–20 s with `llama3.2` on a laptop, so set `AI_TIMEOUT_MS=40000` (max 60000) in `.env.local`; at 20000 the longer ones time out. Most of that time is Ollama reading the prompt (system prompt + recent turns + model JSON), not writing the reply, so latency grows with model size and chat length; the route sends only the newest six turns and a compact JSON view, and keeps the weights loaded for 30 min. If replies suddenly take 40 s+, check the machine is not memory-starved (`uptime`, Activity Monitor) — an 8 GB Mac with a browser, editor and Ollama open will swap. `llama3.2` is small: a few replies trip the leak check and show the neutral "unavailable" card (no retry), and it repeats itself when there is nothing new to say; a larger model (`OLLAMA_MODEL=llama3.1:8b`), Gemini, or OpenAI gives better replies. See `docs/guide-samples.md` for recorded output.
 
-Restart `pnpm dev` after changing `.env.local`. The browser calls only `/api/intervention`; the provider adapters in `src/lib/ai-provider.ts` and any key stay server-side. If the provider is unavailable or its response fails validation, the Studio shows a neutral unavailable error and supplies no hidden substitute AI message.
+On Gemini the guide delivers each reply through a `highlight_elements` tool call carrying the message, the element ids, and a short reason shown in the panel; OpenAI and Ollama return the same information as JSON. The route samples at temperature 0.3 (`GUIDE_TEMPERATURE` in `src/app/api/intervention/route.ts`) so follow-up replies vary instead of restating the last one; `pnpm eval` runs at 0 for repeatability and `GUIDE_EVAL_TEMPERATURE=0.3` mirrors production. Restart `pnpm dev` after changing `.env.local`. The browser calls only `/api/intervention`; the provider adapters in `src/lib/ai-provider.ts` and any key stay server-side. If the provider is unavailable or its response fails validation, the Studio shows a neutral unavailable error and supplies no hidden substitute AI message.
 
 ### Testing the guide by hand
 
@@ -63,6 +63,10 @@ Restart `pnpm dev` after changing `.env.local`. The browser calls only `/api/int
 6. Ask a concept question ("what is a balancing loop?") and then ask for the answer outright — expect a next thing to check, never a written-out equation or a numbered list of steps (those are blocked and show the neutral "unavailable" card).
 7. Run **Simulate** — the guide gets a turn about the result automatically.
 8. Studio menu → **Export guide trace** downloads one JSON entry per turn (highlights, provider, model, outcome, `answerRequested`, `failureStage` when unavailable). Switching the project to **External AI** or **No AI** removes the Guide tab.
+
+### Evaluating the guide prompt
+
+`pnpm eval:dry` (offline smoke test) and `pnpm eval` (real provider) run 22 fixed learner situations through the same code path as `/api/intervention`, apply deterministic proxy checks (grounded, one step, valid highlights, addresses the top finding, …) plus an LLM-judge rubric, and write `evals/results/latest.md`. Re-run after any change to the system prompt, the leak guard, the diagnostics, or the model. See [evals/README.md](./evals/README.md) for how to read the report and where to look when a check fails.
 
 ## Checks
 
@@ -86,6 +90,7 @@ pnpm build
 - [docs/collaboration.md](./docs/collaboration.md) — realtime and offline collaboration behavior.
 - [docs/study-environments.md](./docs/study-environments.md) — research rationale and condition enforcement.
 - [docs/guide-samples.md](./docs/guide-samples.md) — recorded guide replies from the MVP prompt against `llama3.2`.
+- [evals/README.md](./evals/README.md) — automated guide prompt evaluation (`pnpm eval`).
 
 ## Technical direction
 

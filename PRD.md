@@ -236,8 +236,8 @@ Suggested values are 1, 3 and 5 time units, subject to pilot testing.
 - **P0 `MOD-03`:** Equations, parameters and initial values are editable.
 - **P0 `MOD-04`:** The tool validates missing equations, invalid links and incomplete stock-flow structures.
 - **P0 `MOD-04a`:** Validation produces structured diagnostics (`code`, `severity`, `message`, `nodeIds`, `linkIds`) so each issue can be selected and highlighted on the canvas from the Issues panel; the same diagnostics ground integrated AI targets.
-- **P0 `MOD-05`:** Users can run simulations over a configured time range.
-- **P0 `MOD-06`:** Simulation errors identify the relevant model element.
+- **P0 `MOD-05`:** Users can run simulations over a configured time range (`INITIAL TIME`, `FINAL TIME`, `TIME STEP`, `SAVEPER`) with deterministic Euler integration; the supported function and delay set is documented in `docs/sfd-functions.md`.
+- **P0 `MOD-06`:** Simulation errors identify the relevant model element as structured `SimulationIssue`s (code, severity, node/link IDs, variable, equation, time).
 - **P0 `COL-01`:** Connected collaborators receive accepted graph edits in near real time.
 - **P0 `COL-02`:** The interface displays collaborator presence.
 - **P0 `COL-03`:** Reconnection restores all confirmed edits.
@@ -253,9 +253,9 @@ It is not merely ChatGPT embedded inside a side panel.
 - **P0 `AI-02`:** The assistant receives the current revision, validation issues, recent changes and simulation summaries. Validation issues are the structured diagnostics from `MOD-04a`, recomputed server-side; the client may only add simulation-run errors. Recent changes are payload-free summaries (operation type, revision, element IDs, own/collaborator) of the last ten accepted operations.
 - **P0 `AI-02a`:** Likely task-specific mistakes are detected against a server-only task key selected by `taskVersion`, in two stages inferred from the graph: causal-loop checks (key variables, signed arrows, a closed loop, a balancing loop, the delay) while the model has no stocks, then stock-and-flow checks (inventory stock, inflow, outflow, adjustment loop, delay). A completed causal loop yields a tip that the learner can represent inventory as a stock. The key is never sent to the browser or included verbatim in a prompt.
 - **P0 `AI-03`:** The assistant receives the current task stage and learner prediction.
-- **P0 `AI-04`:** The assistant returns one useful step at a time instead of a completed model, with the recent chat history (newest six turns) supplied so follow-ups build on earlier replies. It may answer general Systems Thinking questions briefly when they are not requests for the task's answer key. (MVP: a single fixed system prompt; no deterministic escalation ladder, so `SENS-AI-04`/`DELAY-AI-04` rely on the prompt and the facilitator script rather than a code gate.)
-- **P0 `AI-05`:** The assistant returns the node or link IDs its message is about, chosen by the model from the submitted graph and validated server-side.
-- **P0 `AI-06`:** Referenced model elements are highlighted in the interface with a non-colour cue (outline plus a text tag), listed by name in the guide panel, and can be focused on the canvas on request.
+- **P0 `AI-04`:** The assistant returns one useful step at a time instead of a completed model, with the recent chat history (newest six turns) supplied so follow-ups build on earlier replies. It may answer general Systems Thinking questions briefly when they are not requests for the task's answer key. The prompt supplies the two most useful current findings (task-key findings ranked first), asks the model to paraphrase them and name elements by label, quotes the guide's previous reply so follow-ups do not repeat, and includes each element's short learner note and a one-line model summary. (MVP: a single fixed system prompt, version `mvp-chat-v3`; no deterministic escalation ladder, so `SENS-AI-04`/`DELAY-AI-04` rely on the prompt and the facilitator script rather than a code gate.)
+- **P0 `AI-05`:** The assistant returns the node or link IDs its message is about, chosen by the model from the submitted graph and validated server-side. With a provider that supports function calling (Gemini), it does so by calling a `highlight_elements` tool with the message, the ids, and a one-clause reason; other providers return the ids as JSON fields. The tool cannot edit the model.
+- **P0 `AI-06`:** Referenced model elements are highlighted in the interface with a monochrome halo (ink outline and soft glow that fades in; static under reduced motion) plus a text tag, listed by name in the guide panel, and can be focused on the canvas on request.
 - **P0 `AI-07`:** The assistant cannot silently alter the model.
 - **P0 `AI-07a`:** Every provider reply passes a thin leak check before it reaches a learner: no written-out equation, no numbered list of steps, and no required task link or task equation shape. A rejected reply is not retried; it returns the neutral unavailable error (`AI-10`) whose body carries the failure `stage` and `detail` for the trace, never for the learner.
 - **P0 `AI-07b`:** The provider returns structured JSON (`message`, `highlightNodeIds`, `highlightLinkIds`); highlight IDs that do not exist in the submitted model are discarded.
@@ -320,13 +320,26 @@ type ModelContext = {
   simulationRuns: SimulationRunSummary[];
 };
 
+// src/lib/simulation-runs.ts; normalised again by the route (src/lib/guide.ts) so only these fields reach the prompt.
 type SimulationRunSummary = {
   runId: string;
-  changedVariable: string;
-  value: number;
+  kind: "base" | "parameter" | "delay";
+  changedVariable: string;   // label of the varied parameter/delay, or "Baseline"
+  value: number;             // the tested value (0 for the base run)
   modelRevision: number;
-  summaryMetrics: Record<string, number>;
   occurredAt: string;
+  stock: string;             // the primary stock the metrics describe
+  summaryMetrics: Record<string, number>; // initial, final, min, max, peakTime, minTime, netChange, overshoot, turningPoints, oscillating
+  errors?: string[];
+};
+
+// Vensim-style run settings (src/lib/sim-model.ts). Integration uses timeStep; output is saved every savePer.
+type SimulationSettings = { initialTime: number; finalTime: number; timeStep: number; savePer: number; timeUnit?: string };
+
+// Structured simulation problem tied to model elements (MOD-06).
+type SimulationIssue = {
+  code: string; severity: "error" | "warning"; message: string;
+  nodeIds: string[]; linkIds: string[]; variableId?: string; equation?: string; time?: number;
 };
 ~~~
 

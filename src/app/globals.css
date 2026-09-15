@@ -1337,9 +1337,23 @@ button {
 .studio-app .graph-node--cloud:hover .graph-cloud-shape path { fill: #fcfcfc; stroke: #626262; }
 .studio-app .graph-node--cloud.is-selected .graph-cloud-shape path { fill: #f6f6f6; stroke: var(--signal-deep); stroke-width: 2.2; }
 .studio-app .graph-node--cloud .graph-node-label, .studio-app .graph-node--cloud .graph-node-value { position: relative; z-index: 1; }
-.studio-app .graph-node.is-ai-highlighted { border-color: #111111; box-shadow: 0 0 0 3px rgba(17,17,17,.13); }
-.studio-app .graph-node.is-ai-highlighted.is-selected { box-shadow: 0 0 0 3px rgba(17,17,17,.18), 0 4px 10px rgba(148,148,148,.14); }
-.studio-app .react-flow__edge.is-ai-highlighted .react-flow__edge-path { stroke: #111111; stroke-width: 2.4; }
+/* Guide halo: a soft ink glow that fades in when the assistant points at an element. Monochrome by design; the GUIDE tag and panel chip carry the non-visual cue. */
+@keyframes guide-halo-in {
+  from { box-shadow: 0 0 0 0 rgba(17,17,17,0), 0 0 0 rgba(17,17,17,0); }
+  to { box-shadow: 0 0 0 4px rgba(17,17,17,.10), 0 0 18px 6px rgba(17,17,17,.22); }
+}
+@keyframes guide-halo-edge-in {
+  from { filter: drop-shadow(0 0 0 rgba(17,17,17,0)); }
+  to { filter: drop-shadow(0 0 5px rgba(17,17,17,.55)); }
+}
+.studio-app .graph-node.is-ai-highlighted { border-color: #111111; box-shadow: 0 0 0 4px rgba(17,17,17,.10), 0 0 18px 6px rgba(17,17,17,.22); animation: guide-halo-in 420ms ease-out both; }
+.studio-app .graph-node.is-ai-highlighted.is-selected { box-shadow: 0 0 0 4px rgba(17,17,17,.14), 0 0 18px 6px rgba(17,17,17,.26), 0 4px 10px rgba(148,148,148,.14); }
+.studio-app .graph-node--cloud.is-ai-highlighted { border: 0; background: transparent; box-shadow: none; animation: none; }
+.studio-app .graph-node--cloud.is-ai-highlighted .graph-cloud-shape path { stroke: #111111; stroke-width: 2.4; filter: drop-shadow(0 0 6px rgba(17,17,17,.45)); animation: guide-halo-edge-in 420ms ease-out both; }
+.studio-app .react-flow__edge.is-ai-highlighted .react-flow__edge-path { stroke: #111111; stroke-width: 2.6; filter: drop-shadow(0 0 5px rgba(17,17,17,.55)); animation: guide-halo-edge-in 420ms ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .studio-app .graph-node.is-ai-highlighted, .studio-app .graph-node--cloud.is-ai-highlighted .graph-cloud-shape path, .studio-app .react-flow__edge.is-ai-highlighted .react-flow__edge-path { animation: none; }
+}
 .studio-app .graph-node.is-simulation-active > circle, .studio-app .graph-node.is-simulation-active > ellipse, .studio-app .graph-node.is-simulation-active > rect, .studio-app .graph-node.is-simulation-active > path { stroke: #111111; stroke-width: 2.4; filter: drop-shadow(0 0 4px rgba(17,17,17,.16)); }
 .studio-app .graph-node--cloud.is-simulation-active .graph-cloud-shape path { fill: #f6f6f6; stroke: #111111; stroke-width: 2.8; filter: drop-shadow(0 0 4px rgba(17,17,17,.16)); }
 .studio-app .react-flow__edge.is-simulation-active .react-flow__edge-path { stroke: #111111; stroke-width: 3; }
@@ -1368,7 +1382,8 @@ button {
 .studio-app .graph-node-drag-preview span { position: absolute; top: calc(100% + .35rem); color: var(--signal-deep); font-family: var(--font-utility), monospace; font-size: 9px; letter-spacing: .05em; white-space: nowrap; }
 .studio-app .graph-drag-measurements { position: absolute; z-index: 13; top: 0; left: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
 .studio-app .graph-measure-line { vector-effect: non-scaling-stroke; }
-.studio-app .react-flow__selection { border: 1px solid #898989; background: rgba(137,137,137,.08); }
+.studio-app .react-flow__selection,
+.studio-app .react-flow__nodesselection-rect { border: 2px dotted #111; background: rgba(17,17,17,.05); }
 .studio-app .remote-cursor { position: absolute; z-index: 20; width: 0; height: 0; pointer-events: none; transition: left 90ms linear, top 90ms linear; will-change: left, top; }
 .studio-app .remote-cursor-arrow { position: absolute; top: 0; left: 0; display: block; width: 21px; height: 28px; overflow: visible; filter: drop-shadow(0 2px 3px rgba(31,31,31,.22)); }
 .studio-app .remote-cursor-arrow path { stroke: #fff; stroke-linejoin: round; stroke-width: 1.35px; vector-effect: non-scaling-stroke; }
@@ -1684,17 +1699,21 @@ button {
   left: 50%;
   display: inline-flex;
   align-items: center;
-  min-height: 2rem;
-  border: 1px solid rgba(31, 31, 31, .16);
-  border-radius: 999px;
-  background: rgba(31, 31, 31, .92);
-  padding: .35rem .65rem;
-  color: #fff;
+  width: min(356px, calc(100% - 2rem));
+  min-height: 54px;
+  box-sizing: border-box;
+  border: 1px solid #ededed;
+  border-radius: 8px;
+  background: #fff;
+  padding: 16px;
+  color: #171717;
   font-family: var(--font-interface), sans-serif;
-  font-size: .65rem;
-  font-weight: 650;
-  line-height: 1;
-  box-shadow: 0 5px 16px rgba(31, 31, 31, .16);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+  text-align: left;
+  overflow-wrap: anywhere;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, .1);
   pointer-events: none;
   transform: translateX(-50%);
   animation: canvas-limit-pop 160ms ease-out;
@@ -1728,7 +1747,7 @@ button {
     top: .75rem;
     left: 50%;
     max-width: calc(100vw - 2rem);
-    text-align: center;
+    text-align: left;
   }
   .studio-header-actions .studio-simulate-button {
     display: inline-flex !important;
@@ -2421,8 +2440,8 @@ button {
 .stock-chart-controls { display: flex; flex-wrap: wrap; gap: 6px; }
 .stock-chart-controls .button { height: 30px; padding: 0 10px; font-size: 12px; }
 .stock-chart-help { margin: 8px 0; color: #666; font-size: 11px; line-height: 1.5; }
-.stock-chart-tooltip { display: grid; gap: 4px; margin: 8px 0; border: 1px solid #ddd; border-radius: 8px; padding: 10px 12px; background: #fff; font-size: 12px; overflow-wrap: anywhere; }
-.stock-chart-tooltip span { color: #666; font-size: 11px; }
+.stock-chart-plot { position: relative; }
+.stock-chart-point-tooltip { position: absolute; z-index: 1; display: grid; gap: 3px; width: max-content; max-width: min(220px, 45%); pointer-events: none; border: 1px solid #ededed; border-radius: 8px; padding: 8px 10px; background: #fff; color: #171717; box-shadow: 0 3px 12px rgba(0, 0, 0, .08); font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
 .stock-chart-legend { display: flex; flex-wrap: wrap; gap: 6px; max-height: 180px; overflow-y: auto; padding: 4px; }
 .stock-chart-legend button { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; border: 1px solid #e5e5e5; border-radius: 6px; background: #fff; padding: 6px 8px; color: #333; font-size: 11px; text-align: left; cursor: pointer; }
 .stock-chart-legend button svg { flex-shrink: 0; }

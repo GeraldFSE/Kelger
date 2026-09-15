@@ -1,5 +1,5 @@
 import { canCreateFlowConnection, isPhysicalFlowConnection, type GraphEdge, type GraphNode } from "@/lib/demo-model";
-import { checkExpression, normalizeIdentifier } from "@/lib/simulation";
+import { checkExpression, normalizeIdentifier, type SimulationIssue } from "@/lib/simulation";
 import { checkModelDimensions } from "@/lib/dimensions";
 
 /**
@@ -116,8 +116,23 @@ export function severityRank(severity: DiagnosticSeverity) {
   return severity === "error" ? 0 : severity === "warning" ? 1 : 2;
 }
 
+/** Findings that only say "this is unattached" or "this is unused" are the vaguest starting points for guidance. */
+const VAGUE_CODES = new Set<DiagnosticCode>(["node_disconnected", "delay_unused", "loop_without_cycle", "flow_node_disconnected"]);
+
+/**
+ * Within one severity, task-key findings come first (they describe the piece
+ * of the assignment that is missing), then specific structural or equation
+ * problems, then the vague "not connected / not used" notes. The first entry
+ * is the one the guide is told to focus on, so this order shapes guidance.
+ */
+export function codeRank(code: DiagnosticCode) {
+  if (code.startsWith("task:")) return 0;
+  if (VAGUE_CODES.has(code)) return 2;
+  return 1;
+}
+
 export function sortDiagnostics(diagnostics: Diagnostic[]) {
-  return [...diagnostics].sort((left, right) => severityRank(left.severity) - severityRank(right.severity));
+  return [...diagnostics].sort((left, right) => severityRank(left.severity) - severityRank(right.severity) || codeRank(left.code) - codeRank(right.code));
 }
 
 /**
@@ -279,7 +294,18 @@ export function diagnoseModel(nodes: GraphNode[], edges: GraphEdge[]): Diagnosti
   return sortDiagnostics(diagnostics).slice(0, MAX_DIAGNOSTICS);
 }
 
-/** Converts simulation-run error strings into diagnostics so they share one channel. */
+/** Converts structured simulation issues into diagnostics; the element IDs come from the engine, not from label matching. */
+export function simulationIssueDiagnostics(issues: SimulationIssue[]): Diagnostic[] {
+  return issues.filter((issue) => issue.severity === "error").slice(0, 8).map((issue) => ({
+    code: "simulation_error",
+    severity: "error",
+    message: issue.message,
+    nodeIds: [...new Set(issue.nodeIds)].slice(0, 8),
+    linkIds: [...new Set(issue.linkIds)].slice(0, 8),
+  }));
+}
+
+/** Converts simulation-run error strings into diagnostics so they share one channel (legacy string path). */
 export function simulationErrorDiagnostics(errors: string[], nodes: GraphNode[] = [], edges: GraphEdge[] = []): Diagnostic[] {
   const elements = [
     ...nodes.map((node) => ({ id: node.id, label: node.label.trim(), kind: "node" as const })),

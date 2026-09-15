@@ -2,6 +2,7 @@ import type { ChatRole } from "@/lib/ai-provider";
 import type { GraphEdge, GraphNode } from "@/lib/demo-model";
 import { normalizeDiagnostics, type Diagnostic } from "@/lib/model-diagnostics";
 import type { PreparedContext } from "@/lib/assistant-context";
+import { normalizeSettings, type SimulationSettings } from "@/lib/sim-model";
 
 /**
  * MVP guide contract. The browser sends the learner's question (or none for
@@ -18,6 +19,22 @@ export type GuideSource = "openai" | "gemini" | "ollama";
 /** One prior conversation turn, learner or guide. */
 export type GuideChatTurn = { role: Extract<ChatRole, "user" | "assistant">; content: string };
 
+/** What the guide learns about one simulation run: labels, values and numeric summary metrics only. */
+export type GuideSimulationRun = {
+  simulationVersion?: string;
+  settings?: SimulationSettings;
+  overshootReference?: "final_sample";
+  runId: string;
+  kind?: "base" | "parameter" | "delay";
+  changedVariable: string;
+  value: number;
+  modelRevision: number;
+  occurredAt: string;
+  stock?: string;
+  summaryMetrics: Record<string, number>;
+  errors?: string[];
+};
+
 export type GuideRequest = {
   sessionId: string;
   condition: StudyCondition;
@@ -30,7 +47,8 @@ export type GuideRequest = {
   selectedNodeId?: string;
   contextNodeIds?: string[];
   learnerPrediction?: string;
-  simulationRuns?: Array<Record<string, unknown>>;
+  /** Bounded run summaries (PRD `SimulationRunSummary`); never series data. */
+  simulationRuns?: GuideSimulationRun[];
   history: GuideChatTurn[];
   /** Lossy excerpts of older conversation; never authoritative model data. */
   summary?: string;
@@ -45,6 +63,10 @@ export type GuideResponse = {
   message: string;
   highlightNodeIds: string[];
   highlightLinkIds: string[];
+  /** The model's own short reason for the highlight, when it used the highlight tool. */
+  highlightReason?: string;
+  /** True when the highlight came from the highlight_elements tool rather than JSON fields. */
+  viaTool?: boolean;
   source: GuideSource;
   model: string;
   context?: PreparedContext;
@@ -90,6 +112,43 @@ function isGraphEdge(value: unknown): value is GraphEdge {
   return isRecord(value) && typeof value.id === "string" && typeof value.from === "string" && typeof value.to === "string";
 }
 
+const MAX_RUN_METRICS = 16;
+
+/** Keeps only the summary fields of a run, so series data or arbitrary payloads never reach the prompt. */
+export function normalizeSimulationRuns(value: unknown): GuideSimulationRun[] {
+  if (!Array.isArray(value)) return [];
+  const runs: GuideSimulationRun[] = [];
+  for (const item of value.slice(-6)) {
+    if (!isRecord(item) || typeof item.runId !== "string" || typeof item.changedVariable !== "string") continue;
+    const metrics = isRecord(item.summaryMetrics)
+      ? Object.fromEntries(Object.entries(item.summaryMetrics).filter(([, metric]) => typeof metric === "number" && Number.isFinite(metric)).slice(0, MAX_RUN_METRICS)) as Record<string, number>
+      : {};
+    const controls = isRecord(item.settings) ? normalizeSettings({
+      initialTime: typeof item.settings.initialTime === "number" ? item.settings.initialTime : NaN,
+      finalTime: typeof item.settings.finalTime === "number" ? item.settings.finalTime : NaN,
+      timeStep: typeof item.settings.timeStep === "number" ? item.settings.timeStep : NaN,
+      savePer: typeof item.settings.savePer === "number" ? item.settings.savePer : NaN,
+      ...(typeof item.settings.timeUnit === "string" ? { timeUnit: item.settings.timeUnit.slice(0, 40) } : {}),
+      ...(typeof item.settings.allowNegativeStocks === "boolean" ? { allowNegativeStocks: item.settings.allowNegativeStocks } : {}),
+    }) : null;
+    runs.push({
+      ...(typeof item.simulationVersion === "string" ? { simulationVersion: item.simulationVersion.slice(0, 40) } : {}),
+      ...(controls && !controls.issues.length ? { settings: controls.settings } : {}),
+      ...(item.overshootReference === "final_sample" ? { overshootReference: "final_sample" as const } : {}),
+      runId: item.runId.slice(0, 80),
+      ...(item.kind === "base" || item.kind === "parameter" || item.kind === "delay" ? { kind: item.kind } : {}),
+      changedVariable: item.changedVariable.slice(0, 120),
+      value: typeof item.value === "number" && Number.isFinite(item.value) ? item.value : 0,
+      modelRevision: typeof item.modelRevision === "number" && Number.isFinite(item.modelRevision) ? item.modelRevision : 0,
+      occurredAt: typeof item.occurredAt === "string" ? item.occurredAt.slice(0, 40) : "",
+      ...(typeof item.stock === "string" && item.stock.trim() ? { stock: item.stock.slice(0, 120) } : {}),
+      summaryMetrics: metrics,
+      ...(Array.isArray(item.errors) ? { errors: item.errors.filter((error): error is string => typeof error === "string").slice(0, 3).map((error) => error.slice(0, 200)) } : {}),
+    });
+  }
+  return runs;
+}
+
 function normalizeHistory(value: unknown): GuideChatTurn[] {
   if (!Array.isArray(value)) return [];
   const turns: GuideChatTurn[] = [];
@@ -126,7 +185,7 @@ export function normalizeGuideRequest(value: unknown): GuideRequest | null {
     selectedNodeId: typeof value.selectedNodeId === "string" && value.selectedNodeId.trim() ? value.selectedNodeId.slice(0, 120) : undefined,
     contextNodeIds: Array.isArray(value.contextNodeIds) ? [...new Set(value.contextNodeIds.filter((id): id is string => typeof id === "string" && nodes.some((node) => node.id === id)))].slice(0, 8) : undefined,
     learnerPrediction: typeof value.learnerPrediction === "string" && value.learnerPrediction.trim() ? value.learnerPrediction.trim().slice(0, MAX_QUESTION_LENGTH) : undefined,
-    simulationRuns: Array.isArray(value.simulationRuns) ? value.simulationRuns.filter(isRecord).slice(-6) : undefined,
+    simulationRuns: Array.isArray(value.simulationRuns) ? normalizeSimulationRuns(value.simulationRuns) : undefined,
     history: normalizeHistory(value.history),
     summary: typeof value.summary === "string" ? value.summary.slice(0, 3600) : undefined,
     compactions: typeof value.compactions === "number" && Number.isFinite(value.compactions) ? Math.max(0, Math.min(100000, Math.floor(value.compactions))) : undefined,

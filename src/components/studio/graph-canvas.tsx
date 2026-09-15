@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import {
   Background,
   BackgroundVariant,
@@ -24,6 +24,7 @@ import {
   type NodeProps,
   type OnNodeDrag,
   type OnNodesChange,
+  type OnEdgesChange,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { Focus, Maximize2, Minimize2, Minus, Plus } from "lucide-react";
@@ -32,8 +33,10 @@ import { isPhysicalFlowConnection, type GraphEdge, type GraphNode } from "@/lib/
 import { CANVAS_HEIGHT, CANVAS_WIDTH, GRID_SIZE, getCanvasBoundarySides, snapCanvasPoint, type CanvasBoundarySide } from "@/lib/canvas";
 import { getPresenceTextColor, type RemoteCursor } from "@/lib/collaborative-session";
 import { getNodeLayout } from "@/lib/node-layout";
+import type { VisibleCanvasBounds } from "@/lib/node-placement";
 
 type GraphCanvasProps = {
+  viewportBoundsRef?: RefObject<(() => VisibleCanvasBounds | null) | null>;
   nodes: GraphNode[];
   edges: GraphEdge[];
   selectedId: string;
@@ -253,9 +256,20 @@ export function GraphCanvas(props: GraphCanvasProps) {
   );
 }
 
-function GraphCanvasInner({ nodes, edges, selectedId, onNodeDoubleClick, editingNodeId = "", onSelect, onNodeEditCancel, onNodeLabelSave, onNodeLabelDraftChange, onCanvasClick, onNodesMove, onNodeContextMenu, onConnect, selectedEdgeId, onEdgeSelect, onEdgeContextMenu, onNodesDelete, onEdgesDelete, cursors = {}, onCursorMove, highlightedNodeIds = [], highlightedEdgeIds = [], simulationNodeIds = [], simulationEdgeIds = [], errorNodeIds = [], errorEdgeIds = [], focusRequest = null, onSelectedNodePositionChange }: GraphCanvasProps) {
+function GraphCanvasInner({ viewportBoundsRef, nodes, edges, selectedId, onNodeDoubleClick, editingNodeId = "", onSelect, onNodeEditCancel, onNodeLabelSave, onNodeLabelDraftChange, onCanvasClick, onNodesMove, onNodeContextMenu, onConnect, selectedEdgeId, onEdgeSelect, onEdgeContextMenu, onNodesDelete, onEdgesDelete, cursors = {}, onCursorMove, highlightedNodeIds = [], highlightedEdgeIds = [], simulationNodeIds = [], simulationEdgeIds = [], errorNodeIds = [], errorEdgeIds = [], focusRequest = null, onSelectedNodePositionChange }: GraphCanvasProps) {
   const { fitView, getZoom, screenToFlowPosition, zoomIn, zoomOut } = useReactFlow();
   const canvasRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!viewportBoundsRef) return;
+    viewportBoundsRef.current = () => {
+      const rect = canvasRef.current?.getBoundingClientRect();
+      if (!rect?.width || !rect.height) return null;
+      const start = screenToFlowPosition({ x: rect.left, y: rect.top });
+      const end = screenToFlowPosition({ x: rect.right, y: rect.bottom });
+      return { left: start.x, top: start.y, right: end.x, bottom: end.y };
+    };
+    return () => { viewportBoundsRef.current = null; };
+  }, [screenToFlowPosition, viewportBoundsRef]);
   const limitNoticeTimerRef = useRef<number | null>(null);
   const zoomNoticeCheckTimerRef = useRef<number | null>(null);
   const selectedNodePositionTimerRef = useRef<number | null>(null);
@@ -267,6 +281,7 @@ function GraphCanvasInner({ nodes, edges, selectedId, onNodeDoubleClick, editing
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [limitNotice, setLimitNotice] = useState<"minZoom" | "maxZoom" | "canvasEdge" | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => selectedId ? new Set([selectedId]) : new Set());
+  const [selectedEdgeIds, setSelectedEdgeIds] = useState<Set<string>>(() => new Set(selectedEdgeId ? [selectedEdgeId] : []));
   const [draftLabels, setDraftLabels] = useState<Record<string, string>>({});
   const nodeMap = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
 
@@ -474,7 +489,7 @@ function GraphCanvasInner({ nodes, edges, selectedId, onNodeDoubleClick, editing
   }, [scheduleSelectedNodePositionReport]);
 
   const flowEdges = useMemo<FlowEdge[]>(() => edges.map((edge) => {
-    const selected = edge.id === selectedEdgeId;
+    const selected = selectedEdgeIds.has(edge.id);
     const highlighted = highlightedEdgeIds.includes(edge.id);
     const simulationActive = simulationEdgeIds.includes(edge.id);
     const errorHighlighted = errorEdgeIds.includes(edge.id);
@@ -502,7 +517,25 @@ function GraphCanvasInner({ nodes, edges, selectedId, onNodeDoubleClick, editing
     };
   // Recreate the edge descriptors while nodes are being dragged so React Flow
   // recalculates every connected path for a multi-node drag frame.
-  }), [dragPositions, edges, errorEdgeIds, highlightedEdgeIds, nodeMap, selectedEdgeId, simulationEdgeIds]);
+  }), [dragPositions, edges, errorEdgeIds, highlightedEdgeIds, nodeMap, selectedEdgeIds, simulationEdgeIds]);
+
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => setSelectedEdgeIds(new Set(selectedEdgeId ? [selectedEdgeId] : [])));
+    return () => window.cancelAnimationFrame(frame);
+  }, [selectedEdgeId]);
+
+  const handleEdgesChange: OnEdgesChange<FlowEdge> = (changes) => {
+    setSelectedEdgeIds((current) => {
+      const next = new Set(current);
+      for (const change of changes) {
+        if (change.type === "select") {
+          if (change.selected) next.add(change.id);
+          else next.delete(change.id);
+        } else if (change.type === "remove") next.delete(change.id);
+      }
+      return next;
+    });
+  };
 
   function getCenter(flowNode: FlowNode) {
     const graphNode = nodeMap.get(flowNode.id);
@@ -649,6 +682,7 @@ function GraphCanvasInner({ nodes, edges, selectedId, onNodeDoubleClick, editing
         edges={flowEdges}
         nodeTypes={nodeTypes}
         onNodesChange={handleNodesChange}
+        onEdgesChange={handleEdgesChange}
         onNodeDragStart={handleNodeDragStart}
         onNodeDragStop={handleNodeDragStop}
         onNodeDoubleClick={(_event, node) => onNodeDoubleClick?.(node.id)}
@@ -666,6 +700,7 @@ function GraphCanvasInner({ nodes, edges, selectedId, onNodeDoubleClick, editing
         snapToGrid
         snapGrid={[GRID_SIZE, GRID_SIZE]}
         selectionOnDrag
+        selectionKeyCode="Shift"
         selectionMode={SelectionMode.Partial}
         deleteKeyCode={["Backspace", "Delete"]}
         panActivationKeyCode="Space"

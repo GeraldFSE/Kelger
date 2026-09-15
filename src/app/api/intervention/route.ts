@@ -2,10 +2,9 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { createServerClient } from "@insforge/sdk/ssr";
 
-import { phraseWithProvider } from "@/lib/ai-provider";
 import { filterHighlightIds, normalizeGuideRequest, type GuideErrorResponse, type GuideRequest, type GuideResponse } from "@/lib/guide";
 import { checkLeak } from "@/lib/guide-leak";
-import { buildGuideMessages, GUIDE_RESPONSE_SCHEMA, GUIDE_SCHEMA_NAME, parseGuideReply } from "@/lib/guide-prompt";
+import { GUIDE_TEMPERATURE, phraseGuide } from "@/lib/guide-phrase";
 import { diagnoseModel, MAX_DIAGNOSTICS, sortDiagnostics, type Diagnostic } from "@/lib/model-diagnostics";
 import { diagnoseTask, taskLeakPatterns } from "@/lib/task-keys";
 import { CONTEXT_BUDGET, prepareGuideContext } from "@/lib/assistant-context";
@@ -67,16 +66,11 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Assistance availability could not be checked.", code: "ASSISTANCE_STATUS_UNAVAILABLE" }, { status: 503 });
     }
   }
-  const phrased = await phraseWithProvider({
-    messages: buildGuideMessages(input, diagnostics),
-    format: { type: "json", name: GUIDE_SCHEMA_NAME, schema: GUIDE_RESPONSE_SCHEMA },
-    maxTokens: 260,
-    contextTokens: CONTEXT_BUDGET,
-  });
-  if (!phrased.ok) return unavailable("provider", phrased.reason, phrased);
-
-  const reply = parseGuideReply(phrased.text);
-  if (!reply) return unavailable("parse", "the reply was not valid JSON with a message field");
+  // Providers with tool support get the highlight tool and answer in text; the rest answer in JSON.
+  // A little sampling keeps follow-up replies from restating the previous one; 0 is used only by `pnpm eval`.
+  const phrased = await phraseGuide(input, diagnostics, { maxTokens: 260, contextTokens: CONTEXT_BUDGET, temperature: GUIDE_TEMPERATURE });
+  if (!phrased.ok) return unavailable(phrased.stage, phrased.detail, phrased);
+  const reply = phrased.reply;
 
   // No retry: a leak is treated as unavailable so no substitute text reaches the learner.
   const leak = checkLeak(reply.message, taskLeakPatterns(input.taskVersion, input.nodes));
@@ -85,6 +79,8 @@ export async function POST(request: Request) {
   const body: GuideResponse = {
     message: reply.message,
     ...filterHighlightIds([...reply.highlightNodeIds, ...reply.highlightLinkIds], input.nodes, input.edges),
+    ...(reply.highlightReason ? { highlightReason: reply.highlightReason } : {}),
+    viaTool: reply.viaTool,
     source: phrased.provider,
     model: phrased.model,
     context: prepared.context,

@@ -53,11 +53,11 @@ describe("simulateModel", () => {
     expect(result.errors[0]).toContain("needs a + or - polarity");
   });
 
-  it("subtracts an outflow and never lets a stock go negative", () => {
+  it("subtracts an outflow with unmodified Euler accounting", () => {
     const edges: GraphEdge[] = [{ id: "sales", from: "inventory", to: "customers", kind: "flow", label: "Sales", equation: "60" }];
     const result = simulateModel([inventory, customers], edges, 3, 1);
 
-    expect(result.series.find((series) => series.id === "inventory")?.values).toEqual([100, 40, 0, 0]);
+    expect(result.series.find((series) => series.id === "inventory")?.values).toEqual([100, 40, -20, -80]);
   });
 
   it("reports a validation error instead of inventing a trend", () => {

@@ -1,0 +1,175 @@
+{
+  "format": "utc2704-session",
+  "version": 1,
+  "sessionId": "inventory-task",
+  "title": "Inventory control (inventory-v1)",
+  "exportedAt": "2026-09-15T00:00:00.000Z",
+  "nodes": [
+    {
+      "id": "inventory",
+      "label": "Inventory",
+      "kind": "stock",
+      "x": 420,
+      "y": 220,
+      "detail": "Units of product on hand.",
+      "units": "units",
+      "initialValue": 100
+    },
+    {
+      "id": "supplier",
+      "label": "Supplier",
+      "kind": "cloud",
+      "x": 120,
+      "y": 220,
+      "detail": "Where deliveries come from."
+    },
+    {
+      "id": "customers",
+      "label": "Customers",
+      "kind": "cloud",
+      "x": 720,
+      "y": 220,
+      "detail": "Where sold units go."
+    },
+    {
+      "id": "customer-demand",
+      "label": "Customer demand",
+      "kind": "variable",
+      "x": 720,
+      "y": 60,
+      "detail": "Units customers want per week; it steps up at week 10.",
+      "units": "units/week",
+      "equation": "Base_demand + STEP(Demand_increase, 10)"
+    },
+    {
+      "id": "base-demand",
+      "label": "Base demand",
+      "kind": "variable",
+      "x": 900,
+      "y": 20,
+      "detail": "Demand before the step.",
+      "units": "units/week",
+      "equation": "10"
+    },
+    {
+      "id": "demand-increase",
+      "label": "Demand increase",
+      "kind": "variable",
+      "x": 900,
+      "y": 110,
+      "detail": "Extra demand from week 10 onward.",
+      "units": "units/week",
+      "equation": "5"
+    },
+    {
+      "id": "target-inventory",
+      "label": "Target inventory",
+      "kind": "variable",
+      "x": 240,
+      "y": 40,
+      "detail": "The inventory level the team aims for.",
+      "units": "units",
+      "equation": "100"
+    },
+    {
+      "id": "adjustment-time",
+      "label": "Inventory adjustment time",
+      "kind": "variable",
+      "x": 420,
+      "y": 40,
+      "detail": "How quickly the gap between target and actual inventory is closed by ordering.",
+      "units": "week",
+      "equation": "4"
+    },
+    {
+      "id": "order-rate",
+      "label": "Order rate",
+      "kind": "variable",
+      "x": 240,
+      "y": 380,
+      "detail": "Orders placed to replace sales and close the inventory gap.",
+      "units": "units/week",
+      "equation": "MAX(0, Customer_demand + (Target_inventory - Inventory) / Inventory_adjustment_time)"
+    },
+    {
+      "id": "delivery-delay",
+      "label": "Delivery delay",
+      "kind": "variable",
+      "x": 60,
+      "y": 380,
+      "detail": "Weeks between placing an order and receiving it.",
+      "units": "week",
+      "equation": "3"
+    }
+  ],
+  "edges": [
+    {
+      "id": "deliveries",
+      "from": "supplier",
+      "to": "inventory",
+      "kind": "flow",
+      "label": "Deliveries",
+      "units": "units/week",
+      "equation": "DELAY3(Order_rate, Delivery_delay)"
+    },
+    {
+      "id": "sales",
+      "from": "inventory",
+      "to": "customers",
+      "kind": "flow",
+      "label": "Sales",
+      "units": "units/week",
+      "equation": "MIN(Customer_demand, Inventory / TIME_STEP)"
+    },
+    {
+      "id": "base-demand-demand",
+      "from": "base-demand",
+      "to": "customer-demand",
+      "polarity": "+"
+    },
+    {
+      "id": "increase-demand",
+      "from": "demand-increase",
+      "to": "customer-demand",
+      "polarity": "+"
+    },
+    {
+      "id": "demand-orders",
+      "from": "customer-demand",
+      "to": "order-rate",
+      "polarity": "+"
+    },
+    {
+      "id": "target-orders",
+      "from": "target-inventory",
+      "to": "order-rate",
+      "polarity": "+"
+    },
+    {
+      "id": "inventory-orders",
+      "from": "inventory",
+      "to": "order-rate",
+      "polarity": "-"
+    },
+    {
+      "id": "adjustment-orders",
+      "from": "adjustment-time",
+      "to": "order-rate",
+      "polarity": "-"
+    },
+    {
+      "id": "orders-inventory",
+      "from": "order-rate",
+      "to": "inventory",
+      "polarity": "+",
+      "label": "via deliveries"
+    },
+    {
+      "id": "delay-inventory",
+      "from": "delivery-delay",
+      "to": "inventory",
+      "polarity": "-",
+      "label": "slows deliveries"
+    }
+  ]
+}

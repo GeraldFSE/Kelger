@@ -159,4 +159,25 @@ describe("inferDiagramMode", () => {
     expect(sorted.map((diagnostic) => diagnostic.severity)).toEqual(["warning", "info"]);
     expect(normalizeDiagnostics([{ code: "x", severity: "info", message: "tip", nodeIds: [], linkIds: [] }])).toHaveLength(1);
   });
+
+  it("puts task findings before specific structural ones and vague notes last within a severity", () => {
+    const sorted = sortDiagnostics([
+      { code: "node_disconnected", severity: "warning", message: "vague", nodeIds: [], linkIds: [] },
+      { code: "causal_missing_polarity", severity: "warning", message: "specific", nodeIds: [], linkIds: [] },
+      { code: "task:cld_missing_loop", severity: "warning", message: "task", nodeIds: [], linkIds: [] },
+      { code: "stock_missing_initial", severity: "error", message: "error", nodeIds: [], linkIds: [] },
+    ]);
+    expect(sorted.map((diagnostic) => diagnostic.code)).toEqual(["stock_missing_initial", "task:cld_missing_loop", "causal_missing_polarity", "node_disconnected"]);
+  });
+});
+
+describe("simulationIssueDiagnostics", () => {
+  it("keeps the engine's element ids and drops warnings", async () => {
+    const { simulationIssueDiagnostics } = await import("@/lib/model-diagnostics");
+    const diagnostics = simulationIssueDiagnostics([
+      { code: "division_by_zero", severity: "error", message: "Rate: Division by zero at time 0.", nodeIds: ["rate"], linkIds: [], variableId: "rate", equation: "1 / x", time: 0 },
+      { code: "units_invalid", severity: "warning", message: "Rate: units are missing.", nodeIds: ["rate"], linkIds: [] },
+    ]);
+    expect(diagnostics).toEqual([{ code: "simulation_error", severity: "error", message: "Rate: Division by zero at time 0.", nodeIds: ["rate"], linkIds: [] }]);
+  });
 });

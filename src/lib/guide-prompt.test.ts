@@ -2,11 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import type { GraphEdge, GraphNode } from "@/lib/demo-model";
 import type { GuideRequest } from "@/lib/guide";
-import { buildGuideMessages, GUIDE_RESPONSE_SCHEMA, GUIDE_SYSTEM_PROMPT, guideContext, NEXT_STEP_PROMPT, parseGuideReply } from "@/lib/guide-prompt";
+import { buildGuideMessages, GUIDE_RESPONSE_SCHEMA, GUIDE_SYSTEM_PROMPT, guideContext, modelSummary, NEXT_STEP_PROMPT, parseGuideReply } from "@/lib/guide-prompt";
 import type { Diagnostic } from "@/lib/model-diagnostics";
 
 function node(id: string, label: string, kind: GraphNode["kind"], extra: Partial<GraphNode> = {}): GraphNode {
-  return { id, label, kind, x: 10, y: 20, detail: "private note", ...extra };
+  return { id, label, kind, x: 10, y: 20, detail: "what accumulates here", ...extra };
 }
 
 const nodes = [node("inventory", "Inventory", "stock", { initialValue: 100 }), node("supplier", "Supplier", "cloud")];
@@ -40,19 +40,54 @@ describe("buildGuideMessages", () => {
     expect(buildGuideMessages(request({ trigger: "simulation" }), []).at(-1)?.content).toContain("ran a simulation");
   });
 
-  it("embeds the model as JSON with ids, equations, and diagnostics but no layout or notes", () => {
+  it("embeds the model as JSON with ids, equations, notes, and diagnostics but no layout", () => {
     const user = buildGuideMessages(request({ learnerPrediction: "it overshoots", selectedNodeId: "inventory", modelRevision: 3 }), diagnostics).at(-1)!.content;
     const json = JSON.parse(user.slice(user.indexOf("{"))) as ReturnType<typeof guideContext>;
     expect(json.nodes).toEqual([
-      { id: "inventory", label: "Inventory", kind: "stock", initialValue: 100 },
-      { id: "supplier", label: "Supplier", kind: "cloud" },
+      { id: "inventory", label: "Inventory", kind: "stock", initialValue: 100, note: "what accumulates here" },
+      { id: "supplier", label: "Supplier", kind: "cloud", note: "what accumulates here" },
     ]);
     expect(json.links[0]).toMatchObject({ id: "deliveries", from: "supplier", to: "inventory", kind: "flow", equation: "10" });
     expect(json.diagnostics).toEqual([{ code: "stock_no_flows", severity: "warning", message: "Inventory has no outflow.", nodeIds: ["inventory"] }]);
-    expect(json).toMatchObject({ learnerPrediction: "it overshoots", selectedNodeId: "inventory", modelRevision: 3 });
-    expect(user).not.toContain("private note");
+    expect(json).toMatchObject({ learnerPrediction: "it overshoots", selectedNodeId: "inventory", modelRevision: 3, shape: "1 stock, 1 cloud, 1 flow, no closed loop" });
     expect(user).not.toContain("connectionStyle");
     expect(user).not.toContain('"x":');
+  });
+
+  it("shortens long notes and drops the placeholder note text", () => {
+    const long = "a".repeat(120);
+    const context = guideContext(request({ nodes: [node("a", "A", "variable", { detail: long }), node("b", "B", "variable", { detail: "Describe the role this variable plays in the system." }), node("c", "C", "variable", { detail: "  " })] }), []);
+    expect(context.nodes[0].note).toHaveLength(80);
+    expect(context.nodes[0].note?.endsWith("…")).toBe(true);
+    expect(context.nodes[1].note).toBeUndefined();
+    expect(context.nodes[2].note).toBeUndefined();
+  });
+
+  it("summarises the model's shape including whether a loop is closed", () => {
+    const a = node("a", "A", "variable");
+    const b = node("b", "B", "variable");
+    expect(modelSummary([a, b], [{ id: "ab", from: "a", to: "b" }])).toBe("2 variables, 1 causal link, no closed loop");
+    expect(modelSummary([a, b], [{ id: "ab", from: "a", to: "b" }, { id: "ba", from: "b", to: "a" }])).toBe("2 variables, 2 causal links, at least one closed loop");
+  });
+
+  it("tells the model to use its own words, offers a second finding, and quotes its previous reply on follow-ups", () => {
+    const two: Diagnostic[] = [...diagnostics, { code: "task:missing_delay", severity: "warning", message: "No delay yet.", nodeIds: [], linkIds: [] }];
+    const history = [{ role: "user" as const, content: "next?" }, { role: "assistant" as const, content: "Look at {Inventory} and its outflow." }];
+    const user = buildGuideMessages(request({ question: "ok and now?", history }), two).at(-1)!.content;
+    expect(user).toContain("do not repeat the finding's wording");
+    expect(user).toContain("A second finding, if the question is closer to it: No delay yet.");
+    expect(user).toContain('Your previous reply was: "Look at Inventory and its outflow." Say something different');
+    // The JSON block must still be the first "{" in the message.
+    expect(user.indexOf("{")).toBe(user.indexOf('{"diagramMode"'));
+    const first = buildGuideMessages(request(), diagnostics).at(-1)!.content;
+    expect(first).not.toContain("Your previous reply was");
+    expect(first).not.toContain("A second finding");
+  });
+
+  it("asks for a prediction comparison only when a prediction and a run are both present", () => {
+    const run = [{ runId: "r1", changedVariable: "Baseline", value: 0, modelRevision: 1, occurredAt: "", summaryMetrics: {} }];
+    expect(buildGuideMessages(request({ learnerPrediction: "it settles", simulationRuns: run }), diagnostics).at(-1)!.content).toContain("Compare the most recent run with the learner's prediction");
+    expect(buildGuideMessages(request({ learnerPrediction: "it settles" }), diagnostics).at(-1)!.content).not.toContain("Compare the most recent run");
   });
 
   it("omits absent fields and empty lists so the prompt stays short", () => {
@@ -75,7 +110,7 @@ describe("buildGuideMessages", () => {
 
   it("bounds the graph and simulation runs in the context", () => {
     const many = Array.from({ length: 100 }, (_, index) => node(`n${index}`, `N${index}`, "variable"));
-    const runs = Array.from({ length: 10 }, (_, index) => ({ runId: `r${index}` }));
+    const runs = Array.from({ length: 10 }, (_, index) => ({ runId: `r${index}`, changedVariable: "Baseline", value: 0, modelRevision: 1, occurredAt: "", summaryMetrics: {} }));
     const context = guideContext(request({ nodes: many, edges: [], simulationRuns: runs }), []);
     expect(context.nodes).toHaveLength(80);
     expect(context.simulationRuns).toHaveLength(6);
@@ -108,6 +143,10 @@ describe("buildGuideMessages", () => {
     expect(GUIDE_SYSTEM_PROMPT).toContain("Reply with JSON only");
     expect(GUIDE_SYSTEM_PROMPT).toContain("CLD is a causal loop diagram");
     expect(GUIDE_SYSTEM_PROMPT).toContain("balancing loop counteracts change");
+    expect(GUIDE_SYSTEM_PROMPT).toContain("Refer to elements by their exact label");
+    expect(GUIDE_SYSTEM_PROMPT).toContain("end with one concrete question");
+    // The concept-question rule must come before the step rule so small models weight it.
+    expect(GUIDE_SYSTEM_PROMPT.indexOf("asks what something is")).toBeLessThan(GUIDE_SYSTEM_PROMPT.indexOf("one useful step at a time"));
     expect(GUIDE_RESPONSE_SCHEMA.required).toEqual(["message", "highlightNodeIds", "highlightLinkIds"]);
   });
 });

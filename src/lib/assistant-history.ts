@@ -8,7 +8,7 @@ type AssistantKind = "question" | "step" | "simulation";
 
 export type AssistantTurn =
   | { id: string; role: "learner"; kind: AssistantKind; text: string; at: string }
-  | { id: string; role: "guide"; text: string; highlightNames: string[]; source: GuideResponse["source"]; model: string; at: string };
+  | { id: string; role: "guide"; text: string; highlightNames: string[]; highlightReason?: string; source: GuideResponse["source"]; model: string; at: string };
 
 export type AssistantHistory = {
   deletedIds?: string[];
@@ -73,6 +73,7 @@ function normalizeThread(value: unknown): AssistantTurn[] {
         role: "guide",
         text,
         highlightNames: item.highlightNames.filter((name): name is string => typeof name === "string").slice(0, 16),
+        ...(typeof item.highlightReason === "string" && item.highlightReason.trim() ? { highlightReason: item.highlightReason.trim().slice(0, 160) } : {}),
         source: item.source as GuideResponse["source"],
         model: item.model.slice(0, 160),
         at: item.at,

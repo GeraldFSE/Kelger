@@ -1,57 +1,229 @@
-# SFD equations, units and a repeatable test
+# SFD simulation: semantics, functions, delays and tests
+
+The engine is a deterministic, Vensim-style stock-and-flow simulator scoped to
+the P0 inventory task. It is not full Vensim parity and there is no `.mdl`
+import. This page is the contract: what the engine computes, which functions
+and delays are supported, and how a run is checked.
+
+Code map: `src/lib/equation.ts` (parser and pure functions), `src/lib/sim-model.ts`
+(canvas graph → UI-independent `SimulationModel`, structured issues, parameter
+and delay discovery), `src/lib/sim-engine.ts` (time loop, INTEG, level
+functions), `src/lib/simulation.ts` (`simulate()` and the legacy
+`simulateModel()` facade), `src/lib/simulation-runs.ts` (run metadata, summary
+metrics, guide summary), `src/lib/inventory-task-model.ts` (the frozen task).
+
+## Time semantics
+
+| Control | Meaning |
+| --- | --- |
+| `INITIAL_TIME` / `INITIAL TIME` | First time point. |
+| `FINAL_TIME` / `FINAL TIME` | Last time point. `FINAL TIME − INITIAL TIME` must be a positive whole multiple of the time step; invalid windows are rejected. |
+| `TIME_STEP` / `TIME STEP` / `DT` | Integration step (`> 0`). |
+| `SAVEPER` | Output interval (a whole multiple of the time step; defaults to the time step). Integration always uses `TIME STEP`. |
+| `TIME` | Current time, exact on the grid (`INITIAL TIME + n × TIME STEP`, rounded to 1e-9). |
+
+At each grid point the engine evaluates every equation in dependency order
+against the current stock levels, records the rates, then advances every stock
+with explicit Euler (`INTEG`):
+
+```text
+stock(t + dt) = stock(t) + (Σ inflows(t) − Σ outflows(t)) × dt
+```
+
+Stocks follow ordinary Euler accounting, including negative levels. No stock
+is silently clamped, since clamping one end of a transfer creates material.
+`allowNegativeStocks: false` stops a run with a `negative_stock` diagnostic when
+an update would cross zero. Express physical limits in the outflow equation;
+the frozen inventory task already does this by defining
+`Sales = MIN(Customer_demand, Inventory / TIME_STEP)` as Vensim models do.
+Runs are bounded to 50 000 integration steps and 5 000 saved points.
+Both endpoints count toward the saved-point limit. An off-save-grid final
+endpoint is still included. Explicit NaN/infinite controls, nonpositive steps,
+and save intervals that are not whole step multiples are errors; controls that
+are omitted use defaults. Settings never silently change to make a run valid.
 
 ## Enter equations
 
 Click a flow arrow and edit its **Rate equation** and **Units**. On a variable,
 use the inspector's **Variable equation** and **Units**. Stocks have an initial
 level and units; the connected rates determine accumulation. Names containing
-spaces are referenced with underscores. Equations and unit strings are included
-in JSON export/import. Dependencies are resolved from equations, including
-references to flow equations, rather than from the order of nodes in the file.
+spaces are referenced with underscores (`Order_rate`). Equations and unit
+strings are included in JSON export/import. Dependencies come from the
+equations, not from node order or arrow direction.
+
+A variable whose equation is a plain number is a **parameter** (sensitivity
+candidate). A parameter is a **delay** when a delay function reads it as its
+delay time, or when its name contains "delay", "lead time" or "adjustment
+time". The Simulate panel lists both.
 
 ## Supported functions
 
 | Function | Meaning |
 | --- | --- |
 | `STEP(height, start)` | Zero before start, then height. |
-| `PULSE(start, duration)` | One during `[start, start + duration)`, otherwise zero. Multiply by a rate. |
 | `RAMP(slope, start, end)` | Linear increase from start, holds at end; end <= start means no end. One/two-argument forms remain supported. |
-| `IF(condition, yes, no)` | Evaluates only the chosen branch. `IF THEN ELSE(...)` and `IF_THEN_ELSE(...)` are aliases. |
-| `WITH LOOKUP(TIME, ((0,0), (5,20), (10,10)))` | Linearly interpolates literal coordinate pairs, holds the first/last value outside the range. |
-| `LOOKUP(TIME, 0, 5, 10, 0, 20, 10)` | Same lookup in the existing format: input, all x values, then all y values. |
-| `MIN`, `MAX`, `ABS`, `SQRT`, `LN`, `LOG`, `EXP`, `SIN`, `COS`, `TAN` | Numeric functions (`LOG` remains a natural logarithm alias). |
+| `PULSE(start, duration)` | Uses the half-step test time described below; zero duration means one `TIME_STEP`. Multiply by a rate. |
+| `PULSE TRAIN(start, duration, repeat, end)` | Repeats pulses through the last start at or before `end`, with duration at least one `TIME_STEP` (alias `PULSE_TRAIN`). |
+| `IF THEN ELSE(condition, yes, no)` | Evaluates only the chosen branch. `IF(...)` and `IF_THEN_ELSE(...)` are aliases. |
+| `WITH LOOKUP(x, ((x0,y0), (x1,y1), …))` | Linear interpolation over literal pairs, holding the first/last value outside the range. |
+| `LOOKUP(x, x0, x1, …, y0, y1, …)` | Same lookup in the positional format. |
+| `MIN`, `MAX`, `ABS`, `SQRT`, `EXP`, `LN`, `SIN`, `COS`, `TAN` | Numeric functions. |
+| `LOG(x)` / `LOG(x, base)` | Natural log, or log to the given base. |
+| `POWER(base, exponent)` | Same as `base ^ exponent`. |
+| `ZIDZ(a, b)` | `a / b`, or 0 when `ABS(b) < 1e-6`. |
+| `XIDZ(a, b, x)` | `a / b`, or `x` when `ABS(b) < 1e-6`; only the selected branch is evaluated. |
 
-Functions are case-insensitive. Builtins: `TIME`, `DT`, `TIME_STEP` / `TIME STEP`.
-Operators: `+ - * / ^ < > <= >= = <>`, plus `==` and `!=` aliases. Powers are
-right-associative; `-2^2` is -4. Unsupported syntax is rejected, not executed.
+Functions are case-insensitive. Builtins: `TIME`, `TIME STEP` / `TIME_STEP` /
+`DT`, `INITIAL TIME`, `FINAL TIME`, `SAVEPER`. Operators: `+ - * / ^ < > <= >= = <>`,
+plus `==` and `!=` aliases. Powers are right-associative; `-2^2` is -4. Plain
+`/` by zero is a simulation error naming the element; use `ZIDZ`/`XIDZ` to
+define it. Unsupported syntax is rejected, not executed.
 
-This is a supported subset, not Vensim file/function parity. No named graphical
-lookup editor, lookup-axis metadata, array/subscript dimensions, stateful
-`SMOOTH`/`DELAY FIXED`, stochastic functions, or automatic unit conversions.
-WITH LOOKUP currently accepts a simple input expression without a comma and
-literal numeric pairs. For complex inputs, put the input in a named variable.
-STEP/PULSE boundaries use the actual sampled time, not Vensim's half-time-step
-test convention. Align start and duration with the Euler grid; narrower pulses
-can be missed. Use a smaller time step to test numerical convergence.
+STEP/PULSE use Vensim's half-step comparison time (`TIME + TIME_STEP / 2`).
+STEP is active when that time is strictly after its start; PULSE additionally
+requires it to be strictly before its end. Narrow positive-width pulses can
+still be missed; a zero-width pulse lasts one step. Use a smaller time step
+to test numerical convergence. Frozen inventory input times are grid-aligned,
+so this correction does not change its approved trajectories.
+
+## Delay semantics
+
+Delay and smoothing functions are level-based: each call site keeps its own
+state, initialised at `INITIAL TIME` and advanced with the same Euler step as
+the stocks. Their output at time `t` comes from that state, so a delayed input
+does **not** create a same-step (algebraic) dependency — a loop that closes
+through a delay is legal, like one that closes through a stock.
+
+| Function | Semantics |
+| --- | --- |
+| `DELAY1(input, delay)` / `DELAY1I(input, delay, initial)` | First-order exponential delay: one level `L`, `output = L / delay`, `dL/dt = input − output`. `L` starts at `input(t0) × delay` (or `initial × delay`), so the first output equals the input (or `initial`). Conserves material. |
+| `DELAY3(input, delay)` / `DELAY3I(input, delay, initial)` | Three first-order stages of `delay / 3` in cascade; output is the third stage's drain. Mean transit time equals `delay`; a pulse comes out as a smooth hump. |
+| `DELAY FIXED(input, delay, initial)` | Pipeline with the delay captured at `INITIAL_TIME`, rounded to a whole number of steps with a minimum of one step. Returns `initial` before the first delayed input arrives. Alias `DELAY_FIXED`. |
+| `SMOOTH(input, delay)` / `SMOOTHI(input, delay, initial)` | First-order exponential smoothing: `output = L`, `dL/dt = (input − L) / delay`. Starts at `input(t0)` (or `initial`). |
+| `SMOOTH3(input, delay)` | Three smoothing stages of `delay / 3`. |
+
+For exponential delays/smoothing, `delay` may be a variable and change during the run. `DELAY1/3`
+and `SMOOTH` require `delay > 0`; `DELAY FIXED` requires `delay >= 0`. Violations
+are simulation errors naming the element and its equation. `DELAY FIXED` uses
+only the initial delay value, even if its expression changes later, and stores
+at most 50 000 queue entries per call site. If a delay's input
+is computed later in the evaluation order than the delay itself, the initial
+state is taken from a second pass at `INITIAL TIME`; if the input cannot be
+evaluated at all then, the explicit `initial` argument (or 0) is used.
+
+Every call site is initialized at the start, including nested functions and
+inactive IF branches. All delay inputs are evaluated against the same old
+state before any next state is committed. A delay in an inactive IF branch
+continues to advance; lazy IF protects ordinary arithmetic in unused branches,
+but does not suspend stateful functions. Delay update failures retain the
+originating element ID, equation and time. Fixed queues use a ring buffer.
+
+The Simulate panel's **Delay to test** control overrides a delay parameter for
+one run (`delayId` / `delayValue`). When a model has no delay parameter, the
+legacy **Global flow delay** applies `DELAY FIXED` to every rate's effect on its
+stocks; it is kept for older models and is not a model-specific delay.
+
+Not supported: `DELAY N`, `DELAY MATERIAL`, `DELAY INFORMATION`, `SMOOTH N`,
+`FORECAST`, `TREND`, subscripts, stochastic functions, named graphical lookups,
+lookup-axis metadata, or automatic unit conversion.
+
+## Simulation issues
+
+Every failure is a `SimulationIssue` with `code`, `severity`, `message`,
+`nodeIds`, `linkIds`, and — for equation problems — `variableId`, `equation`
+and the `time` at which it happened. Errors stop the run; warnings are shown
+as model notes. Codes: `missing_stock`, `missing_name`, `duplicate_name`,
+`missing_initial_value`, `missing_equation`, `invalid_equation`,
+`unknown_variable`, `unsupported_function`, `circular_dependency`,
+`invalid_stock_flow`, `delay_nonpositive`, `invalid_time_step`,
+`invalid_time_range`, `invalid_save_period`, `nonfinite_result`, `negative_stock`,
+`division_by_zero`, `invalid_argument`, `units_invalid`, `unknown_parameter`,
+`step_limit`. Issues reach the Issues panel through
+`simulationIssueDiagnostics`, which keeps the engine's element IDs.
+
+## Runs, variations and summary metrics
+
+`simulate(nodes, edges, settings, variation)` runs one labelled variation:
+`{ parameterId, parameterValue }`, `{ delayId, delayValue }`, or `{ globalDelay }`.
+`createSimulationRun` wraps a result with `runId`, `kind` (`base` /
+`parameter` / `delay`), `changedVariable`, `value`, `modelRevision`,
+`occurredAt` and `summaryMetrics` over the primary (first) stock:
+`initial`, `final`, `min`, `max`, `peakTime`, `minTime`, `netChange`,
+`overshoot` (legacy name: peak above the final sample, not necessarily a settled value), `turningPoints`
+and `oscillating` (1 when the trajectory reverses at least twice by more than
+2 % of its range). The Simulate panel overlays up to six runs with these
+labels; `toSimulationRunSummary` produces the PRD `SimulationRunSummary`
+for the guide (metrics only, never series or answer keys), and the route
+normalises it again server-side.
+
+New runs carry `simulationVersion: euler-v2`; summaries also include bounded
+time settings and `overshootReference: final_sample`. An explicit `stockId`
+can select the summarized stock. Callers may supply a public `targetValue` to
+add `target` and `targetOvershoot`; no target is inferred from a hidden key.
+Metrics use the saved samples, so coarse SAVEPER can miss an inter-sample peak.
+
+The Studio only varies numeric constants, and only one input per run. A new
+baseline is required after model revision or time-setting changes. The baseline
+stays in the six-run overlay; labels include the revision. **Export simulation
+runs** downloads a versioned JSON record with settings, revisions, timestamps,
+metrics and stock/flow series. Runs remain in memory until exported; cloud
+study recording still stores consented event metadata, not full run data.
+This change introduces no database schema, collaboration operation, or task-key
+changes. The simulator remains a pure TypeScript library usable from either
+client or trusted server code; no legacy Go runtime or `.mdl` parser is added.
+
+Compatibility change: `simulate()` and `simulateModel()` keep their signatures,
+but now reject invalid time settings, use unclamped Euler accounting by default,
+and use the corrected STEP/PULSE, near-zero division, and fixed-delay rules.
+Existing model/operation schemas retain their meanings; exported run versions
+identify the numerical semantics used to generate the output.
 
 ## Dimensional checks
 
 - Stock `kg` -> flow `kg/day`; stock `people` -> flow `people/year`.
 - Use `dmnl` for dimensionless values; `1/year` for a fractional annual rate.
 - Addition/subtraction require matching known dimensions. Products, quotients,
-  powers, roots and time functions propagate dimensions.
+  powers, roots and time functions propagate dimensions. Exponents and
+  logarithm arguments must be dimensionless (`TIME / TIME_STEP`, not `TIME`).
+- Delay functions return their input's units; the delay time must be a time.
 - Select a time unit under global simulation settings, or leave it inferred.
+  Accepted: second, minute, hour, day, week, month, year, time.
 - Do not mix years and days, or kg and grams: conversions are not automatic.
 - Missing units produce incomplete-check warnings, preserving legacy models.
 - Bare numeric literals take contextual units. For stronger auditing, declare
   named parameters with units; a passing check cannot validate unlabelled data.
 - Unit errors block SFD runs and carry affected node/edge IDs in diagnostics.
 
-## Importable acceptance test
+## The frozen inventory task (`inventory-v1`)
 
-Import `sand-pile-functions.json` through the Studio model import control. The
-file contains two separate sand piles with their own inflows. Click Simulate.
-Use initial time 0, final time 24, time step 1, and inferred units (day).
+`src/lib/inventory-task-model.ts` and the importable `inventory-task.json`:
+
+```text
+Inventory       = INTEG(Deliveries − Sales, 100)                       units
+Deliveries      = DELAY3(Order_rate, Delivery_delay)                   units/week
+Sales           = MIN(Customer_demand, Inventory / TIME_STEP)          units/week
+Order_rate      = MAX(0, Customer_demand + (Target_inventory − Inventory) / Inventory_adjustment_time)
+Customer_demand = Base_demand + STEP(Demand_increase, 10)              units/week
+Base_demand 10 · Demand_increase 5 · Target_inventory 100 · Inventory_adjustment_time 4 · Delivery_delay 3
+Settings: INITIAL TIME 0, FINAL TIME 60, TIME STEP 0.25, SAVEPER 1, week
+```
+
+Approved study values: `Inventory adjustment time` ∈ {2, 4, 8} (sensitivity)
+and `Delivery delay` ∈ {1, 3, 6} (delay analysis). Expected primary-stock
+metrics (Euler, the automated test asserts the ordering, not these digits):
+
+| Run | Min · time | Max · time | Overshoot | Oscillates |
+| --- | ---: | ---: | ---: | --- |
+| Delivery delay = 1 | 95.5 · 12 | 100 · 0 | 0 | no |
+| Baseline (delay 3, adjust 4) | 87.7 · 14 | 102.7 · 23 | 2.6 | yes |
+| Delivery delay = 6 | 78.2 · 17 | 113.5 · 30 | 9.2 | yes |
+| Adjustment time = 2 | 88.7 · 13 | 107.8 · 20 | 7.0 | yes |
+| Adjustment time = 8 | 87.0 · 14 | 100.1 · 37 | 0.05 | no |
+
+## Importable acceptance tests
+
+Import `sand-pile-functions.json` (STEP and lookup sand piles; initial time 0,
+final time 24, time step 1, day) and check the stock levels:
 
 | Time | Step sand pile (kg) | Lookup sand pile (kg) |
 | --- | ---: | ---: |
@@ -60,27 +232,42 @@ Use initial time 0, final time 24, time step 1, and inferred units (day).
 | 10 | 150 | 120 |
 | 24 | 430 | 260 |
 
-These are Euler results at step 1. STEP raises the inflow at day 5, so its first
-effect on the accumulated stock appears at day 6. Inspect each stock series in
-the results chart. The automated test checks both series independently.
+Import `inventory-task.json`, set the task settings above, run, then run
+**Delay to test = Delivery delay** at 6 and 1: the overlay must show the three
+labelled runs with the metrics in the table.
 
-Additional tests:
+Additional manual checks:
 
 1. Change Step supply's units from `kg/day` to `people/day`: simulation must
    report a stock/flow unit mismatch. Restore `kg/day` afterward.
-2. Change its equation to `10 * PULSE(5, 1)`: the step pile ends at 10 kg.
-3. Change its equation to `RAMP(2, 3, 8)`: the rate is 0 before day 3, rises to
-   10 kg/day at day 8, then remains 10 kg/day.
-4. Change a lookup to duplicate x coordinates: simulation must reject it.
-5. Use `IF(TIME = 0, 0, 1/TIME)` in a variable with units `1/day`: time 0 must
-   evaluate to 0 without division by zero.
-6. Export the model and reimport it: rate equations and units must survive.
+2. Change an equation to `10 / 0`: the Issues panel must show a division-by-zero
+   error selecting that element.
+3. Set `Delivery delay` to 0 and run: the run must be rejected naming
+   `Deliveries` and its equation.
+4. Export the model and reimport it: rate equations and units must survive.
 
-Automated verification: `pnpm test src/lib/equation.test.ts`, `pnpm typecheck`,
-`pnpm lint`, then the full `pnpm test` suite.
+## Reference cases
 
-Reference semantics consulted: Vensim's STEP, WITH LOOKUP and Using Lookups
-documentation, https://www.vensim.com/documentation/fn_step.html,
-https://www.vensim.com/documentation/fn_with_lookup.html,
-https://www.vensim.com/documentation/22820.html. The compatibility limitations
+Compatibility is checked against hand-translated public reference models, not
+Vensim internals: the SDX `test-models` teacup (Euler closed form, 0.125 step),
+first-/third-order delay conservation and mean-lag checks, a DELAY FIXED shift,
+and the Vensim function-reference definitions of STEP, RAMP, PULSE, PULSE TRAIN,
+ZIDZ/XIDZ and WITH LOOKUP. Automated verification: `pnpm test
+src/lib/sim-engine.test.ts src/lib/inventory-task-model.test.ts
+src/lib/simulation-runs.test.ts src/lib/equation.test.ts`, then `pnpm typecheck`,
+`pnpm lint` and the full `pnpm test`.
+
+References: https://github.com/SDXorg/test-models,
+https://vensim.com/documentation/ref_functions.html,
+https://vensim.com/documentation/Models/FunctionExamples/. The limitations
 above are intentional and must not be presented as full Vensim compatibility.
+
+`src/lib/simulation-semantics.test.ts` adds translated cases from the public
+[STEP](https://www.vensim.com/documentation/fn_step.html),
+[PULSE](https://www.vensim.com/documentation/fn_pulse.html),
+[XIDZ](https://www.vensim.com/documentation/fn_xidz.html), and
+[DELAY FIXED](https://www.vensim.com/documentation/fn_delay_fixed.html)
+definitions, plus regression cases for stock conservation, nested states,
+mixed immediate/delayed references, invalid controls and targeted runtime errors.
+These tests compare calculated outputs with explicit reference expectations;
+they do not run Vensim or claim arbitrary-model compatibility.

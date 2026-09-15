@@ -28,7 +28,7 @@ The user request is the highest-priority product input. The research proposal is
 - shadcn/ui for accessible primitives and Tailwind CSS 3.4 for the initial styling baseline. Components under `src/components/ui/` are generated with `pnpm dlx shadcn@latest add <name>` and then re-themed to the Ink / Mist / Panel tokens (the project defines no `--card`/`--muted` HSL variables), so keep new ones in that style; the Guide panel is the reference for a shadcn-composed surface. Toolbar tooltips use the existing transitions.dev `.t-tt` pattern rather than Radix Tooltip.
 - `@insforge/sdk` for user-scoped database, auth, storage, and realtime access.
 - InsForge Functions or a server-only route for privileged AI calls. Never place an admin key or LLM provider key in client code.
-- Integrated AI phrasing goes through the server-only `/api/intervention` route and the provider adapters in `src/lib/ai-provider.ts`. OpenAI (`OPENAI_API_KEY`, default `gpt-4o-mini`) is the primary provider, Google Gemini (`GEMINI_API_KEY`, default `gemini-3.6-flash`, minimal thinking) the second, and Ollama (`llama3.2:latest`) the no-key local fallback; `AI_PROVIDER=auto` picks the first with a key. The deterministic policy selects the action; the provider phrases only that action. When no provider is reachable or the output fails validation, return the neutral `AI_UNAVAILABLE` error rather than a substitute message.
+- Integrated AI phrasing goes through the server-only `/api/intervention` route and the provider adapters in `src/lib/ai-provider.ts`. OpenAI (`OPENAI_API_KEY`, default `gpt-4o-mini`) is the primary provider, Google Gemini (`GEMINI_API_KEY`, default `gemini-3.6-flash`, minimal thinking) the second, and Ollama (`llama3.2:latest`) the no-key local fallback; `AI_PROVIDER=auto` picks the first with a key. The ranked diagnostics decide which finding the guide is told to focus on; the provider phrases one step within the fixed system prompt, highlighting elements through the `highlight_elements` tool where the provider supports function calling and through JSON fields elsewhere. When no provider is reachable or the output fails validation, return the neutral `AI_UNAVAILABLE` error rather than a substitute message.
 - No new Docker or Go runtime work unless a task explicitly asks for migration support or parity investigation.
 
 The existing `client/` and `server/` tree is migration reference material until the Next.js app is in place. Preserve useful domain logic and tests; do not add unrelated features to the legacy Go server.
@@ -50,6 +50,7 @@ The existing `client/` and `server/` tree is migration reference material until 
 - Name selected columns and bound list reads. Prefer realtime subscriptions over unbounded polling.
 - Version persisted event and model schemas. Never silently change the meaning of an old operation.
 - Any migration from Go to TypeScript must retain or extend existing tests for graph operations and simulation behavior.
+- Simulation is layered: `src/lib/equation.ts` (parser, pure functions, coded `EquationError`s) → `src/lib/sim-model.ts` (compile the graph into a UI-independent model with structured `SimulationIssue`s) → `src/lib/sim-engine.ts` (Euler loop with Vensim time semantics and level-function state) → `src/lib/simulation.ts` (`simulate()` facade; `simulateModel()` kept for older callers) → `src/lib/simulation-runs.ts` (run metadata, summary metrics, guide summary). Keep new functions pure in `equation.ts`, keep state in the engine, and document every supported function and delay in `docs/sfd-functions.md`. The frozen `inventory-v1` task (`src/lib/inventory-task-model.ts`, `inventory-task.json`) is the study instrument: change its equations or approved values only with a new task version.
 
 ## InsForge rules
 
@@ -103,6 +104,8 @@ pnpm typecheck
 pnpm test
 pnpm build
 ```
+
+- After changing the guide system prompt, leak guard, diagnostics, or provider/model, run `pnpm eval` (or `pnpm eval:dry` offline) and read `evals/results/latest.md`; see `evals/README.md`. The eval must keep calling the same functions as `/api/intervention` (`evals/guide/run-guide.test.ts` enforces this).
 
 - Do not claim a command passed if it was not run.
 - If a requirement is unclear, make the smallest assumption that preserves the PRD's research and accessibility boundaries and record the assumption in the handoff.
