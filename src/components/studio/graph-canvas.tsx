@@ -265,7 +265,8 @@ function SystemNode({ data, selected }: NodeProps<FlowNode>) {
 export const VALVE_NODE_PREFIX = "valve:";
 export const valveNodeId = (edgeId: string) => `${VALVE_NODE_PREFIX}${edgeId}`;
 export const flowIdFromValve = (nodeId: string) => nodeId.startsWith(VALVE_NODE_PREFIX) ? nodeId.slice(VALVE_NODE_PREFIX.length) : null;
-const VALVE_SIZE = 30;
+/** Wide enough that an arrowhead entering the anchor stops just outside the valve glyph (30 × 22) and its label. */
+const VALVE_SIZE = 48;
 
 function ValveNode() {
   return (
@@ -660,7 +661,8 @@ function GraphCanvasInner({ viewportBoundsRef, nodes, edges, selectedId, onNodeD
       data: { polarity: showPolarity || edge.kind === "flow" ? edge.polarity : undefined, kind: edge.kind, connectionStyle: edge.connectionStyle, label: visibleLabel, stroke, strokeWidth: errorHighlighted ? 3.2 : simulationActive ? 3 : selected ? 2.8 : highlighted ? 2.9 : 2, errorHighlighted },
       className: [edge.kind === "flow" ? "is-flow-edge" : "", dragPositions.has(edge.from) || dragPositions.has(edge.to) ? "is-dragging" : "", highlightedEdgeIds.includes(edge.id) ? "is-ai-highlighted" : "", simulationActive ? "is-simulation-active" : "", errorHighlighted ? "is-error-highlighted" : ""].filter(Boolean).join(" ") || undefined,
       selected,
-      markerEnd: edge.kind === "flow" ? undefined : { type: MarkerType.ArrowClosed, color: stroke, width: 17, height: 17 },
+      // A causal arrow's head is scaled by its stroke, so it stays clearly visible at the thinnest stroke.
+      markerEnd: edge.kind === "flow" ? undefined : { type: MarkerType.ArrowClosed, color: stroke, width: 26, height: 26, strokeWidth: 1 },
       style: { stroke, strokeWidth: errorHighlighted ? 3.2 : simulationActive ? 3 : edge.kind === "flow" ? (selected ? 2.8 : highlighted ? 2.9 : 2) : selected ? 2.2 : highlighted ? 2.4 : 1.6, strokeDasharray: errorHighlighted ? "7 4" : undefined },
       labelStyle: { fill: errorHighlighted ? "#b42318" : "#111111", fontSize: edge.kind === "flow" ? 12 : 20, fontWeight: edge.kind === "flow" ? 600 : 700, fontFamily: "var(--font-utility), monospace" },
       labelBgStyle: { fill: "#ffffff", fillOpacity: 0.96, stroke: "#ffffff" },

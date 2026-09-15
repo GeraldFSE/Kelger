@@ -1376,7 +1376,7 @@ button {
 .studio-app .system-node-handle:hover { transform: scale(1.25); }
 .studio-app .system-node-handle--auto { opacity: 0 !important; pointer-events: none; }
 .studio-app .react-flow__node-valve { pointer-events: none; }
-.studio-app .graph-valve-anchor { width: 30px; height: 30px; }
+.studio-app .graph-valve-anchor { width: 48px; height: 48px; }
 .studio-app .react-flow__node-valve .system-node-handle { top: 50%; left: 50%; transform: translate(-50%, -50%); }
 
 .studio-app .graph-node-drag-preview { position: absolute; z-index: 12; box-sizing: border-box; display: flex; align-items: flex-end; justify-content: center; border: 1.5px dashed var(--signal-deep); background: rgba(255,255,255,.34); opacity: .9; pointer-events: none; }
