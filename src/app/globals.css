@@ -1630,8 +1630,7 @@ button {
 .equation-editor-causes li { overflow-wrap: anywhere; color: var(--ink); font-family: var(--font-utility), monospace; font-size: .7rem; line-height: 1.35; }
 .equation-editor-causes li small { color: #8a8a8a; font-family: var(--font-interface), sans-serif; font-size: .62rem; }
 .equation-editor .inspector-field-help code { font-family: var(--font-utility), monospace; }
-.edge-edit-popover .equation-editor-body { grid-template-columns: minmax(0, 1fr); }
-.edge-edit-popover .equation-editor-causes { grid-column: 1; }
+.edge-edit-popover .equation-editor-body { grid-template-columns: minmax(0, 1fr) minmax(7rem, 38%); }
 .edge-edit-note { margin: .85rem 0 0; color: #5d5d5d; font-size: .72rem; line-height: 1.45; }
 .edge-edit-section-label { display: block; margin-bottom: .4rem; color: #7a7a7a; font-size: .68rem; font-weight: 650; }
 .edge-choice-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem; }
@@ -1646,7 +1645,7 @@ button {
 .edge-delete-button:hover { background: #f6f6f6; color: #444444; }
 
 @media (max-width: 680px) {
-  .edge-edit-popover { width: min(340px, calc(100vw - 1.5rem)); }
+  .edge-edit-popover { width: min(360px, calc(100vw - 1.5rem)); }
 }
 
 @media (prefers-reduced-motion: reduce) {
