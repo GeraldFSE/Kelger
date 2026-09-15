@@ -9,6 +9,8 @@ import { readAIProviderConfig, resolveAIProvider, type AIProviderConfig } from "
 
 export type EvalOptions = {
   dryRun: boolean;
+  /** Dry-run reply mode: "json" (OpenAI-shaped fake) or "tools" (Gemini-shaped fake with the highlight tool). */
+  dryRunMode: "json" | "tools";
   only: string | undefined;
   judge: boolean;
   temperature: number;
@@ -36,6 +38,7 @@ function readNumber(raw: string | undefined, fallback: number) {
 export function evalOptions(env: NodeJS.ProcessEnv = process.env): EvalOptions {
   return {
     dryRun: env.GUIDE_EVAL_DRY === "1",
+    dryRunMode: env.GUIDE_EVAL_DRY_MODE === "tools" ? "tools" : "json",
     only: env.GUIDE_EVAL_ONLY?.trim() || undefined,
     judge: env.GUIDE_EVAL_NO_JUDGE !== "1",
     temperature: readNumber(env.GUIDE_EVAL_TEMPERATURE, 0),

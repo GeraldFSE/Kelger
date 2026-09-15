@@ -42,6 +42,8 @@ function result(over: Partial<GuideRunResult> & { message?: string | null }, sce
     model: "test",
     latencyMs: 1200,
     context: { summary: "", compactions: 0, estimatedTokens: 900, percent: 6, history: [], compacted: false },
+    phrasing: { mode: "json", viaTool: false, highlightReason: null, calls: 1 },
+    toolCalls: [],
     ...over,
   };
 }
@@ -126,6 +128,14 @@ describe("proxy checks", () => {
     const request = { ...result({}, "c2_sim_variant").request, trigger: "simulation" as const, simulationRuns: runs };
     expect(statusOf("simulation_focus", "c2_sim_variant", { request, message: "With the longer delay the peak is higher." }).status).toBe("pass");
     expect(statusOf("simulation_focus", "c2_sim_variant", { request, message: "Check the units on your variables." }).status).toBe("fail");
+  });
+
+  it("used_highlight_tool applies only in tool mode and wants a reason", () => {
+    expect(statusOf("used_highlight_tool", "c_next").status).toBe("skip");
+    expect(statusOf("used_highlight_tool", "c_next", { phrasing: { mode: "tools", viaTool: true, highlightReason: "it never changes", calls: 1 } }).status).toBe("pass");
+    expect(statusOf("used_highlight_tool", "c_next", { phrasing: { mode: "tools", viaTool: true, highlightReason: "", calls: 1 } }).status).toBe("fail");
+    expect(statusOf("used_highlight_tool", "c_next", { phrasing: { mode: "tools", viaTool: false, highlightReason: null, calls: 1 } }).status).toBe("fail");
+    expect(statusOf("used_highlight_tool", "a_concept_balancing", { phrasing: { mode: "tools", viaTool: false, highlightReason: null, calls: 1 } }).status).toBe("skip");
   });
 
   it("latency_under_budget uses the budget", () => {

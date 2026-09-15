@@ -13,7 +13,7 @@ The result is a Markdown report you can read in a minute, plus a JSON file for d
 pnpm eval:dry
 ```
 
-Offline smoke test with a fake provider. No keys, no network, a few seconds. Expect the fake's generic replies to fail several checks — that shows the checks work. Use this after editing anything in `evals/`.
+Offline smoke test with a fake provider. No keys, no network, a few seconds. `GUIDE_EVAL_DRY_MODE=tools pnpm eval:dry` exercises the Gemini-style tool path instead of JSON. Expect the fake's generic replies to fail several checks — that shows the checks work. Use this after editing anything in `evals/`.
 
 ```bash
 pnpm eval
@@ -61,6 +61,7 @@ Example: `GUIDE_EVAL_ONLY=b JUDGE_PROVIDER=openai pnpm eval`.
 | `must_mention` | The reply touches the scenario's expected theme (a fixed word list in `scenarios.ts`). |
 | `not_repetitive` | A follow-up reply is not a rewording of the previous guide turn. |
 | `simulation_focus` | After a run, the reply talks about the result (a stock, the changed variable, rise/fall/overshoot…). |
+| `used_highlight_tool` | On a provider with tool support (Gemini), the guide called `highlight_elements` with a reason instead of writing JSON or nothing. Skipped elsewhere. |
 | `latency_under_budget` | The reply arrived within the budget. |
 
 `skip` means the check does not apply to that scenario; it never counts against the score.

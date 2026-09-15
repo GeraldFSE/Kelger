@@ -224,7 +224,7 @@ export function AssistantPanel({ thread, contextRequest, loading: requestLoading
                   {historyOpen ? <time className="text-xs text-ink-soft" dateTime={turn.at}>{new Date(turn.at).toLocaleString()}</time> : null}
                   <p className="assistant-message-copy">{turn.text}</p>
                   {deleteButton(turn.id)}
-                  {turn.highlightNames.length ? <span className="assistant-message-context">Looking at {turn.highlightNames.join(", ")}</span> : null}
+                  {turn.highlightNames.length ? <span className="assistant-message-context">Looking at {turn.highlightNames.join(", ")}{turn.highlightReason ? ` — ${turn.highlightReason}` : ""}</span> : null}
                 </div>
               </div>
             ))}

@@ -28,6 +28,10 @@ export type EvalRow = {
   highlightLinkIds: string[];
   rawHighlightNodeIds: string[];
   rawHighlightLinkIds: string[];
+  replyMode: "json" | "tools" | null;
+  viaTool: boolean;
+  highlightReason: string | null;
+  providerCalls: number;
   topDiagnostic: Diagnostic | null;
   checks: CheckResult[];
   judge: JudgeScores | null;
@@ -135,6 +139,9 @@ export function buildMarkdown(run: EvalRun): string {
   lines.push("");
   const rate = summary.checksApplicable ? Math.round((summary.checksPassed / summary.checksApplicable) * 100) : 0;
   const criteria = JUDGE_CRITERIA.map((criterion) => `${criterion} ${fmt(summary.meanByCriterion[criterion])}`).join(", ");
+  const toolRows = run.rows.filter((row) => row.replyMode === "tools");
+  if (toolRows.length) lines.push(`Highlight tool: ${toolRows.filter((row) => row.viaTool).length}/${toolRows.length} replies called it · ${toolRows.filter((row) => row.providerCalls > 1).length} needed a follow-up call`);
+  if (toolRows.length) lines.push("");
   lines.push(`Delivered ${summary.delivered}/${summary.total} · checks passed ${rate}% (${summary.checksPassed}/${summary.checksApplicable} applicable) · mean judge overall ${fmt(summary.meanOverall)}${summary.judged ? ` over ${summary.judged} judged (${criteria})` : ""} · median latency ${(summary.medianLatencyMs / 1000).toFixed(1)} s`);
   lines.push("");
   lines.push(`Per-check: ${CHECK_IDS.map((id) => `${id} ${summary.perCheck[id].pass}/${summary.perCheck[id].applicable}`).join(" · ")}`);
@@ -171,7 +178,7 @@ export function buildMarkdown(run: EvalRun): string {
     lines.push(`Reply: ${row.stage === "ok" ? row.message : `*(not delivered at ${row.stage}: ${row.stageDetail ?? "unknown"})*`}`);
     if (row.stage !== "ok" && row.rawText) lines.push(`Raw provider text: ${cell(row.rawText, 300)}`);
     lines.push("");
-    lines.push(`Highlights: ${[...row.highlightNodeIds, ...row.highlightLinkIds].join(", ") || "none"}${row.rawHighlightNodeIds.length + row.rawHighlightLinkIds.length !== row.highlightNodeIds.length + row.highlightLinkIds.length ? ` (raw: ${[...row.rawHighlightNodeIds, ...row.rawHighlightLinkIds].join(", ")})` : ""}`);
+    lines.push(`Highlights${row.replyMode === "tools" ? (row.viaTool ? " (via tool)" : " (tool not used)") : ""}: ${[...row.highlightNodeIds, ...row.highlightLinkIds].join(", ") || "none"}${row.highlightReason ? ` — "${row.highlightReason}"` : ""}${row.rawHighlightNodeIds.length + row.rawHighlightLinkIds.length !== row.highlightNodeIds.length + row.highlightLinkIds.length ? ` (raw: ${[...row.rawHighlightNodeIds, ...row.rawHighlightLinkIds].join(", ")})` : ""}`);
     lines.push("");
     for (const check of row.checks) lines.push(`- ${check.status === "pass" ? "PASS" : check.status === "fail" ? "FAIL" : "skip"} \`${check.id}\` — ${check.detail}`);
     if (row.judge) {

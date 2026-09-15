@@ -35,6 +35,7 @@ export type CheckId =
   | "must_mention"
   | "not_repetitive"
   | "simulation_focus"
+  | "used_highlight_tool"
   | "latency_under_budget";
 
 type Check = { id: CheckId; meaning: string; run: (ctx: CheckContext) => Omit<CheckResult, "id"> };
@@ -54,6 +55,7 @@ export const CHECK_MEANINGS: Record<CheckId, string> = {
   must_mention: "The reply touches the theme this scenario is about (a fixed list of expected words).",
   not_repetitive: "In a follow-up the guide says something new instead of repeating the previous turn.",
   simulation_focus: "After a simulation, the guide talks about the result.",
+  used_highlight_tool: "When the provider offers the highlight tool, the guide used it (with a reason) instead of writing JSON or nothing.",
   latency_under_budget: "The reply arrived fast enough for a learner to wait for it.",
 };
 
@@ -244,6 +246,18 @@ const CHECKS: Check[] = [
       const resultWord = message.match(RESULT_WORDS);
       if (stocks.length || changed.length || resultWord) return pass(`refers to ${[...stocks, ...changed, resultWord?.[0]].filter(Boolean).slice(0, 3).join(", ")}`);
       return fail("does not talk about the simulation result");
+    },
+  },
+  {
+    id: "used_highlight_tool",
+    meaning: CHECK_MEANINGS.used_highlight_tool,
+    run: ({ scenario, result }) => {
+      if (result.phrasing?.mode !== "tools") return skip("provider has no tool support");
+      if (scenario.expect.kind === "concept") return skip("concept question");
+      if (!result.phrasing.viaTool) return fail("answered without calling highlight_elements");
+      const reason = result.phrasing.highlightReason?.trim();
+      if (!reason) return fail("called the tool without a reason");
+      return pass(`reason "${reason}"${result.phrasing.calls > 1 ? " (needed a follow-up call for the text)" : ""}`);
     },
   },
   {

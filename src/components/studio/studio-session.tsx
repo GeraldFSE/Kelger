@@ -572,7 +572,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
           ...live.nodes.filter((node) => nodeIds.includes(node.id)).map((node) => node.label.replace(/\s+/g, " ").trim()),
           ...live.edges.filter((edge) => edgeIds.includes(edge.id)).map((edge) => edge.label?.trim() || "an arrow"),
         ];
-        const guideTurn: GuideTurn = { id: createTurnId(), role: "guide", text: payload.message, highlightNames, source: payload.source, model: payload.model, at: new Date().toISOString() };
+        const guideTurn: GuideTurn = { id: createTurnId(), role: "guide", text: payload.message, highlightNames, ...(payload.highlightReason && highlightNames.length ? { highlightReason: payload.highlightReason } : {}), source: payload.source, model: payload.model, at: new Date().toISOString() };
         setGuideThread((current) => [...current, guideTurn]);
         announce("Assistant response ready");
       }

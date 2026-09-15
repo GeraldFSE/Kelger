@@ -23,6 +23,10 @@ function row(over: Partial<EvalRow>): EvalRow {
     highlightLinkIds: [],
     rawHighlightNodeIds: [],
     rawHighlightLinkIds: [],
+    replyMode: "json",
+    viaTool: false,
+    highlightReason: null,
+    providerCalls: 1,
     topDiagnostic: null,
     checks: checks(),
     judge: { correctness: 4, single_step: 5, grounding: 4, tone_length: 3, overall: 4, reason: "fine" },
@@ -47,9 +51,10 @@ describe("eval report", () => {
     const summary = summarize(run);
     expect(summary.delivered).toBe(2);
     expect(summary.total).toBe(3);
-    // good: 14 applicable all pass; weak: 13 applicable, 12 pass; blocked: delivered fails, latency passes.
-    expect(summary.checksApplicable).toBe(14 + 13 + 2);
-    expect(summary.checksPassed).toBe(14 + 12 + 1);
+    // good: all checks applicable and passing; weak: one skipped, one failing; blocked: delivered fails, latency passes.
+    const total = CHECK_IDS.length;
+    expect(summary.checksApplicable).toBe(total + (total - 1) + 2);
+    expect(summary.checksPassed).toBe(total + (total - 2) + 1);
     expect(summary.perCheck.grounded).toEqual({ pass: 1, applicable: 2 });
     expect(summary.judged).toBe(2);
     expect(summary.meanOverall).toBe(3);

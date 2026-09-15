@@ -25,8 +25,18 @@ export type PhrasingFormat =
   | { type: "text" }
   | { type: "json"; name: string; schema: Record<string, unknown> };
 
-export type ChatRole = "system" | "user" | "assistant";
-export type ChatMessage = { role: ChatRole; content: string };
+export type ChatRole = "system" | "user" | "assistant" | "tool";
+
+/** A tool the model may call. Only Gemini supports tools today; other adapters ignore them. */
+export type ToolDefinition = { name: string; description: string; parameters: Record<string, unknown> };
+export type ToolCall = { name: string; args: Record<string, unknown> };
+
+export type ChatMessage =
+  | { role: "system" | "user"; content: string }
+  /** An assistant turn; `toolCalls` replays a previous tool request when continuing after a tool result. */
+  | { role: "assistant"; content: string; toolCalls?: ToolCall[] }
+  /** The application's answer to one tool call, sent back so the model can finish its reply. */
+  | { role: "tool"; name: string; content: string };
 
 export type PhrasingRequest = {
   /** Ordered conversation: typically one system message, prior turns, then the current user message. */
@@ -36,13 +46,21 @@ export type PhrasingRequest = {
   maxTokens?: number;
   /** Native local-provider context allocation for this request. */
   contextTokens?: number;
+  /** Tools the model may call alongside (or instead of) its text. Ignored by adapters without tool support. */
+  tools?: ToolDefinition[];
 };
 
 export type PhrasingFailure = "no_provider" | "http_error" | "timeout" | "network" | "empty" | "refused";
 
 export type PhrasingResult =
-  | { ok: true; text: string; provider: AIProviderName; model: string }
+  /** `text` may be empty when the model only called tools; callers decide whether to ask for the text in a follow-up. */
+  | { ok: true; text: string; toolCalls: ToolCall[]; provider: AIProviderName; model: string }
   | { ok: false; reason: PhrasingFailure; provider: AIProviderName | null; model: string | null; status?: number };
+
+/** Whether the resolved provider can accept `tools` on a request. */
+export function providerSupportsTools(provider: AIProviderName) {
+  return provider === "gemini";
+}
 
 export const DEFAULT_OPENAI_MODEL = "gpt-4o-mini";
 export const DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1";
@@ -150,7 +168,7 @@ async function phraseWithOpenAI(request: PhrasingRequest, config: AIProviderConf
   const format = request.format ?? { type: "text" };
   const body = {
     model,
-    messages: request.messages,
+    messages: toPlainMessages(request.messages),
     temperature: request.temperature ?? 0.2,
     max_tokens: request.maxTokens ?? 200,
     ...(format.type === "json"
@@ -171,7 +189,7 @@ async function phraseWithOpenAI(request: PhrasingRequest, config: AIProviderConf
   if (typeof message?.refusal === "string" && message.refusal.trim()) return { ok: false, reason: "refused", provider: "openai", model };
   const text = cleanText(message?.content);
   if (!text) return { ok: false, reason: "empty", provider: "openai", model };
-  return { ok: true, text, provider: "openai", model };
+  return { ok: true, text, toolCalls: [], provider: "openai", model };
 }
 
 /** Gemini's responseSchema is an OpenAPI subset: it rejects `additionalProperties`, so strip it recursively. */
@@ -186,12 +204,40 @@ function toGeminiSchema(schema: unknown): unknown {
   return out;
 }
 
-/** Gemini takes the system prompt separately and calls the assistant role `model`. */
+/** Adapters without tool support see plain text turns only; tool turns are folded into text so nothing is silently dropped. */
+function toPlainMessages(messages: ChatMessage[]): Array<{ role: "system" | "user" | "assistant"; content: string }> {
+  return messages.map((message) => {
+    if (message.role === "tool") return { role: "user" as const, content: `Tool ${message.name} result: ${message.content}` };
+    if (message.role === "assistant") return { role: "assistant" as const, content: message.content };
+    return { role: message.role, content: message.content };
+  });
+}
+
+type GeminiPart = { text?: string; functionCall?: { name: string; args?: Record<string, unknown> }; functionResponse?: { name: string; response: Record<string, unknown> } };
+
+/** Gemini takes the system prompt separately, calls the assistant role `model`, and carries tool calls/results as parts. */
 function toGeminiContents(messages: ChatMessage[]) {
   const system = messages.filter((message) => message.role === "system").map((message) => message.content).join("\n\n");
   const contents = messages
     .filter((message) => message.role !== "system")
-    .map((message) => ({ role: message.role === "assistant" ? "model" : "user", parts: [{ text: message.content }] }));
+    .map((message) => {
+      if (message.role === "tool") {
+        let response: Record<string, unknown>;
+        try {
+          response = JSON.parse(message.content) as Record<string, unknown>;
+        } catch {
+          response = { result: message.content };
+        }
+        return { role: "user", parts: [{ functionResponse: { name: message.name, response } }] satisfies GeminiPart[] };
+      }
+      if (message.role === "assistant") {
+        const parts: GeminiPart[] = [];
+        if (message.content) parts.push({ text: message.content });
+        for (const call of message.toolCalls ?? []) parts.push({ functionCall: { name: call.name, args: call.args } });
+        return { role: "model", parts: parts.length ? parts : [{ text: "" }] };
+      }
+      return { role: "user", parts: [{ text: message.content }] satisfies GeminiPart[] };
+    });
   return { system, contents };
 }
 
@@ -207,14 +253,18 @@ async function phraseWithGemini(request: PhrasingRequest, config: AIProviderConf
       temperature: request.temperature ?? 0.2,
       maxOutputTokens: request.maxTokens ?? 200,
       ...(thinkingLevel ? { thinkingConfig: { thinkingLevel } } : {}),
-      ...(format.type === "json" ? { responseMimeType: "application/json", responseSchema: toGeminiSchema(format.schema) } : {}),
+      // Gemini cannot combine JSON response mode with function calling; tools win when both are supplied.
+      ...(format.type === "json" && !request.tools?.length ? { responseMimeType: "application/json", responseSchema: toGeminiSchema(format.schema) } : {}),
     },
+    ...(request.tools?.length
+      ? { tools: [{ functionDeclarations: request.tools.map((tool) => ({ name: tool.name, description: tool.description, parameters: toGeminiSchema(tool.parameters) })) }] }
+      : {}),
   };
   const outcome = await postJson(`${baseUrl}/models/${encodeURIComponent(model)}:generateContent`, body, { "x-goog-api-key": apiKey }, config.timeoutMs, fetchImpl);
   if (outcome.kind !== "response") return { ok: false, reason: outcome.kind, provider: "gemini", model };
   if (!outcome.response.ok) return { ok: false, reason: "http_error", provider: "gemini", model, status: outcome.response.status };
 
-  let payload: { candidates?: Array<{ finishReason?: unknown; content?: { parts?: Array<{ text?: unknown }> } }>; promptFeedback?: { blockReason?: unknown } };
+  let payload: { candidates?: Array<{ finishReason?: unknown; content?: { parts?: Array<{ text?: unknown; functionCall?: { name?: unknown; args?: unknown } }> } }>; promptFeedback?: { blockReason?: unknown } };
   try {
     payload = await outcome.response.json() as typeof payload;
   } catch {
@@ -224,9 +274,16 @@ async function phraseWithGemini(request: PhrasingRequest, config: AIProviderConf
   if (payload.promptFeedback?.blockReason || candidate?.finishReason === "SAFETY" || candidate?.finishReason === "PROHIBITED_CONTENT") {
     return { ok: false, reason: "refused", provider: "gemini", model };
   }
-  const text = cleanText((candidate?.content?.parts ?? []).map((part) => (typeof part.text === "string" ? part.text : "")).join(""));
-  if (!text) return { ok: false, reason: "empty", provider: "gemini", model };
-  return { ok: true, text, provider: "gemini", model };
+  const parts = candidate?.content?.parts ?? [];
+  const text = cleanText(parts.map((part) => (typeof part.text === "string" ? part.text : "")).join(""));
+  const toolCalls: ToolCall[] = parts.flatMap((part) => {
+    const call = part.functionCall;
+    if (!call || typeof call.name !== "string") return [];
+    const args = call.args && typeof call.args === "object" && !Array.isArray(call.args) ? call.args as Record<string, unknown> : {};
+    return [{ name: call.name, args }];
+  });
+  if (!text && !toolCalls.length) return { ok: false, reason: "empty", provider: "gemini", model };
+  return { ok: true, text, toolCalls, provider: "gemini", model };
 }
 
 async function phraseWithOllama(request: PhrasingRequest, config: AIProviderConfig, fetchImpl: FetchLike): Promise<PhrasingResult> {
@@ -234,7 +291,7 @@ async function phraseWithOllama(request: PhrasingRequest, config: AIProviderConf
   const format = request.format ?? { type: "text" };
   const body = {
     model,
-    messages: request.messages,
+    messages: toPlainMessages(request.messages),
     stream: false,
     keep_alive: "30m",
     options: { temperature: request.temperature ?? 0.2, top_p: 0.8, num_predict: request.maxTokens ?? 200, ...(request.contextTokens ? { num_ctx: request.contextTokens } : {}) },
@@ -252,7 +309,7 @@ async function phraseWithOllama(request: PhrasingRequest, config: AIProviderConf
   }
   const text = cleanText(payload.message?.content);
   if (!text) return { ok: false, reason: "empty", provider: "ollama", model };
-  return { ok: true, text, provider: "ollama", model };
+  return { ok: true, text, toolCalls: [], provider: "ollama", model };
 }
 
 /**

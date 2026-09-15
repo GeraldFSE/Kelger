@@ -45,6 +45,10 @@ export type GuideResponse = {
   message: string;
   highlightNodeIds: string[];
   highlightLinkIds: string[];
+  /** The model's own short reason for the highlight, when it used the highlight tool. */
+  highlightReason?: string;
+  /** True when the highlight came from the highlight_elements tool rather than JSON fields. */
+  viaTool?: boolean;
   source: GuideSource;
   model: string;
   context?: PreparedContext;

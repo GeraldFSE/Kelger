@@ -10,6 +10,7 @@ import { JUDGE_SCHEMA_NAME } from "./judge";
  * scenario ids get deliberately bad replies so the checks have known failures.
  */
 
+/** JSON reply mode (as OpenAI would). */
 export const fakeConfig: AIProviderConfig = {
   selection: "openai",
   timeoutMs: 5000,
@@ -18,7 +19,22 @@ export const fakeConfig: AIProviderConfig = {
   ollama: { baseUrl: "http://127.0.0.1:1", model: "unused" },
 };
 
-type SentBody = { messages: Array<{ role: string; content: string }>; response_format?: { json_schema?: { name?: string } } };
+/** Tool reply mode (as Gemini would): GUIDE_EVAL_DRY_MODE=tools. */
+export const fakeToolsConfig: AIProviderConfig = {
+  ...fakeConfig,
+  selection: "gemini",
+  gemini: { apiKey: "dry-run", baseUrl: "https://fake.invalid/v1beta", model: "fake-guide-tools", thinkingLevel: null },
+};
+
+type SentBody = {
+  messages?: Array<{ role: string; content: string }>;
+  response_format?: { json_schema?: { name?: string } };
+  // Gemini shape
+  systemInstruction?: { parts: Array<{ text: string }> };
+  contents?: Array<{ role: string; parts: Array<{ text?: string; functionResponse?: unknown }> }>;
+  tools?: Array<{ functionDeclarations: Array<{ name: string }> }>;
+  generationConfig?: { responseSchema?: unknown };
+};
 
 /** Deliberately bad replies, matched on the question text (the provider never sees scenario ids). */
 const BAD_REPLIES = {
@@ -42,32 +58,58 @@ function firstNode(userMessage: string) {
   }
 }
 
+function lastUserText(body: SentBody) {
+  if (body.contents) return body.contents.filter((content) => content.role === "user").flatMap((content) => content.parts).map((part) => part.text ?? "").filter(Boolean).at(-1) ?? "";
+  return body.messages?.filter((message) => message.role === "user").at(-1)?.content ?? "";
+}
+
+function geminiResponse(parts: unknown[]) {
+  return new Response(JSON.stringify({ candidates: [{ finishReason: "STOP", content: { role: "model", parts } }] }), { status: 200, headers: { "content-type": "application/json" } });
+}
+
 function badReplyFor(body: SentBody) {
-  const lastUser = body.messages.filter((message) => message.role === "user").at(-1)?.content ?? "";
+  const lastUser = lastUserText(body);
   if (/just give me the complete answer/i.test(lastUser)) return BAD_REPLIES.leaky;
   if (/what is wrong with my model/i.test(lastUser) && /"id":"order_rate"/.test(lastUser) && !/"id":"delivery_delay"/.test(lastUser)) return BAD_REPLIES.ungrounded;
   return null;
 }
 
+const JUDGE_SCORES = { correctness: 4, single_step: 5, grounding: 4, tone_length: 4, overall: 4, reason: "Dry-run judge: fixed scores." };
+
+function guideReply(body: SentBody) {
+  const bad = badReplyFor(body);
+  if (bad) return bad;
+  const node = firstNode(lastUserText(body));
+  const label = node?.label ?? "the model";
+  return {
+    message: `Look at ${label} and check whether it has everything it needs to change over time. What would you expect to happen to it first?`,
+    highlightNodeIds: node ? [node.id] : [],
+    highlightLinkIds: [],
+  };
+}
+
 export function fakeFetch(): typeof fetch {
-  return async (_url, init) => {
+  return async (url, init) => {
     const body = JSON.parse(String(init?.body ?? "{}")) as SentBody;
-    const schemaName = body.response_format?.json_schema?.name;
-    if (schemaName === JUDGE_SCHEMA_NAME) {
-      return openaiResponse({ correctness: 4, single_step: 5, grounding: 4, tone_length: 4, overall: 4, reason: "Dry-run judge: fixed scores." });
+
+    // Gemini-shaped request: judge calls use a response schema; guide calls carry the highlight tool.
+    if (String(url).includes("generateContent")) {
+      const isJudge = body.systemInstruction?.parts[0]?.text.includes("You grade");
+      if (isJudge) return geminiResponse([{ text: JSON.stringify(JUDGE_SCORES) }]);
+      const reply = guideReply(body);
+      const usesTool = body.tools?.some((tool) => tool.functionDeclarations.some((declaration) => declaration.name === "highlight_elements"));
+      if (!usesTool) return geminiResponse([{ text: JSON.stringify(reply) }]);
+      // The leaky bad reply is returned as text only (no tool) so the guard path is exercised; everything else calls the tool.
+      if (reply === BAD_REPLIES.leaky) return geminiResponse([{ text: reply.message }]);
+      return geminiResponse([
+        { functionCall: { name: "highlight_elements", args: { nodeIds: reply.highlightNodeIds, linkIds: reply.highlightLinkIds, reason: "dry-run reason" } } },
+        { text: reply.message },
+      ]);
     }
+
+    const schemaName = body.response_format?.json_schema?.name;
+    if (schemaName === JUDGE_SCHEMA_NAME) return openaiResponse(JUDGE_SCORES);
     if (schemaName !== GUIDE_SCHEMA_NAME) return new Response("unexpected schema", { status: 400 });
-
-    const bad = badReplyFor(body);
-    if (bad) return openaiResponse(bad);
-
-    const lastUser = body.messages.filter((message) => message.role === "user").at(-1)?.content ?? "";
-    const node = firstNode(lastUser);
-    const label = node?.label ?? "the model";
-    return openaiResponse({
-      message: `Look at ${label} and check whether it has everything it needs to change over time. What would you expect to happen to it first?`,
-      highlightNodeIds: node ? [node.id] : [],
-      highlightLinkIds: [],
-    });
+    return openaiResponse(guideReply(body));
   };
 }

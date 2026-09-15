@@ -45,6 +45,8 @@ describe("runGuide mirrors POST /api/intervention", () => {
       message: result.message,
       highlightNodeIds: result.highlightNodeIds,
       highlightLinkIds: result.highlightLinkIds,
+      ...(result.phrasing?.highlightReason ? { highlightReason: result.phrasing.highlightReason } : {}),
+      viaTool: result.phrasing?.viaTool,
       source: result.provider,
       model: result.model,
       context: result.context,

@@ -76,7 +76,7 @@ describe("phraseWithProvider", () => {
     const fetchImpl = vi.fn(async () => jsonResponse({ choices: [{ message: { content: "\"Look at Inventory.\"" } }] }));
     const result = await phraseWithProvider({ ...request, format: { type: "json", name: "guide", schema: { type: "object" } } }, { config: config(), fetchImpl });
 
-    expect(result).toEqual({ ok: true, text: "Look at Inventory.", provider: "openai", model: "gpt-test" });
+    expect(result).toEqual({ ok: true, text: "Look at Inventory.", toolCalls: [], provider: "openai", model: "gpt-test" });
     const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("https://api.example.test/v1/chat/completions");
     expect((init.headers as Record<string, string>).authorization).toBe("Bearer test-key");
@@ -118,7 +118,7 @@ describe("phraseWithProvider", () => {
     const noKey = config({ openai: { apiKey: null, baseUrl: "x", model: "gpt-test" } });
     const result = await phraseWithProvider({ ...conversation, contextTokens: 16000, format: { type: "json", name: "guide", schema: { type: "object" } } }, { config: noKey, fetchImpl });
 
-    expect(result).toEqual({ ok: true, text: "Check the delay.", provider: "ollama", model: "llama-test" });
+    expect(result).toEqual({ ok: true, text: "Check the delay.", toolCalls: [], provider: "ollama", model: "llama-test" });
     const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("http://ollama.test/api/chat");
     const body = JSON.parse(String(init.body)) as { format?: unknown; stream: boolean; messages: unknown; prompt?: unknown; options: { num_ctx: number } };
@@ -141,7 +141,7 @@ describe("phraseWithProvider", () => {
     const schema = { type: "object", properties: { message: { type: "string" } }, required: ["message"], additionalProperties: false };
     const result = await phraseWithProvider({ ...conversation, format: { type: "json", name: "guide", schema }, maxTokens: 260 }, { config: gemini, fetchImpl });
 
-    expect(result).toEqual({ ok: true, text: "{\"message\":\"Look at the loop.\"}", provider: "gemini", model: "gemini-test" });
+    expect(result).toEqual({ ok: true, text: "{\"message\":\"Look at the loop.\"}", toolCalls: [], provider: "gemini", model: "gemini-test" });
     const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("https://gemini.test/v1beta/models/gemini-test:generateContent");
     expect((init.headers as Record<string, string>)["x-goog-api-key"]).toBe("g-key");
@@ -154,6 +154,53 @@ describe("phraseWithProvider", () => {
       { role: "user", parts: [{ text: "second" }] },
     ]);
     expect(body.generationConfig).toEqual({ temperature: 0.2, maxOutputTokens: 260, thinkingConfig: { thinkingLevel: "minimal" }, responseMimeType: "application/json", responseSchema: { type: "object", properties: { message: { type: "string" } }, required: ["message"] } });
+  });
+
+  it("sends Gemini function declarations and returns text plus parsed tool calls", async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse({ candidates: [{ finishReason: "STOP", content: { role: "model", parts: [
+      { functionCall: { name: "highlight_elements", args: { nodeIds: ["inventory"], linkIds: [], reason: "it never changes" } } },
+      { text: "Look at Inventory: nothing drains it yet." },
+    ] } }] }));
+    const gemini = config({ selection: "gemini", gemini: { apiKey: "g-key", baseUrl: "https://gemini.test/v1beta", model: "gemini-test", thinkingLevel: null } });
+    const tool = { name: "highlight_elements", description: "Point at elements.", parameters: { type: "object", properties: { nodeIds: { type: "array", items: { type: "string" } } }, required: ["nodeIds"], additionalProperties: false } };
+    const result = await phraseWithProvider({ ...conversation, format: { type: "json", name: "guide", schema: {} }, tools: [tool] }, { config: gemini, fetchImpl });
+
+    expect(result).toEqual({ ok: true, text: "Look at Inventory: nothing drains it yet.", toolCalls: [{ name: "highlight_elements", args: { nodeIds: ["inventory"], linkIds: [], reason: "it never changes" } }], provider: "gemini", model: "gemini-test" });
+    const body = JSON.parse(String((fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].body)) as { tools: unknown; generationConfig: Record<string, unknown> };
+    expect(body.tools).toEqual([{ functionDeclarations: [{ name: "highlight_elements", description: "Point at elements.", parameters: { type: "object", properties: { nodeIds: { type: "array", items: { type: "string" } } }, required: ["nodeIds"] } }] }]);
+    // Function calling and JSON response mode are mutually exclusive on Gemini; tools win.
+    expect(body.generationConfig.responseMimeType).toBeUndefined();
+  });
+
+  it("replays assistant tool calls and tool results as Gemini function parts, and treats tool-only replies as ok", async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse({ candidates: [{ finishReason: "STOP", content: { role: "model", parts: [{ functionCall: { name: "highlight_elements", args: { nodeIds: ["a"] } } }] } }] }));
+    const gemini = config({ selection: "gemini", gemini: { apiKey: "g-key", baseUrl: "https://gemini.test/v1beta", model: "gemini-test", thinkingLevel: null } });
+    const result = await phraseWithProvider({ messages: [
+      { role: "system", content: "rules" },
+      { role: "user", content: "q" },
+      { role: "assistant", content: "", toolCalls: [{ name: "highlight_elements", args: { nodeIds: ["a"] } }] },
+      { role: "tool", name: "highlight_elements", content: JSON.stringify({ applied: { nodeIds: ["a"] } }) },
+    ] }, { config: gemini, fetchImpl });
+
+    expect(result).toEqual({ ok: true, text: "", toolCalls: [{ name: "highlight_elements", args: { nodeIds: ["a"] } }], provider: "gemini", model: "gemini-test" });
+    const body = JSON.parse(String((fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].body)) as { contents: unknown };
+    expect(body.contents).toEqual([
+      { role: "user", parts: [{ text: "q" }] },
+      { role: "model", parts: [{ functionCall: { name: "highlight_elements", args: { nodeIds: ["a"] } } }] },
+      { role: "user", parts: [{ functionResponse: { name: "highlight_elements", response: { applied: { nodeIds: ["a"] } } } }] },
+    ]);
+  });
+
+  it("folds tool turns into plain text for providers without tool support", async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse({ choices: [{ message: { content: "ok" } }] }));
+    await phraseWithProvider({ messages: [
+      { role: "user", content: "q" },
+      { role: "assistant", content: "", toolCalls: [{ name: "highlight_elements", args: {} }] },
+      { role: "tool", name: "highlight_elements", content: "{}" },
+    ], tools: [{ name: "highlight_elements", description: "d", parameters: {} }] }, { config: config(), fetchImpl });
+    const body = JSON.parse(String((fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].body)) as { messages: unknown; tools?: unknown };
+    expect(body.messages).toEqual([{ role: "user", content: "q" }, { role: "assistant", content: "" }, { role: "user", content: "Tool highlight_elements result: {}" }]);
+    expect(body.tools).toBeUndefined();
   });
 
   it("maps Gemini safety blocks to refused and missing parts to empty", async () => {

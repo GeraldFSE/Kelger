@@ -1337,9 +1337,23 @@ button {
 .studio-app .graph-node--cloud:hover .graph-cloud-shape path { fill: #fcfcfc; stroke: #626262; }
 .studio-app .graph-node--cloud.is-selected .graph-cloud-shape path { fill: #f6f6f6; stroke: var(--signal-deep); stroke-width: 2.2; }
 .studio-app .graph-node--cloud .graph-node-label, .studio-app .graph-node--cloud .graph-node-value { position: relative; z-index: 1; }
-.studio-app .graph-node.is-ai-highlighted { border-color: #111111; box-shadow: 0 0 0 3px rgba(17,17,17,.13); }
-.studio-app .graph-node.is-ai-highlighted.is-selected { box-shadow: 0 0 0 3px rgba(17,17,17,.18), 0 4px 10px rgba(148,148,148,.14); }
-.studio-app .react-flow__edge.is-ai-highlighted .react-flow__edge-path { stroke: #111111; stroke-width: 2.4; }
+/* Guide halo: a soft ink glow that fades in when the assistant points at an element. Monochrome by design; the GUIDE tag and panel chip carry the non-visual cue. */
+@keyframes guide-halo-in {
+  from { box-shadow: 0 0 0 0 rgba(17,17,17,0), 0 0 0 rgba(17,17,17,0); }
+  to { box-shadow: 0 0 0 4px rgba(17,17,17,.10), 0 0 18px 6px rgba(17,17,17,.22); }
+}
+@keyframes guide-halo-edge-in {
+  from { filter: drop-shadow(0 0 0 rgba(17,17,17,0)); }
+  to { filter: drop-shadow(0 0 5px rgba(17,17,17,.55)); }
+}
+.studio-app .graph-node.is-ai-highlighted { border-color: #111111; box-shadow: 0 0 0 4px rgba(17,17,17,.10), 0 0 18px 6px rgba(17,17,17,.22); animation: guide-halo-in 420ms ease-out both; }
+.studio-app .graph-node.is-ai-highlighted.is-selected { box-shadow: 0 0 0 4px rgba(17,17,17,.14), 0 0 18px 6px rgba(17,17,17,.26), 0 4px 10px rgba(148,148,148,.14); }
+.studio-app .graph-node--cloud.is-ai-highlighted { border: 0; background: transparent; box-shadow: none; animation: none; }
+.studio-app .graph-node--cloud.is-ai-highlighted .graph-cloud-shape path { stroke: #111111; stroke-width: 2.4; filter: drop-shadow(0 0 6px rgba(17,17,17,.45)); animation: guide-halo-edge-in 420ms ease-out both; }
+.studio-app .react-flow__edge.is-ai-highlighted .react-flow__edge-path { stroke: #111111; stroke-width: 2.6; filter: drop-shadow(0 0 5px rgba(17,17,17,.55)); animation: guide-halo-edge-in 420ms ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .studio-app .graph-node.is-ai-highlighted, .studio-app .graph-node--cloud.is-ai-highlighted .graph-cloud-shape path, .studio-app .react-flow__edge.is-ai-highlighted .react-flow__edge-path { animation: none; }
+}
 .studio-app .graph-node.is-simulation-active > circle, .studio-app .graph-node.is-simulation-active > ellipse, .studio-app .graph-node.is-simulation-active > rect, .studio-app .graph-node.is-simulation-active > path { stroke: #111111; stroke-width: 2.4; filter: drop-shadow(0 0 4px rgba(17,17,17,.16)); }
 .studio-app .graph-node--cloud.is-simulation-active .graph-cloud-shape path { fill: #f6f6f6; stroke: #111111; stroke-width: 2.8; filter: drop-shadow(0 0 4px rgba(17,17,17,.16)); }
 .studio-app .react-flow__edge.is-simulation-active .react-flow__edge-path { stroke: #111111; stroke-width: 3; }

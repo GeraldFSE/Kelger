@@ -1,8 +1,9 @@
-import { phraseWithProvider, type AIProviderConfig, type ChatMessage } from "@/lib/ai-provider";
+import type { AIProviderConfig, ChatMessage, ToolCall } from "@/lib/ai-provider";
 import { CONTEXT_BUDGET, prepareGuideContext, type PreparedContext } from "@/lib/assistant-context";
 import { filterHighlightIds, normalizeGuideRequest, type GuideFailureStage, type GuideRequest, type GuideSource } from "@/lib/guide";
 import { checkLeak } from "@/lib/guide-leak";
-import { buildGuideMessages, GUIDE_RESPONSE_SCHEMA, GUIDE_SCHEMA_NAME, parseGuideReply, type GuideReply } from "@/lib/guide-prompt";
+import { guideReplyMode, phraseGuide, type GuidePhrasing } from "@/lib/guide-phrase";
+import { buildGuideMessages, type GuideReply } from "@/lib/guide-prompt";
 import { diagnoseModel, MAX_DIAGNOSTICS, sortDiagnostics, type Diagnostic } from "@/lib/model-diagnostics";
 import { diagnoseTask, taskLeakPatterns } from "@/lib/task-keys";
 
@@ -26,6 +27,9 @@ export type GuideRunResult = {
   messages: ChatMessage[];
   rawText: string | null;
   rawReply: GuideReply | null;
+  /** How the highlight arrived and the model's stated reason (tool mode only). */
+  phrasing: Pick<GuidePhrasing, "mode" | "viaTool" | "highlightReason" | "calls"> | null;
+  toolCalls: ToolCall[];
   message: string | null;
   highlightNodeIds: string[];
   highlightLinkIds: string[];
@@ -71,30 +75,27 @@ export async function runGuide(scenario: EvalScenario, options: RunGuideOptions 
   const diagnostics = collectDiagnostics(normalized);
   const prepared = prepareGuideContext(normalized, diagnostics);
   const request = prepared.request;
-  const messages = buildGuideMessages(request, diagnostics);
-  const base = { request, diagnostics, messages, context: prepared.context, rawText: null, rawReply: null, message: null, highlightNodeIds: [], highlightLinkIds: [] };
+  const mode = options.config ? guideReplyMode(options.config) : "json";
+  const messages = buildGuideMessages(request, diagnostics, mode);
+  const base = { request, diagnostics, messages, context: prepared.context, rawText: null, rawReply: null, phrasing: null, toolCalls: [], message: null, highlightNodeIds: [], highlightLinkIds: [] };
   if (prepared.context.estimatedTokens > CONTEXT_BUDGET) {
     return { ...base, stage: "budget", detail: `estimated ${prepared.context.estimatedTokens} tokens exceeds the ${CONTEXT_BUDGET} budget`, provider: null, model: null, latencyMs: 0 };
   }
 
   const startedAt = performance.now();
-  const phrased = await phraseWithProvider(
-    { messages, format: { type: "json", name: GUIDE_SCHEMA_NAME, schema: GUIDE_RESPONSE_SCHEMA }, maxTokens: 260, contextTokens: CONTEXT_BUDGET, temperature: options.temperature },
-    { config: options.config, fetchImpl: options.fetchImpl },
-  );
+  const phrased = await phraseGuide(request, diagnostics, { config: options.config, fetchImpl: options.fetchImpl, temperature: options.temperature, maxTokens: 260, contextTokens: CONTEXT_BUDGET });
   const latencyMs = Math.round(performance.now() - startedAt);
 
   if (!phrased.ok) {
-    return { ...base, stage: "provider", detail: `${phrased.reason}${phrased.status ? ` (HTTP ${phrased.status})` : ""}`, provider: phrased.provider, model: phrased.model, latencyMs };
+    return { ...base, messages: phrased.messages, rawText: phrased.rawText, stage: phrased.stage, detail: `${phrased.detail}${phrased.status ? ` (HTTP ${phrased.status})` : ""}`, provider: phrased.provider, model: phrased.model, latencyMs };
   }
-  const provider = { provider: phrased.provider, model: phrased.model, latencyMs, rawText: phrased.text };
-
-  const rawReply = parseGuideReply(phrased.text);
-  if (!rawReply) return { ...base, ...provider, stage: "parse", detail: "the reply was not valid JSON with a message field" };
+  const provider = { provider: phrased.provider, model: phrased.model, latencyMs, rawText: phrased.rawText, messages: phrased.messages, toolCalls: phrased.toolCalls };
+  const rawReply: GuideReply = { message: phrased.reply.message, highlightNodeIds: phrased.reply.highlightNodeIds, highlightLinkIds: phrased.reply.highlightLinkIds };
+  const phrasing = { mode: phrased.reply.mode, viaTool: phrased.reply.viaTool, highlightReason: phrased.reply.highlightReason, calls: phrased.reply.calls };
 
   const leak = checkLeak(rawReply.message, taskLeakPatterns(request.taskVersion, request.nodes));
-  if (!leak.ok) return { ...base, ...provider, rawReply, stage: "guard", detail: leak.detail };
+  if (!leak.ok) return { ...base, ...provider, rawReply, phrasing, stage: "guard", detail: leak.detail };
 
   const highlights = filterHighlightIds([...rawReply.highlightNodeIds, ...rawReply.highlightLinkIds], request.nodes, request.edges);
-  return { ...base, ...provider, rawReply, stage: "ok", detail: null, message: rawReply.message, ...highlights };
+  return { ...base, ...provider, rawReply, phrasing, stage: "ok", detail: null, message: rawReply.message, ...highlights };
 }

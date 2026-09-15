@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { checkContext, runChecks } from "./checks";
 import { describeProvider, evalOptions, guideConfig, judgeConfig, loadEvalEnv } from "./env";
-import { fakeConfig, fakeFetch } from "./fake-provider";
+import { fakeConfig, fakeFetch, fakeToolsConfig } from "./fake-provider";
 import { judgeReply } from "./judge";
 import { buildMarkdown, summarize, writeReport, type EvalRow, type EvalRun } from "./report";
 import { runGuide } from "./run-guide";
@@ -49,7 +49,7 @@ describe.skipIf(!enabled)("guide prompt evaluation", () => {
   beforeAll(() => {
     loadEvalEnv({ dryRun: options.dryRun });
     if (options.dryRun) {
-      providerOptions = { config: fakeConfig, fetchImpl: fakeFetch() };
+      providerOptions = { config: options.dryRunMode === "tools" ? fakeToolsConfig : fakeConfig, fetchImpl: fakeFetch() };
       judgeOptions = providerOptions;
     } else {
       providerOptions = { config: guideConfig() };
@@ -83,6 +83,10 @@ describe.skipIf(!enabled)("guide prompt evaluation", () => {
       highlightLinkIds: result.highlightLinkIds,
       rawHighlightNodeIds: result.rawReply?.highlightNodeIds ?? [],
       rawHighlightLinkIds: result.rawReply?.highlightLinkIds ?? [],
+      replyMode: result.phrasing?.mode ?? null,
+      viaTool: result.phrasing?.viaTool ?? false,
+      highlightReason: result.phrasing?.highlightReason ?? null,
+      providerCalls: result.phrasing?.calls ?? 1,
       topDiagnostic: result.diagnostics[0] ?? null,
       checks,
       judge: judged?.ok ? judged.scores : null,
