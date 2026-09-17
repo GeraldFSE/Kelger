@@ -43,8 +43,9 @@ is silently clamped, since clamping one end of a transfer creates material.
 an update would cross zero. Express physical limits in the outflow equation;
 the frozen inventory task already does this by defining
 `Sales = MIN(Customer_demand, Inventory / TIME_STEP)` as Vensim models do.
-Runs are bounded to 50 000 integration steps and 5 000 saved points.
-Both endpoints count toward the saved-point limit. An off-save-grid final
+Runs are bounded to 50 000 integration steps; since the Studio saves every
+step, up to 50 001 points are kept (both endpoints count), so a 1 600-year
+course model at TIME STEP 1/16 (25 601 points) runs as it does in Vensim. An off-save-grid final
 endpoint is still included. Explicit NaN/infinite controls, nonpositive steps,
 and save intervals that are not whole step multiples are errors; controls that
 are omitted use defaults. Settings never silently change to make a run valid.
@@ -55,8 +56,8 @@ A project's time bounds are chosen when it is created — **Units for Time**
 (second … year), **INITIAL TIME**, **FINAL TIME** and **TIME STEP** (a
 power-of-two dropdown, 1 … 1/32, as in Vensim) — and can be changed later from
 the studio menu (**Model settings…**, the same fields) or the Simulate panel. `src/lib/model-settings.ts` validates them (finite,
-`FINAL > INITIAL`, window a whole multiple of the step, at most 5 000 saved
-points) and converts them to `SimulationSettings` with `savePer = timeStep`.
+`FINAL > INITIAL`, window a whole multiple of the step, at most 50 000
+steps) and converts them to `SimulationSettings` with `savePer = timeStep`.
 They are stored per project on the device (`utc2704:session-settings:<id>`,
 `model` field) and, with the backend, in `studio_projects.model_settings`
 (migration `20260916090000_model-settings.sql`: `studio_create_project` gains
@@ -88,7 +89,7 @@ time". The Simulate panel lists both.
 | `PULSE(start, duration)` | Uses the half-step test time described below; zero duration means one `TIME_STEP`. Multiply by a rate. |
 | `PULSE TRAIN(start, duration, repeat, end)` | Repeats pulses through the last start at or before `end`, with duration at least one `TIME_STEP` (alias `PULSE_TRAIN`). |
 | `IF THEN ELSE(condition, yes, no)` | Evaluates only the chosen branch. `IF(...)` and `IF_THEN_ELSE(...)` are aliases. |
-| `WITH LOOKUP(x, ((x0,y0), (x1,y1), …))` | Linear interpolation over literal pairs, holding the first/last value outside the range. |
+| `WITH LOOKUP(x, ((x0,y0), (x1,y1), …))` | Linear interpolation over literal pairs, holding the first/last value outside the range. Vensim's leading chart-axis range `([(x0,y0)-(x1,y1)], (x0,y0), …)` is accepted and ignored, so equations pasted from Vensim work. |
 | `LOOKUP(x, x0, x1, …, y0, y1, …)` | Same lookup in the positional format. |
 | `MIN`, `MAX`, `ABS`, `SQRT`, `EXP`, `LN`, `SIN`, `COS`, `TAN` | Numeric functions. |
 | `LOG(x)` / `LOG(x, base)` | Natural log, or log to the given base. |
@@ -148,7 +149,7 @@ stocks; it is kept for older models and is not a model-specific delay.
 
 Not supported: `DELAY N`, `DELAY MATERIAL`, `DELAY INFORMATION`, `SMOOTH N`,
 `FORECAST`, `TREND`, subscripts, stochastic functions, named graphical lookups,
-lookup-axis metadata, or automatic unit conversion.
+or automatic unit conversion.
 
 ## Simulation issues
 
@@ -171,9 +172,14 @@ The Studio header offers three run kinds — `simulate`, `slider` and
 
 **Simulate on each slider change** (`src/lib/synthesim.ts`, Vensim's
 SyntheSim): pressing the button turns the canvas live. Every constant gets a
-slider beneath it (only constants that no causal arrow points into), seeded with its `=` value and ranging −2·|v| … 4·|v| (0 →
-±10) in 1-2-5 steps; every stock, flow and computed variable shows a small
-axis-free sparkline of its trajectory over the project's time bounds. Moving
+slider beneath it (only constants that no causal arrow points into), seeded
+with its `=` value and using Vensim's SyntheSim range (checked in Vensim PLE
+10.4): with `m` the smallest power of ten at or above |v| (never below 1), a
+non-negative constant slides over −m … 2m and a negative one over −2m … m, in
+steps of m / 100 — 0.4 → −1 … 2, 25 → −100 … 200, 2000 → −10000 … 20000,
+−30 → −200 … 100, 0 → −1 … 2. Every stock, flow and computed variable shows a
+small axis-free sparkline of its trajectory over the project's time bounds
+(long runs are drawn from a peak-preserving downsample, `downsampleSeries`). Moving
 a slider re-runs the whole model (once per animation frame) with all slider
 values as `parameterOverrides`; model edits while the mode is on re-run too.
 The button becomes Pause; pressing it (or Esc) hides the overlays. Slider
@@ -334,6 +340,24 @@ ZIDZ/XIDZ and WITH LOOKUP. Automated verification: `pnpm test
 src/lib/sim-engine.test.ts src/lib/inventory-task-model.test.ts
 src/lib/simulation-runs.test.ts src/lib/equation.test.ts`, then `pnpm typecheck`,
 `pnpm lint` and the full `pnpm test`.
+
+### Vensim PLE reference runs (course models)
+
+`src/lib/vensim-reference.test.ts` replays the UTC2704 course models in
+`src/lib/__fixtures__/vensim/` (`deer.mdl`, `recycler.mdl`, `population.mdl`)
+through the engine and compares them with values read from Vensim PLE 10.4.0's
+Table tool after simulating each model in Vensim with its own control
+settings (Euler, SAVEPER = TIME STEP). The fixtures are read by
+`src/lib/vensim-mdl-fixture.ts`, a test-only reader for the plain-text `.mdl`
+subset those files use (INTEG, WITH LOOKUP, quoted names, `.Control`); it is
+not a product import. Vensim prints six significant digits and integrates in
+single precision, so short runs agree to about 5e-6 relative and the
+25 600-step population run to about 5e-5. The same test checks that a slider
+change (deer, `birth fraction` 0.6) reproduces Vensim's run of the edited
+constant. The Vensim installation used had no builtin function library, so
+`MIN` and `STEP` were run in Vensim as on-grid-equivalent lookups; the engine
+runs the original equations. `bank balance.mdl` (undefined `spending`) and
+`test.mdl` (no equations) cannot run in either tool.
 
 References: https://github.com/SDXorg/test-models,
 https://vensim.com/documentation/ref_functions.html,

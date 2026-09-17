@@ -37,7 +37,7 @@ import { equationCauses, flowCauses, stockCauses, structuralNetFlow, variableCau
 import { initialOverrides, reconcileOverrides, runSynthesim, sliderRange, type SliderRange, type SynthesimResult } from "@/lib/synthesim";
 import { DEFAULT_MODEL_SETTINGS, fromSimulationSettings, parseModelSettings, TIME_STEP_OPTIONS, TIME_UNITS, toModelSettingsDraft, toSimulationSettings, validateModelSettings, type ModelSettingsDraft, type ModelSettingsField } from "@/lib/model-settings";
 import { TimeBoundsFields } from "@/components/studio/time-bounds-fields";
-import { listSimulationParameters, MAX_SAVED_POINTS, normalizeIdentifier, simulate, type SimulationResult, type SimulationSettings, type SimulationVariation } from "@/lib/simulation";
+import { listSimulationParameters, MAX_INTEGRATION_STEPS, MAX_SAVED_POINTS, normalizeIdentifier, simulate, type SimulationResult, type SimulationSettings, type SimulationVariation } from "@/lib/simulation";
 import { canCompareSimulationRun, createSimulationRun, createSimulationRunExport, toSimulationRunSummary, type SimulationRun } from "@/lib/simulation-runs";
 import { normalizeSettings } from "@/lib/sim-model";
 import { playbackIndexAtTime } from "@/lib/simulation-playback";
@@ -2087,7 +2087,7 @@ function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, sim
       return;
     }
     if (Math.round(duration / savePer) + 1 > MAX_SAVED_POINTS) {
-      setSettingsError(`Use a larger time step so the run keeps at most ${MAX_SAVED_POINTS} points.`);
+      setSettingsError(`Use a larger time step so the run keeps at most ${MAX_SAVED_POINTS.toLocaleString("en-US")} points.`);
       return;
     }
     const validation = normalizeSettings({ initialTime: startTime, finalTime: endTime, timeStep, savePer });
@@ -2128,7 +2128,7 @@ function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, sim
           ) : null}
 
           <div className="simulation-settings">
-            <div className="simulation-variation-heading"><span className="eyebrow">Model settings · time bounds</span><span>Up to {MAX_SAVED_POINTS} steps</span></div>
+            <div className="simulation-variation-heading"><span className="eyebrow">Model settings · time bounds</span><span>Up to {MAX_INTEGRATION_STEPS.toLocaleString("en-US")} steps</span></div>
             <p className="simulation-section-copy">Set the {isCausalLoop ? "replay window and interval" : "simulation window and update interval"} before you run. Comparisons use these same settings.</p>
             <div className="simulation-settings-grid">
               <div className="simulation-settings-field">

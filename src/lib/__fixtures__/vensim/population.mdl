@@ -1,0 +1,207 @@
+{UTF-8}
+actual consumption=normal consumption*effect of tree supply on consumption
+	~	trees per people per year
+	~		|
+
+actual death fraction=effect of tree supply on death fraction*normal death fraction
+	~	per year
+	~		|
+
+actual number of trees available per person per year=MIN(available trees per person,trees desired per person per year\
+		)
+	~	trees per people per year
+	~		|
+
+available trees per person=trees/Population
+	~	tree per population
+	~		|
+
+normal death fraction=0.067
+	~	per year
+	~		|
+
+effect of tree supply on death fraction = WITH LOOKUP (actual number of trees available per person per year\
+		/trees desired per person per year,
+		([(0,0)-(10,10)],(0,1.2), (0.2,1.14), (0.4,1.09), (0.6,1.05), (0.8,1.015), (1,1), (\
+		2,1)))
+	~	Dmnl
+	~		|
+
+consumption rate=Population*actual consumption
+	~	trees per year
+	~		|
+
+reproducing female fraction=0.75
+	~	Dmnl
+	~		|
+
+effect of tree supply on consumption = WITH LOOKUP (actual number of trees available per person per year\
+		/trees desired per person per year,
+		([(0,0)-(10,10)],(0,0), (0.2,0.2), (0.4,0.3), (0.6,0.4), (0.8,0.5), (1,1), (1.2,2),\
+		 (1.4,3), (1.6,5), (1.8,10), (2,20)))
+	~	Dmnl
+	~		|
+
+trees= INTEG (-consumption rate,
+		40000)
+	~	trees
+	~		|
+
+trees desired per person per year=0.5
+	~	per year
+	~		|
+
+reproducing female=reproducing female fraction*female population
+	~	people
+	~		|
+
+normal consumption=0.025
+	~	trees per people per year
+	~		|
+
+birth per reproducing female=192/1000
+	~	per year
+	~		|
+
+birth rate=
+	reproducing female*birth per reproducing female
+	~	people per year
+	~		|
+
+death rate=
+	actual death fraction*Population
+	~	people per year
+	~		|
+
+female population=Population*female fraction
+	~	people
+	~		|
+
+female fraction=
+	0.5
+	~	Dmnl
+	~		|
+
+Population= INTEG (birth rate-death rate,
+		24)
+	~	people
+	~		|
+
+********************************************************
+	.Control
+********************************************************~
+		Simulation Control Parameters
+	|
+
+FINAL TIME  = 2000
+	~	Year
+	~	The final time for the simulation.
+	|
+
+INITIAL TIME  = 400
+	~	Year
+	~	The initial time for the simulation.
+	|
+
+SAVEPER  = 
+        TIME STEP 
+	~	Year [0,?]
+	~	The frequency with which output is stored.
+	|
+
+TIME STEP  = 0.0625
+	~	Year [0,?]
+	~	The time step for the simulation.
+	|
+
+\\\---/// Sketch information - do not modify anything except names
+V300  Do not put anything below this section - it will be ignored
+*View 1
+$-1--1--1,0,|12||-1--1--1|-1--1--1|-1--1--1|-1--1--1|-1--1--1|96,96,75,2
+10,1,Population,728,217,51,22,3,3,0,0,-1,0,0,0,0,0,0,0,0,0
+12,2,48,534,218,10,8,0,3,0,0,-1,0,0,0,0,0,0,0,0,0
+1,3,5,2,100,0,0,22,0,192,0,-1--1--1,,1|(574,218)|
+1,4,5,1,4,0,0,22,0,192,0,-1--1--1,,1|(646,218)|
+11,5,0,610,218,6,8,34,3,0,0,1,0,0,0,0,0,0,0,0,0
+10,6,birth rate,610,248,45,22,40,3,0,0,-1,0,0,0,0,0,0,0,0,0
+12,7,48,951,217,10,8,0,3,0,0,-1,0,0,0,0,0,0,0,0,0
+1,8,10,1,100,0,0,22,0,192,0,-1--1--1,,1|(816,217)|
+1,9,10,7,4,0,0,22,0,192,0,-1--1--1,,1|(903,217)|
+11,10,0,860,217,6,8,34,3,0,0,1,0,0,0,0,0,0,0,0,0
+10,11,death rate,860,247,50,22,40,3,0,0,-1,0,0,0,0,0,0,0,0,0
+10,12,female population,625,102,42,22,8,3,0,0,-1,0,0,0,0,0,0,0,0,0
+10,13,female fraction,780,81,42,29,8,3,0,0,-1,0,0,0,0,0,0,0,0,0
+1,14,13,12,1,0,0,0,0,192,0,-1--1--1,,1|(690,65)|
+1,15,1,12,1,0,0,0,0,192,0,-1--1--1,,1|(719,156)|
+10,16,reproducing female,338,214,57,29,8,3,0,0,-1,0,0,0,0,0,0,0,0,0
+1,17,12,16,1,0,0,0,0,192,0,-1--1--1,,1|(428,65)|
+10,18,birth per reproducing female,501,384,50,29,8,3,0,0,-1,0,0,0,0,0,0,0,0,0
+1,19,16,6,1,0,0,0,0,192,0,-1--1--1,,1|(447,297)|
+1,20,18,6,1,0,0,0,0,192,0,-1--1--1,,1|(599,346)|
+10,21,actual death fraction,896,341,42,29,8,3,0,0,-1,0,0,0,0,0,0,0,0,0
+1,22,1,11,1,0,0,0,0,192,0,-1--1--1,,1|(844,177)|
+1,23,21,11,1,0,0,0,0,192,0,-1--1--1,,1|(832,341)|
+10,24,normal death fraction,1055,292,57,26,8,3,0,0,-1,0,0,0,0,0,0,0,0,0
+10,25,effect of tree supply on death fraction,875,460,60,26,8,3,0,0,-1,0,0,0,0,0,0,0,0,0
+10,26,actual number of trees available per person per year,747,558,49,26,8,3,0,0,-1,0,0,0,0,0,0,0,0,0
+10,27,trees desired per person per year,975,563,64,26,8,3,0,0,-1,0,0,0,0,0,0,0,0,0
+1,28,26,25,1,0,0,0,0,192,0,-1--1--1,,1|(784,494)|
+1,29,27,25,1,0,0,0,0,192,0,-1--1--1,,1|(969,524)|
+1,30,25,21,1,0,0,0,0,192,0,-1--1--1,,1|(917,410)|
+1,31,24,21,0,0,0,0,0,192,0,-1--1--1,,1|(0,0)|
+10,32,effect of tree supply on consumption,994,754,60,26,8,3,0,0,-1,0,0,0,0,0,0,0,0,0
+10,33,actual consumption,1173,646,55,26,8,3,0,0,-1,0,0,0,0,0,0,0,0,0
+10,34,normal consumption,1226,763,55,26,8,3,0,0,-1,0,0,0,0,0,0,0,0,0
+1,35,26,32,1,0,0,0,0,192,0,-1--1--1,,1|(854,718)|
+1,36,27,32,1,0,0,0,0,192,0,-1--1--1,,1|(1020,659)|
+1,37,32,33,1,0,0,0,0,192,0,-1--1--1,,1|(1099,718)|
+1,38,34,33,1,0,0,0,0,192,0,-1--1--1,,1|(1235,727)|
+10,39,trees,1378,508,46,26,3,3,0,0,-1,0,0,0,0,0,0,0,0,0
+12,40,48,1558,513,10,8,0,3,0,0,-1,0,0,0,0,0,0,0,0,0
+1,41,43,39,100,0,0,22,0,192,0,-1--1--1,,1|(1436,513)|
+1,42,43,40,4,0,0,22,0,192,0,-1--1--1,,1|(1504,513)|
+11,43,0,1455,513,6,8,34,3,0,0,1,0,0,0,0,0,0,0,0,0
+10,44,consumption rate,1455,551,47,30,40,3,0,0,-1,0,0,0,0,0,0,0,0,0
+10,45,available trees per person,618,680,49,26,8,3,0,0,-1,0,0,0,0,0,0,0,0,0
+1,46,1,45,1,0,0,0,0,192,0,-1--1--1,,1|(593,459)|
+1,47,33,44,0,0,0,0,0,192,0,-1--1--1,,1|(0,0)|
+1,48,39,45,1,0,0,0,0,192,0,-1--1--1,,1|(1080,924)|
+1,49,1,44,1,0,0,0,0,192,0,-1--1--1,,1|(1310,169)|
+1,50,45,26,1,0,0,0,0,192,0,-1--1--1,,1|(706,643)|
+1,51,27,26,1,0,0,0,0,192,0,-1--1--1,,1|(859,599)|
+10,52,reproducing female fraction,118,185,52,26,8,3,0,0,-1,0,0,0,0,0,0,0,0,0
+1,53,52,16,1,0,0,0,0,192,0,-1--1--1,,1|(221,265)|
+///---\\\
+:L<%^E!@
+1:pop 3.vdfx
+4:Time
+5:Population
+9:pop 3
+19:75,0
+24:400
+25:2000
+26:2000
+23:0
+15:0,0,0,0,0,0
+27:0,
+34:0,
+42:0
+72:0
+73:0
+95:0
+96:0
+97:0
+77:0
+78:0
+102:1
+93:0
+94:0
+92:0
+91:0
+90:0
+87:0
+75:
+43:
+103:8,8,8,3,8
+105:0,0,0,0,0,0,0,0,0,0
+104:Vensim Sans|12||0-0-0|0-0-0|-1--1--1|0-0-255|192-192-192|-1--1--1

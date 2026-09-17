@@ -37,8 +37,8 @@ function normalizeSyntax(input: string) {
     .replace(/\bIF\s+THEN\s+ELSE\b/gi, "IF_THEN_ELSE").replace(/\bTIME\s+STEP\b/gi, "TIME_STEP")
     .replace(/\bINITIAL\s+TIME\b/gi, "INITIAL_TIME").replace(/\bFINAL\s+TIME\b/gi, "FINAL_TIME")
     .replace(/\bPULSE\s+TRAIN\b/gi, "PULSE_TRAIN").replace(/\bDELAY\s+FIXED\b/gi, "DELAY_FIXED");
-  // Vensim-style literal coordinate tables, without optional chart-axis metadata.
-  text = text.replace(/WITH\s+LOOKUP\s*\(([^,]+),\s*\(\s*((?:\([^()]+\)\s*,?\s*)+)\)\s*\)/gi, (_, inputExpression: string, table: string) => {
+  // Vensim-style literal coordinate tables; the optional `[(x0,y0)-(x1,y1)]` chart-axis range Vensim writes first is accepted and ignored.
+  text = text.replace(/WITH\s+LOOKUP\s*\(([^,]+),\s*\(\s*(?:\[\([^\]]*\)\]\s*,\s*)?((?:\([^()]+\)\s*,?\s*)+)\)\s*\)/gi, (_, inputExpression: string, table: string) => {
     const pairs = [...table.matchAll(/\(\s*([^,()]+)\s*,\s*([^,()]+)\s*\)/g)];
     if (pairs.length < 2) throw new EquationError("invalid_argument", "WITH LOOKUP needs at least two coordinate pairs");
     for (const pair of pairs) if (!Number.isFinite(Number(pair[1])) || !Number.isFinite(Number(pair[2]))) throw new EquationError("invalid_argument", "WITH LOOKUP coordinates must be numbers");

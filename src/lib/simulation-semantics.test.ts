@@ -37,8 +37,10 @@ describe("simulation correctness regressions", () => {
   });
 
   it("enforces the saved-point limit, including both endpoints", () => {
-    expect(normalizeSettings({ finalTime: 5000 }).issues).toContainEqual(expect.objectContaining({ code: "step_limit" }));
-    expect(normalizeSettings({ finalTime: 4999 }).issues).toEqual([]);
+    expect(normalizeSettings({ finalTime: 50001 }).issues).toContainEqual(expect.objectContaining({ code: "step_limit" }));
+    expect(normalizeSettings({ finalTime: 50000 }).issues).toEqual([]);
+    // A 1 600-year course model at TIME STEP 1/16 saves 25 601 points and must run, as it does in Vensim.
+    expect(normalizeSettings({ initialTime: 400, finalTime: 2000, timeStep: 0.0625, savePer: 0.0625 }).issues).toEqual([]);
   });
 
   it("retains immediate references when the same name is also delayed", () => {

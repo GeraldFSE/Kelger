@@ -28,8 +28,13 @@ export type SimulationSettings = {
 export const DEFAULT_SIMULATION_SETTINGS: SimulationSettings = { initialTime: 0, finalTime: 24, timeStep: 1, savePer: 1 };
 /** Upper bound on integration steps per run, so a tiny time step cannot hang the browser. */
 export const MAX_INTEGRATION_STEPS = 50_000;
-/** Upper bound on saved output points per run. */
-export const MAX_SAVED_POINTS = 5_000;
+/**
+ * Upper bound on saved output points per run. The Studio saves every step, so
+ * this equals the step limit plus the initial point: course models such as a
+ * 1 600-year run at TIME STEP 1/16 (25 601 points, which Vensim runs without
+ * comment) stay inside it, and the step limit remains the binding one.
+ */
+export const MAX_SAVED_POINTS = MAX_INTEGRATION_STEPS + 1;
 
 export type SimulationIssueCode =
   | "missing_stock"
