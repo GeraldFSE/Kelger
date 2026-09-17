@@ -53,7 +53,7 @@ export function validateModelSettings(draft: ModelSettingsDraft): ModelSettingsV
   const steps = (finalTime - initialTime) / timeStep;
   if (!errors.finalTime && Math.abs(Math.round(steps) - steps) > 1e-9) errors.finalTime = `FINAL TIME − INITIAL TIME must be a whole multiple of TIME STEP (${timeStep}).`;
   // Every step is saved, so the saved-point limit is the binding one.
-  if (!errors.finalTime && Math.round(steps) + 1 > MAX_SAVED_POINTS) errors.timeStep = `This window needs ${Math.round(steps)} steps; the limit is ${MAX_SAVED_POINTS - 1}. Use a larger TIME STEP or a shorter window.`;
+  if (!errors.finalTime && Math.round(steps) + 1 > MAX_SAVED_POINTS) errors.timeStep = `This window needs ${Math.round(steps).toLocaleString("en-US")} steps; the limit is ${(MAX_SAVED_POINTS - 1).toLocaleString("en-US")}. Use a larger TIME STEP or a shorter window.`;
   if (Object.keys(errors).length) return { ok: false, errors };
   return { ok: true, settings: { timeUnit: draft.timeUnit as TimeUnit, initialTime, finalTime, timeStep } };
 }

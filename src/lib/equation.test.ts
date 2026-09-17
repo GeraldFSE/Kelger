@@ -11,7 +11,8 @@ describe("SFD functions", () => {
     expect([4, 5, 6].map((t) => at("PULSE(5, 1)", t))).toEqual([0, 1, 0]);
   });
   it("interpolates coordinate and legacy lookups and holds endpoints", () => {
-    for (const equation of ["WITH LOOKUP(TIME, ((0,0), (5,20), (10,10)))", "LOOKUP(TIME, 0, 5, 10, 0, 20, 10)"]) {
+    // Vensim writes the chart-axis range `[(x0,y0)-(x1,y1)]` before the pairs; it is accepted and ignored.
+    for (const equation of ["WITH LOOKUP(TIME, ((0,0), (5,20), (10,10)))", "WITH LOOKUP(TIME, ([(0,0)-(10,20)], (0,0), (5,20), (10,10)))", "LOOKUP(TIME, 0, 5, 10, 0, 20, 10)"]) {
       expect([-1, 2.5, 5, 7.5, 15].map((t) => at(equation, t))).toEqual([0, 10, 20, 15, 10]);
       expect(checkExpression(equation, []).ok).toBe(true);
     }

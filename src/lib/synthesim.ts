@@ -10,17 +10,19 @@ import { listSimulationParameters, normalizeIdentifier, simulate, type Simulatio
 
 export type SliderRange = { min: number; max: number; step: number };
 
-/** Vensim-style default range around a constant's value: −2·|v| … 4·|v| (0 → ±10), 200 steps. */
+/**
+ * Vensim's SyntheSim default range, checked against Vensim PLE 10.4: with
+ * `m` the smallest power of ten that is at least |value| (never below 1), a
+ * non-negative constant slides over −m … 2m and a negative one over −2m … m,
+ * so 0.4 → −1 … 2, 25 → −100 … 200, 2000 → −10000 … 20000, −30 → −200 … 100
+ * and 0 → −1 … 2. The step is m / 100, so the scale ends and zero sit on the
+ * grid and values read cleanly while dragging.
+ */
 export function sliderRange(value: number): SliderRange {
   const magnitude = Math.abs(value);
-  const min = magnitude === 0 ? -10 : -2 * magnitude;
-  const max = magnitude === 0 ? 10 : 4 * magnitude;
-  const raw = (max - min) / 200;
-  // Snap the step to 1, 2 or 5 × a power of ten so slider values read cleanly.
-  const power = 10 ** Math.floor(Math.log10(raw));
-  const mantissa = raw / power;
-  const nice = mantissa <= 1 ? 1 : mantissa <= 2 ? 2 : mantissa <= 5 ? 5 : 10;
-  return { min, max, step: Number((nice * power).toPrecision(6)) };
+  const decade = magnitude > 1 ? 10 ** Math.ceil(Math.log10(magnitude) - 1e-9) : 1;
+  const step = Number((decade / 100).toPrecision(6));
+  return value < 0 ? { min: -2 * decade, max: decade, step } : { min: -decade, max: 2 * decade, step };
 }
 
 export type SynthesimResult = {
@@ -64,14 +66,40 @@ export function runSynthesim(nodes: GraphNode[], edges: GraphEdge[], settings: P
   return { series, times: result.points.map((point) => point.time), errors: [] };
 }
 
+/**
+ * Keeps at most `maxPoints` samples of a long series for drawing: each bucket
+ * contributes its lowest and highest value in time order, so peaks and dips
+ * survive while a 25 000-step run costs no more to draw than a short one.
+ */
+export function downsampleSeries(values: number[], maxPoints: number): number[] {
+  if (values.length <= maxPoints || maxPoints < 4) return values;
+  const buckets = Math.floor(maxPoints / 2);
+  const size = values.length / buckets;
+  const kept: number[] = [];
+  for (let bucket = 0; bucket < buckets; bucket += 1) {
+    const start = Math.floor(bucket * size);
+    const end = bucket === buckets - 1 ? values.length : Math.floor((bucket + 1) * size);
+    let lowIndex = start, highIndex = start;
+    for (let index = start; index < end; index += 1) {
+      if (values[index] < values[lowIndex]) lowIndex = index;
+      if (values[index] > values[highIndex]) highIndex = index;
+    }
+    if (lowIndex === highIndex) kept.push(values[lowIndex]);
+    else if (lowIndex < highIndex) kept.push(values[lowIndex], values[highIndex]);
+    else kept.push(values[highIndex], values[lowIndex]);
+  }
+  return kept;
+}
+
 /** Points for an axis-free sparkline: x spread evenly, y normalised to the series range (a flat series draws a mid line). */
 export function sparklinePoints(values: number[], width: number, height: number, inset = 2): string {
   if (values.length < 2) return "";
-  const min = Math.min(...values);
-  const max = Math.max(...values);
+  const drawn = downsampleSeries(values, Math.max(4, Math.round(width * 4)));
+  let min = drawn[0], max = drawn[0];
+  for (const value of drawn) { if (value < min) min = value; if (value > max) max = value; }
   const span = max - min;
-  return values.map((value, index) => {
-    const x = inset + (index / (values.length - 1)) * (width - inset * 2);
+  return drawn.map((value, index) => {
+    const x = inset + (index / (drawn.length - 1)) * (width - inset * 2);
     const y = span > 0 ? height - inset - ((value - min) / span) * (height - inset * 2) : height / 2;
     return `${x.toFixed(1)},${y.toFixed(1)}`;
   }).join(" ");
