@@ -48,9 +48,9 @@ export function ProfileSettings() {
   return (
     <main className="profile-shell">
       <header className="profile-header">
-        <Link className="brand-lockup" href="/" aria-label="Nodal home">
+        <Link className="brand-lockup" href="/" aria-label="Kelger home">
           <span className="brand-mark" aria-hidden="true"><BrandMark /></span>
-          <span className="brand-kicker">NODAL</span>
+          <span className="brand-kicker">KELGER</span>
         </Link>
         <div className="account-header-links">
           <Link className="nav-text-link" href="/account">Account</Link>

@@ -102,7 +102,7 @@ export default function LandingPage() {
         </section>
       </main>
       <footer className="site-footer">
-        <span>Nodal · Collaborative System Dynamics</span>
+        <span>Kelger · Collaborative System Dynamics</span>
         <span>Build together · simulate clearly</span>
       </footer>
     </div>

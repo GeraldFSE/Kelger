@@ -143,9 +143,9 @@ export function AccountSettings() {
   return (
     <main className="account-shell">
       <header className="account-header">
-        <Link className="brand-lockup" href="/" aria-label="Nodal home">
+        <Link className="brand-lockup" href="/" aria-label="Kelger home">
           <span className="brand-mark" aria-hidden="true"><BrandMark /></span>
-          <span className="brand-kicker">NODAL</span>
+          <span className="brand-kicker">KELGER</span>
         </Link>
         <div className="account-header-links">
           <nav className="account-header-nav" aria-label="Main navigation">
@@ -163,7 +163,7 @@ export function AccountSettings() {
             <div>
               <p className="eyebrow">Account</p>
               <h1>Account settings</h1>
-              <p>Manage how you sign in to Nodal.</p>
+              <p>Manage how you sign in to Kelger.</p>
             </div>
           </div>
 

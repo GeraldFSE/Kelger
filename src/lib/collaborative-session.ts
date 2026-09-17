@@ -5,6 +5,7 @@ import { cloudRpc, loadCloudProject, loadCloudRevision, watchCloud, type CloudPr
 import { cloudOperation } from "@/lib/cloud-operation";
 import { saveCloudOperation } from "@/lib/cloud-sync";
 import { changedFields, changedNodePositions } from "@/lib/model-editing";
+import { isOwnPresence } from "@/lib/presence-identity";
 
 import type { GraphEdge, GraphNode } from "@/lib/demo-model";
 import { clampCanvasPoint } from "@/lib/canvas";
@@ -284,7 +285,7 @@ function memberFromPresence(member: { presenceId?: string; type?: string }): Col
   };
 }
 
-export function useCollaborativeSession(sessionId: string, initialNodes: GraphNode[], initialEdges: GraphEdge[], privacy: SessionPrivacy = "private", cloudProject?: CloudProject) {
+export function useCollaborativeSession(sessionId: string, initialNodes: GraphNode[], initialEdges: GraphEdge[], privacy: SessionPrivacy = "private", cloudProject?: CloudProject, accountId?: string) {
   const storageKey = `utc2704:session:${encodeURIComponent(sessionId)}`;
   const fallbackSnapshot = useMemo<SessionSnapshot>(() => ({
     sessionId,
@@ -835,7 +836,7 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
     };
 
     const addMember = (member: Collaborator) => {
-      if (member.id === clientId) return;
+      if (isOwnPresence(member.id, clientId, accountId)) return;
       const normalizedMember = {
         ...member,
         isSelf: false,
@@ -1074,7 +1075,7 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
       transportRef.current?.close();
       transportRef.current = null;
     };
-  }, [cloudProject, commitSnapshot, fallbackSnapshot, noteOperation, privacy, renameSelf, storageKey, sessionId]);
+  }, [accountId, cloudProject, commitSnapshot, fallbackSnapshot, noteOperation, privacy, renameSelf, storageKey, sessionId]);
 
   useEffect(() => {
     if (!cloudProject) return;

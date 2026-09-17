@@ -1,11 +1,11 @@
 # AGENTS.md
 
-This repository is the implementation space for the UTC2704 Simfella user-experience pilot. It contains one collaborative modelling product, evaluated for usability and user experience rather than learning outcomes. There are no AI-access study groups.
+This repository is the implementation space for the UTC2704 Kelger user-experience pilot. It contains one collaborative modelling product, evaluated for usability and user experience rather than learning outcomes. There are no AI-access study groups.
 
 The application has distinct product and research surfaces:
 
 - `/`: the public UTC2704 landing site for the whole research programme.
-- `/studio`: the actual Simfella Learning Studio product for creating/opening projects and modelling.
+- `/studio`: the actual Kelger product for creating/opening projects and modelling.
 - `/admin`: the facilitator/researcher console for cross-account project review and UX study operations; it is not a participant-facing dashboard.
 
 Do not mount the editor on `/` or turn the landing site into a second app dashboard.
@@ -34,6 +34,8 @@ The user request is the highest-priority product input. The research proposal is
 The existing `client/` and `server/` tree is migration reference material until the Next.js app is in place. Preserve useful domain logic and tests; do not add unrelated features to the legacy Go server.
 
 ## Route boundaries
+
+- The user-facing app name is **Kelger**. Preserve legacy storage keys, realtime channel names and the linked InsForge project identifier `nodal`; branding changes must not invalidate saved projects, chats or subscriptions.
 
 - Keep programme-level content, project-track explanations, and research context on `/`.
 - Keep project creation, collaboration, modelling, simulation, and assistant interactions under `/studio`; keep project review and UX study operations under `/admin`.

@@ -4,8 +4,8 @@ import { AccountSettings } from "@/components/auth/account-settings";
 import { AuthGate } from "@/components/auth/auth-gate";
 
 export const metadata: Metadata = {
-  title: "Account | Nodal",
-  description: "Manage your Nodal account and sign-in details.",
+  title: "Account | Kelger",
+  description: "Manage your Kelger account and sign-in details.",
 };
 
 export default function AccountPage() {

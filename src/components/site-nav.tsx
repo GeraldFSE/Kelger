@@ -59,11 +59,11 @@ export function SiteNav({ studio = false }: SiteNavProps) {
   return (
     <header className={`site-nav${studio ? " studio-nav" : ""}`}>
       <div className="site-nav-main">
-        <Link className="brand-lockup" href="/" aria-label="Nodal home">
+        <Link className="brand-lockup" href="/" aria-label="Kelger home">
           <span className="brand-mark" aria-hidden="true">
             <BrandMark />
           </span>
-          <span className="brand-kicker">NODAL</span>
+          <span className="brand-kicker">KELGER</span>
         </Link>
 
         <nav className="site-nav-links" aria-label={studio ? "Project navigation" : "Site navigation"}>

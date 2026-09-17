@@ -2,7 +2,7 @@ import { AuthGate } from "@/components/auth/auth-gate";
 import { StudioEntry } from "@/components/studio/studio-entry";
 
 export const metadata = {
-  title: "Projects | Nodal",
+  title: "Projects | Kelger",
   description: "Manage personal Systems Thinking projects, work offline, and share models by link.",
 };
 

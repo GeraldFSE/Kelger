@@ -1,6 +1,6 @@
 import { ImageResponse } from "next/og";
 
-export const alt = "Nodal — build models, explore connections, see systems change";
+export const alt = "Kelger — build models, explore connections, see systems change";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -9,7 +9,7 @@ export default function Image() {
   return new ImageResponse(
     <div style={{ width: "100%", height: "100%", background: "#ffffff", color: "#111111", display: "flex", padding: 64, flexDirection: "column", justifyContent: "space-between" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 24 }}>
-        <span style={{ fontWeight: 700 }}>Nodal</span>
+        <span style={{ fontWeight: 700 }}>Kelger</span>
         <span style={{ color: "#4B4B4B", fontSize: 20 }}>UTC2704 · Systems Thinking</span>
       </div>
       <div style={{ display: "flex", alignItems: "center", gap: 48 }}>

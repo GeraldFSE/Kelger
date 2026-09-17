@@ -12,7 +12,7 @@ export default function GlobalError({ reset }: { error: Error & { digest?: strin
         <SystemState
           code="500"
           label="Application error"
-          title="Nodal needs a restart."
+          title="Kelger needs a restart."
           message="The application could not render this page. Try again, or return home."
           actions={
             <>

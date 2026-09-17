@@ -1,4 +1,4 @@
-# Nodal design direction
+# Kelger design direction
 
 ## North star
 
@@ -143,7 +143,7 @@ Header:
 Canvas:
 
 - Use visible neutral dots rather than a square grid.
-- Use a generous bounded working area. At the boundary, show a small `Canvas edge reached` indication only while the learner is trying to cross it.
+- Use a generous bounded working area. When panning or dragging reaches a boundary, highlight only the affected edges in red and keep the `Canvas edge reached` text indication. This warning is an intentional exception to the monochrome chrome; it must not rely on colour alone.
 - Scrolling pans vertically; Shift + scroll pans horizontally. Command/Control + scroll zooms around the pointer, and trackpad pinch zooms. Native two-finger horizontal trackpad scrolling also pans horizontally. Space-drag and middle-mouse drag pan at any zoom level. Ordinary node dragging moves the node without panning the canvas.
 - Drag on empty canvas to draw a dotted selection rectangle by default. Hold Space while dragging to pan instead. Multi-select and delete must preserve all remaining arrows.
 - Simulate on each slider change turns the canvas live: a slider under each end constant (one no causal arrow points into) (value and units beneath it), a small axis-free sparkline inside each stock/variable and beside each flow’s name, instant re-runs while dragging, and the button becomes Pause until pressed again or Esc. Overlays hide while a node is being dragged.

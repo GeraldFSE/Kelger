@@ -10,6 +10,16 @@ export const CANVAS_PADDING = 0;
 type NodeSize = { width: number; height: number };
 export type CanvasBoundarySide = "top" | "right" | "bottom" | "left";
 
+/** Report only boundaries the requested screen-space pan pushes against. */
+export function getPanBoundarySides(viewport: { x: number; y: number; zoom: number }, size: { width: number; height: number }, delta: { x: number; y: number }): CanvasBoundarySide[] {
+  const sides: CanvasBoundarySide[] = [];
+  if (delta.y > 0 && viewport.y + delta.y >= 0) sides.push("top");
+  if (delta.x < 0 && viewport.x + delta.x <= size.width - CANVAS_WIDTH * viewport.zoom) sides.push("right");
+  if (delta.y < 0 && viewport.y + delta.y <= size.height - CANVAS_HEIGHT * viewport.zoom) sides.push("bottom");
+  if (delta.x > 0 && viewport.x + delta.x >= 0) sides.push("left");
+  return sides;
+}
+
 function getNodeBounds(size?: NodeSize) {
   const halfWidth = (size?.width ?? 0) / 2;
   const halfHeight = (size?.height ?? 0) / 2;
