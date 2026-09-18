@@ -2,8 +2,8 @@ import type { GraphNode } from "@/lib/demo-model";
 
 export const LABEL_LINE_HEIGHT = 17;
 
-/** Clouds are unlabelled sources/sinks, so they keep one small fixed size (half the old 168 × 72 box). */
-export const CLOUD_SIZE = { width: 84, height: 36 } as const;
+/** Unlabelled sources/sinks, large enough to meet the pipe cleanly. */
+export const CLOUD_SIZE = { width: 112, height: 56 } as const;
 
 export function getNodeLayout(node: GraphNode) {
   if (node.kind === "cloud") return { ...CLOUD_SIZE };

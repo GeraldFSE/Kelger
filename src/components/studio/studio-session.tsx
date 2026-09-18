@@ -5,6 +5,7 @@ import { ASSISTANT_FEATURE_ENABLED } from "@/lib/product-features";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { configureCloudProject, recordStudyEvent, loadCloudProject, watchCloud, type CloudProject } from "@/lib/cloud-projects";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import type { Connection } from "@xyflow/react";
 import { ArrowRightLeft, ArrowUpRight, ChartNoAxesColumn, Circle, CircleAlert, CircleHelp, Cloud, LoaderCircle, Maximize2, Menu, MousePointer2, Pause, Play, Redo2, RotateCcw, Sparkles, Square, StepForward, Undo2, X } from "lucide-react";
 import { toast } from "sonner";
@@ -12,6 +13,7 @@ import { toast } from "sonner";
 import { useAuth } from "@/app/providers";
 import { PresenceAvatarGlyph } from "@/components/presence-avatar";
 import { displayCollaborators } from "@/lib/presence-identity";
+import { syncErrorMessage } from "@/lib/sync-error";
 import { UserMenu } from "@/components/site-nav";
 import { AssistantPanel, type GuideTurn } from "@/components/studio/assistant-panel";
 import { flowIdFromValve, GraphCanvas } from "@/components/studio/graph-canvas";
@@ -19,7 +21,7 @@ import { SensitivityTornado } from "@/components/studio/sensitivity-tornado";
 import { SimulationChart } from "@/components/studio/simulation-chart";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import { Textarea } from "@/components/ui/textarea";
@@ -262,6 +264,7 @@ function getFormattedNodePositions(nodes: GraphNode[], edges: GraphEdge[]) {
 }
 
 export function StudioSession({ sessionId, sharedAccess = false, cloudProject }: { sessionId: string; sharedAccess?: boolean; cloudProject?: CloudProject }) {
+  const router = useRouter();
   const viewportBoundsRef = useRef<(() => VisibleCanvasBounds | null) | null>(null);
   const { user } = useAuth();
   const [selectedId, setSelectedId] = useState("");
@@ -322,7 +325,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   const simulationTimerRef = useRef<number | null>(null);
   const interventionAbortRef = useRef<AbortController | null>(null);
   const participantsSignatureRef = useRef("");
-  const { nodes, edges, revision, title: sessionTitle, members, cursors, recentChanges, addNode, addEdge, moveNodes, formatNodes: formatSessionNodes, updateNode, updateEdge, updateTitle, updateCursor, deleteNodes, deleteEdges, saveState, cloudError, importSnapshot, canUndo, canRedo, undo, redo } = useCollaborativeSession(sessionId, emptyNodes, emptyEdges, privacy, cloudProject, user?.id);
+  const { nodes, edges, revision, title: sessionTitle, members, cursors, recentChanges, addNode, addEdge, moveNodes, formatNodes: formatSessionNodes, updateNode, updateEdge, updateTitle, updateCursor, deleteNodes, deleteEdges, saveState, cloudError, flushCloud, importSnapshot, canUndo, canRedo, undo, redo } = useCollaborativeSession(sessionId, emptyNodes, emptyEdges, privacy, cloudProject, user?.id);
   /** The unit of time for unit suggestions: chosen at creation, else whatever the model already uses. */
   const modelTimeUnit = simulationSettings.timeUnit ?? inferModelTimeUnit(nodes, edges) ?? DEFAULT_MODEL_SETTINGS.timeUnit;
   const sessionCreator = useMemo<SessionPerson | undefined>(() => user ? { id: user.id, name: user.name, email: user.email, avatar: user.avatar, color: user.color } : undefined, [user]);
@@ -1215,17 +1218,18 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     if (cloudProject?.canEdit) void configureCloudProject(sessionId, { model_settings: model }).catch(() => { /* pre-migration backend: the device copy still applies */ });
   }
 
-  function runSimulationWithSettings(settings: SimulationSettings) {
-    if (cloudProject && (saveState === "saving" || cloudError)) { toast.error("Finish saving the model before running a simulation."); return; }
-    const result = simulate(nodes, edges, settings);
+  async function runSimulationWithSettings(settings: SimulationSettings) {
+    const graph = cloudProject ? await flushCloud() : { nodes, edges, revision };
+    if (!graph) { toast.error("Could not save the model. Resolve the sync error before running a simulation."); return; }
+    const result = simulate(graph.nodes, graph.edges, settings);
     setSimulationSettings(result.settings);
     persistModelSettings(result.settings);
-    const run = createSimulationRun(result, {}, { modelRevision: revision, nodes });
+    const run = createSimulationRun(result, {}, { modelRevision: graph.revision, nodes: graph.nodes });
     if (cloudProject?.canEdit) void recordStudyEvent(sessionId, "simulation", run.errors.length).catch(() => toast.error("Study run could not be recorded."));
     setSimulationPlaybackFrame({ nodeIds: [], edgeIds: [] });
     setSimulation(run);
     setSimulationRuns([run]);
-    setSimulationDiagnostics({ revision, diagnostics: simulationIssueDiagnostics(run.issues) });
+    setSimulationDiagnostics({ revision: graph.revision, diagnostics: simulationIssueDiagnostics(run.issues) });
     setSimulationOpen(true);
     const stockCount = run.series.filter((series) => series.kind === "stock").length;
     announce(run.errors.length
@@ -1235,33 +1239,35 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
         : `Simulation complete · ${stockCount} stock${stockCount === 1 ? "" : "s"} projected`);
   }
 
-  function runSimulationVariant(variation: SimulationVariation) {
-    if (cloudProject && (saveState === "saving" || cloudError)) { toast.error("Finish saving the model before running a simulation."); return; }
+  async function runSimulationVariant(variation: SimulationVariation) {
+    const graph = cloudProject ? await flushCloud() : { nodes, edges, revision };
+    if (!graph) { toast.error("Could not save the model. Resolve the sync error before running a simulation."); return; }
     const baseline = simulationRuns[0];
-    if (!baseline || !canCompareSimulationRun(baseline, revision, simulationSettings)) {
+    if (!baseline || !canCompareSimulationRun(baseline, graph.revision, simulationSettings)) {
       toast.error("The model or time settings changed. Run a new baseline before comparing values.");
       return;
     }
-    const run = createSimulationRun(simulate(nodes, edges, simulationSettings, variation), variation, { modelRevision: revision, nodes });
+    const run = createSimulationRun(simulate(graph.nodes, graph.edges, simulationSettings, variation), variation, { modelRevision: graph.revision, nodes: graph.nodes });
     if (cloudProject?.canEdit) void recordStudyEvent(sessionId, "simulation", run.errors.length).catch(() => toast.error("Study run could not be recorded."));
     setSimulationPlaybackFrame({ nodeIds: [], edgeIds: [] });
     setSimulation(run);
     setSimulationRuns((current) => [current[0], ...current.slice(1).slice(-4), run]);
-    setSimulationDiagnostics({ revision, diagnostics: simulationIssueDiagnostics(run.issues) });
+    setSimulationDiagnostics({ revision: graph.revision, diagnostics: simulationIssueDiagnostics(run.issues) });
     setSimulationOpen(true);
   }
 
   /** Sensitivity2All on the current model and time bounds; `targetId` defaults to the last choice, then the first stock. */
-  function runSensitivity(targetId?: string) {
-    if (cloudProject && (saveState === "saving" || cloudError)) { toast.error("Finish saving the model before running a simulation."); return; }
-    const base = simulate(nodes, edges, simulationSettings);
-    const targets = listSensitivityTargets(nodes, edges, base);
+  async function runSensitivity(targetId?: string) {
+    const graph = cloudProject ? await flushCloud() : { nodes, edges, revision };
+    if (!graph) { toast.error("Could not save the model. Resolve the sync error before running a simulation."); return; }
+    const base = simulate(graph.nodes, graph.edges, simulationSettings);
+    const targets = listSensitivityTargets(graph.nodes, graph.edges, base);
     const target = targetId ?? (targets.some((candidate) => candidate.id === sensitivity?.targetId) ? sensitivity!.targetId : targets.find((candidate) => candidate.kind === "stock")?.id ?? targets[0]?.id ?? "");
-    const result: SensitivityResult | { errors: string[] } = base.errors.length ? { errors: base.errors } : runSensitivity2All(nodes, edges, simulationSettings, target);
-    setSensitivity({ result, targetId: target, modelRevision: revision, settings: simulationSettings });
+    const result: SensitivityResult | { errors: string[] } = base.errors.length ? { errors: base.errors } : runSensitivity2All(graph.nodes, graph.edges, simulationSettings, target);
+    setSensitivity({ result, targetId: target, modelRevision: graph.revision, settings: simulationSettings });
     if (cloudProject?.canEdit) void recordStudyEvent(sessionId, "simulation", result.errors.length).catch(() => toast.error("Study run could not be recorded."));
     setSimulationOpen(true);
-    const ranked = "rows" in result ? result.rows.length : 0;
+    const ranked = "rows" in result && Array.isArray(result.rows) ? result.rows.length : 0;
     announce(result.errors.length ? "Sensitivity needs attention before it can be trusted" : `Sensitivity complete · ${ranked} constants ranked`);
   }
 
@@ -1308,7 +1314,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   }, [liveError]);
 
   /** Single dispatch point for the header's run buttons. */
-  function startSimulationRun(kind: SimulationRunKind) {
+  async function startSimulationRun(kind: SimulationRunKind) {
     if (kind === "slider") {
       if (synthesim) { stopSynthesim(); return; }
       const overrides = initialOverrides(nodes, edges);
@@ -1324,16 +1330,16 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     }
     if (kind === "sensitivity") {
       // Vensim's Sensitivity2All: a fresh base run, then ±10 % on every constant.
-      if (!simulationRuns.length || !canCompareSimulationRun(simulationRuns[0], revision, simulationSettings)) runSimulationWithSettings(simulationSettings);
-      runSensitivity();
+      if (!simulationRuns.length || !canCompareSimulationRun(simulationRuns[0], revision, simulationSettings)) await runSimulationWithSettings(simulationSettings);
+      await runSensitivity();
       return;
     }
     if (isSimulating) return;
     setIsSimulating(true);
-    simulationTimerRef.current = window.setTimeout(() => {
+    simulationTimerRef.current = window.setTimeout(async () => {
       simulationTimerRef.current = null;
-      runSimulationWithSettings(simulationSettings);
-      setIsSimulating(false);
+      try { await runSimulationWithSettings(simulationSettings); }
+      finally { setIsSimulating(false); }
     }, 180);
   }
 
@@ -1380,6 +1386,8 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   }
 
   const isSaving = saveState === "saving";
+  const [syncErrorOpen, setSyncErrorOpen] = useState(false);
+  const [confirmDiscardDraft, setConfirmDiscardDraft] = useState(false);
 
   function openIssues() {
     setContextPanel("issues");
@@ -1413,7 +1421,14 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
 
   return (
     <div className={cn("studio-app", isUtilityPanelOpen && "has-utility-panel", assistantPanelIsOpen && "has-assistant-panel")}>
-      {cloudError ? <div role="alert" className="fixed inset-x-4 top-16 z-[100] rounded-lg border border-ink bg-white p-4 shadow-lg"><p>{cloudError}</p><Button onClick={exportModel}>Export draft</Button><Button onClick={() => window.location.reload()}>Reload server version</Button></div> : null}
+      <Dialog open={Boolean(cloudError) && syncErrorOpen} onOpenChange={open => { setSyncErrorOpen(open); setConfirmDiscardDraft(false); }}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Changes not synced</DialogTitle><DialogDescription>{syncErrorMessage(cloudError)} Your draft remains on this device. Export it before reloading—the server version does not include your unsaved changes.</DialogDescription></DialogHeader>
+          <details className="text-xs text-ink-soft"><summary className="cursor-pointer">Technical details</summary><p className="mt-2 max-h-40 overflow-auto break-words">{cloudError}</p></details>
+          {confirmDiscardDraft ? <p role="alert" className="text-sm">Reloading will discard your unsaved changes. Have you exported everything you want to keep?</p> : null}
+          <DialogFooter><Button variant="ghost" onClick={() => { setSyncErrorOpen(false); setConfirmDiscardDraft(false); }}>Dismiss</Button><Button variant="secondary" onClick={() => { if (confirmDiscardDraft) window.location.reload(); else setConfirmDiscardDraft(true); }}>{confirmDiscardDraft ? "Confirm discard and reload" : "Reload server version"}</Button><Button onClick={exportModel}>Export draft</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
       <header className="studio-app-header">
         <div className="studio-header-main">
           <DropdownMenu>
@@ -1425,10 +1440,10 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
             <DropdownMenuContent align="start" side="bottom" aria-label="Studio menu">
               {cloudProject && !cloudProject.canEdit ? <DropdownMenuItem disabled>Read-only admin inspection</DropdownMenuItem> : null}
               <DropdownMenuItem asChild>
-                <Link href="/studio">Back to dashboard</Link>
+                <Link href="/studio" onClick={async (event) => { if (!cloudProject || event.metaKey || event.ctrlKey) return; event.preventDefault(); if (await flushCloud()) router.push("/studio"); else toast.error("Your changes are not synced. Export your draft before leaving."); }}>Back to dashboard</Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
-                <Link href="/">Back to landing page</Link>
+                <Link href="/" onClick={async (event) => { if (!cloudProject || event.metaKey || event.ctrlKey) return; event.preventDefault(); if (await flushCloud()) router.push("/"); else toast.error("Your changes are not synced. Export your draft before leaving."); }}>Back to landing page</Link>
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem disabled={Boolean(cloudProject && !cloudProject.canEdit)} onSelect={() => setModelSettingsOpen(true)}>
@@ -1457,7 +1472,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-          <div className="studio-breadcrumb">
+          <div className={cn("studio-breadcrumb", titleEditing && "studio-breadcrumb--editing")}>
             {titleEditing ? (
               <div className="studio-title-edit">
                 <Input
@@ -1497,10 +1512,10 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
               </Button>
             )}
           </div>
-          <div className={cn("studio-header-status", isSaving ? "is-saving" : "is-saved")} aria-live="polite">
+          {cloudError ? <div className="studio-header-status" aria-live="polite"><Button variant="ghost" size="sm" onClick={() => setSyncErrorOpen(true)} aria-label="Changes not synced. View save error and recovery options">Not synced</Button></div> : <div className={cn("studio-header-status", isSaving ? "is-saving" : "is-saved")} aria-live="polite">
             {isSaving ? <LoaderCircle className="studio-save-icon spin-icon" size={12} /> : null}
             <span>{isSaving ? "Saving" : "Saved"}</span>
-          </div>
+          </div>}
         </div>
         <div className="studio-header-actions">
           <div className="studio-history-actions" aria-label="Edit history">
@@ -1597,7 +1612,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
         </aside>
 
         <section className="studio-canvas-shell" aria-label="Model editor">
-          <GraphCanvas onEdgeCurveChange={handleEdgeCurveChange} synthesim={synthesim ? { overrides: synthesim.overrides, series: synthesim.result.series, onSlide: handleSlide, ranges: synthesim.ranges } : undefined} viewportBoundsRef={viewportBoundsRef} nodes={nodes} edges={edges} selectedId={selectedId} editingNodeId={editingNodeId} selectedEdgeId={selectedEdgeId} onSelect={handleNodeSelect} onNodeDoubleClick={startInlineNodeEdit} onNodeEditCancel={cancelInlineNodeEdit} onNodeLabelSave={saveNodeLabel} onCanvasClick={handleCanvasClick} onNodesMove={moveNodes} onNodeContextMenu={handleNodeContextMenu} onConnect={handleConnect} onEdgeSelect={openEdgeEditor} onEdgeContextMenu={(edgeId, position) => openEdgeEditor(edgeId, position, "context")} onNodesDelete={handleDeleteNodes} onEdgesDelete={handleDeleteEdges} cursors={cursors} onCursorMove={updateCursor} highlightedNodeIds={highlightedNodeIds} highlightedEdgeIds={highlightedEdgeIds} simulationNodeIds={simulationPlaybackFrame.nodeIds} simulationEdgeIds={simulationPlaybackFrame.edgeIds} errorNodeIds={assistantErrorNodeIds} errorEdgeIds={assistantErrorEdgeIds} focusRequest={focusRequest} onSelectedNodePositionChange={handleSelectedNodePositionChange} />
+          <GraphCanvas onFlowEditStart={() => { setEdgeMenu(null); setPanelOpen(false); }} onFlowLabelSave={(id, label) => updateEdge(id, { label })} onEdgeCurveChange={handleEdgeCurveChange} synthesim={synthesim ? { overrides: synthesim.overrides, series: synthesim.result.series, onSlide: handleSlide, ranges: synthesim.ranges } : undefined} viewportBoundsRef={viewportBoundsRef} nodes={nodes} edges={edges} selectedId={selectedId} editingNodeId={editingNodeId} selectedEdgeId={selectedEdgeId} onSelect={handleNodeSelect} onNodeDoubleClick={startInlineNodeEdit} onNodeEditCancel={cancelInlineNodeEdit} onNodeLabelSave={saveNodeLabel} onCanvasClick={handleCanvasClick} onNodesMove={moveNodes} onNodeContextMenu={handleNodeContextMenu} onConnect={handleConnect} onEdgeSelect={openEdgeEditor} onEdgeContextMenu={(edgeId, position) => openEdgeEditor(edgeId, position, "context")} onNodesDelete={handleDeleteNodes} onEdgesDelete={handleDeleteEdges} cursors={cursors} onCursorMove={updateCursor} highlightedNodeIds={highlightedNodeIds} highlightedEdgeIds={highlightedEdgeIds} simulationNodeIds={simulationPlaybackFrame.nodeIds} simulationEdgeIds={simulationPlaybackFrame.edgeIds} errorNodeIds={assistantErrorNodeIds} errorEdgeIds={assistantErrorEdgeIds} focusRequest={focusRequest} onSelectedNodePositionChange={handleSelectedNodePositionChange} />
           <div className="canvas-helper">{activeTool === "flow" ? "Flow mode: select a stock or cloud, then another stock or cloud." : activeTool === "link" ? "Causal link mode: select a source and target, then choose its polarity." : "Tip: drag the background to select an area; hold Space and drag to pan."}</div>
         </section>
 
@@ -1812,39 +1827,39 @@ function EdgeEditPopover({ edge, position, isPhysicalConnection, isFlowConnectio
   return (
     <div ref={popoverRef} className="edge-edit-popover" style={placement} role="dialog" aria-label="Modify arrow" onPointerDown={(event) => event.stopPropagation()} onContextMenu={(event) => event.preventDefault()}>
       <div className="edge-edit-popover-head">
-        <div><span className="eyebrow">Modify connection</span><strong>{isFlowConnection ? "Flow" : isPhysicalConnection ? "Physical flow connection" : edge.polarity ? `${edge.polarity} polarity` : "No polarity"}</strong></div>
+        <div><span className="edge-editor-title">{isFlowConnection ? "Edit flow" : "Edit connection"}</span>{!isFlowConnection ? <strong>{isPhysicalConnection ? "Physical flow connection" : edge.polarity ? `${edge.polarity} polarity` : "No polarity"}</strong> : null}</div>
           <Button type="button" variant="ghost" size="sm" className="popover-close-button" aria-label="Close arrow editor" onClick={onClose}>Close</Button>
       </div>
 
       {isFlowConnection ? (
         <EquationEditor
           idPrefix={`flow-${edge.id}`}
+          nameLabel="Flow name"
+          equationLabel="Rate equation"
+          equationDetails={<><span>Use an input’s name with underscores, for example <code>deer * actual_death_fraction</code>.</span><span><code>STEP(10, 5)</code> returns 0 before time 5, then 10.</span><span><code>PULSE(5, 1)</code> returns 1 from time 5 for one time unit, and 0 otherwise.</span><span><code>DELAY3(orders, delay)</code> smooths and delays orders through three stages.</span></>}
           name={flowLabel}
           onNameChange={(label) => { setFlowLabel(label); onChange({ label }); }}
           unitsField={<>
             <div className="edge-flow-units" role="group" aria-label="Units">
               <UnitChoice id={`flow-units-${edge.id}`} value={flowQuantity} options={mergeUnitOptions(flowQuantityOptions(edge, nodes), projectQuantityOptions(nodes, edges))} placeholder="e.g. rabbit" ariaLabel="Quantity units" invalid={unitIssues.length > 0} onChange={setFlowQuantity} onCommit={(value) => commitFlowUnits({ quantity: value, time: flowTime })} />
               <span className="edge-flow-units-per" aria-hidden="true">per</span>
-              <select id={`flow-units-time-${edge.id}`} className="simulation-select" value={flowTime} aria-label="Time units" onChange={(event) => { setFlowTime(event.target.value); commitFlowUnits({ quantity: flowQuantity, time: event.target.value }); }}>
-                <option value="">—</option>
-                {[...TIME_UNITS, ...(flowTime && !(TIME_UNITS as readonly string[]).includes(flowTime) ? [flowTime] : [])].map((unit) => <option key={unit} value={unit}>{unit}</option>)}
-              </select>
+              <UnitDropdown id={`flow-units-time-${edge.id}`} value={flowTime} ariaLabel="Time units" options={[...TIME_UNITS, ...(flowTime && !(TIME_UNITS as readonly string[]).includes(flowTime) ? [flowTime] : [])]} onSelect={(value) => { setFlowTime(value); commitFlowUnits({ quantity: flowQuantity, time: value }); }} />
             </div>
             {unitIssues.length ? <p className="edge-edit-error" role="alert">{unitIssues[0]}{unitSuggestion && joinFlowUnits({ quantity: flowQuantity, time: flowTime }) !== unitSuggestion.units ? <> <button type="button" className="edge-edit-link" onClick={applyUnitSuggestion}>Use {unitSuggestion.units}</button></> : null}</p>
-              : unitSuggestion && joinFlowUnits({ quantity: flowQuantity, time: flowTime }) !== unitSuggestion.units ? <p className="edge-edit-note">{unitSuggestion.from.label} is measured in “{unitSuggestion.from.units}”, so this flow is usually {unitSuggestion.units}. <button type="button" className="edge-edit-link" onClick={applyUnitSuggestion}>Use {unitSuggestion.units}</button></p>
-              : <p className="edge-edit-note">The flow’s units must be the stock’s units per {timeUnit}.</p>}
+              : unitSuggestion && joinFlowUnits({ quantity: flowQuantity, time: flowTime }) !== unitSuggestion.units ? <p className="edge-edit-note">The simulation uses {timeUnit}s. Expected rate: <strong>{unitSuggestion.units}</strong>. <button type="button" className="edge-edit-link" onClick={applyUnitSuggestion}>Use {unitSuggestion.units}</button></p>
+              : <p className="edge-edit-note">Amount added or removed per {timeUnit}.</p>}
           </>}
           prefix="="
           equation={flowEquation}
           placeholder="e.g. 10 or orders / delay"
           onEquationChange={setFlowEquation}
           onEquationCommit={commitFlowEquation}
-          equationHelp="Use names with underscores. STEP(10, 5) adds a rate of 10 from time 5. PULSE(5, 1) is 1 for one time unit. DELAY3(orders, delay) delays a rate. Press Enter or leave the field to save."
+          equationHelp="Press Enter or click outside to save."
           equationIssues={equationIssues}
           causes={flowCauses({ ...edge, equation: flowEquation }, nodes, edges)}
           showCauses={flowCauses({ ...edge, equation: flowEquation }, nodes, edges).length > 0}
         >
-          <p className="edge-edit-note">Direction controls whether the connected stock gains or loses its level. Right-click the flow to add a + or − sign.</p>
+          <p className="edge-edit-note">{nodes.find((node) => node.id === edge.from)?.kind === "stock" ? `Removes from ${nodes.find((node) => node.id === edge.from)?.label}` : "Brings material into the model"}{nodes.find((node) => node.id === edge.to)?.kind === "stock" ? ` and adds to ${nodes.find((node) => node.id === edge.to)?.label}.` : "."}</p>
         </EquationEditor>
       ) : isPhysicalConnection ? (
         <p className="edge-edit-note">Direction controls whether the connected stock gains or loses its level. Polarity is for causal arrows.</p>
@@ -1860,7 +1875,7 @@ function EdgeEditPopover({ edge, position, isPhysicalConnection, isFlowConnectio
 
 
       <Button type="button" variant="ghost" size="sm" className="edge-delete-button" onClick={onDelete}>
-        Delete arrow
+        {isFlowConnection ? "Delete flow" : "Delete arrow"}
       </Button>
     </div>
   );
@@ -2513,7 +2528,23 @@ function ContextPanelShell({ effectiveContextPanel, anchored, anchor, anchorId, 
   );
 }
 
-const OTHER_UNIT = "\u0000other";
+function UnitDropdown({ id, value, options, ariaLabel, invalid, describedBy, onSelect, onOther }: { id: string; value: string; options: string[]; ariaLabel: string; invalid?: boolean; describedBy?: string; onSelect: (value: string) => void; onOther?: () => void }) {
+  const movingToInput = useRef(false);
+  return <DropdownMenu>
+    <DropdownMenuTrigger asChild>
+      <Button id={id} type="button" variant="secondary" size="sm" className="unit-dropdown-trigger" aria-label={`${ariaLabel}: ${value || "Choose units"}`} aria-invalid={invalid} aria-describedby={describedBy}>
+        <span className="truncate">{value || "Choose units…"}</span>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+      </Button>
+    </DropdownMenuTrigger>
+    <DropdownMenuContent align="start" className="unit-dropdown-content" aria-label={ariaLabel} onCloseAutoFocus={(event) => { if (movingToInput.current) event.preventDefault(); }}>
+      <DropdownMenuRadioGroup value={value.trim()} onValueChange={onSelect}>
+        {options.map((option) => <DropdownMenuRadioItem key={option} value={option}>{option}</DropdownMenuRadioItem>)}
+      </DropdownMenuRadioGroup>
+      {onOther ? <><DropdownMenuSeparator /><DropdownMenuItem onSelect={() => { movingToInput.current = true; onOther(); }}>Other…</DropdownMenuItem></> : null}
+    </DropdownMenuContent>
+  </DropdownMenu>;
+}
 
 /**
  * Units picker: when the connected element already has units they are offered
@@ -2524,14 +2555,7 @@ function UnitChoice({ id, value, options, placeholder, ariaLabel, invalid, descr
   const showSelect = options.length > 0 && !custom;
   if (showSelect) {
     return (
-      <select id={id} className="simulation-select" value={options.includes(value.trim()) ? value.trim() : ""} aria-label={ariaLabel} aria-invalid={invalid} aria-describedby={describedBy} onChange={(event) => {
-        if (event.target.value === OTHER_UNIT) { setCustom(true); onChange(""); return; }
-        onChange(event.target.value); onCommit(event.target.value);
-      }}>
-        {!options.includes(value.trim()) ? <option value="">Choose units…</option> : null}
-        {options.map((option) => <option key={option} value={option}>{option}</option>)}
-        <option value={OTHER_UNIT}>Other…</option>
-      </select>
+      <UnitDropdown id={id} value={options.includes(value.trim()) ? value.trim() : ""} options={options} ariaLabel={ariaLabel} invalid={invalid} describedBy={describedBy} onSelect={(value) => { onChange(value); onCommit(value); }} onOther={() => { setCustom(true); onChange(""); }} />
     );
   }
   return (
@@ -2543,10 +2567,12 @@ function UnitChoice({ id, value, options, placeholder, ariaLabel, invalid, descr
 }
 
 /** Vensim-style equation editor chrome: name and units rows, an "=" equation block and a Causes column. */
-function EquationEditor({ idPrefix, name, onNameChange, unitsField, prefix, equation, placeholder, onEquationChange, onEquationCommit, equationHelp, equationIssues = [], causes, showCauses = true, children }: { idPrefix: string; name: string; onNameChange: (label: string) => void; unitsField: ReactNode; prefix: string; equation: string; placeholder?: string; onEquationChange: (value: string) => void; onEquationCommit: () => void; equationHelp?: ReactNode; equationIssues?: string[]; causes: Cause[]; showCauses?: boolean; children?: ReactNode }) {
+function EquationEditor({ idPrefix, name, nameLabel = "Variable name", hideName = false, equationLabel, equationDetails, onNameChange, unitsField, prefix, equation, placeholder, onEquationChange, onEquationCommit, equationHelp, equationIssues = [], causes, showCauses = true, children }: { idPrefix: string; name: string; nameLabel?: string; hideName?: boolean; equationLabel?: string; equationDetails?: ReactNode; onNameChange: (label: string) => void; unitsField: ReactNode; prefix: string; equation: string; placeholder?: string; onEquationChange: (value: string) => void; onEquationCommit: () => void; equationHelp?: ReactNode; equationIssues?: string[]; causes: Cause[]; showCauses?: boolean; children?: ReactNode }) {
   const [nameDraft, setNameDraft] = useState(name);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [helpDismissed, setHelpDismissed] = useState(false);
   const equationRef = useRef<HTMLTextAreaElement>(null);
-  const roleLabel: Record<Cause["role"], string> = { self: "this variable", stock: "this stock", inflow: "inflow", outflow: "outflow", input: "points here", reference: "", unknown: "not in the model" };
+  const roleLabel: Record<Cause["role"], string> = { self: "this variable", stock: "this stock", inflow: "inflow", outflow: "outflow", input: "connected input", reference: "", unknown: "not in the model" };
 
   /** Inserts the cause's identifier (underscore form) at the caret, padded with spaces where needed. */
   function insertCause(cause: Cause) {
@@ -2566,36 +2592,66 @@ function EquationEditor({ idPrefix, name, onNameChange, unitsField, prefix, equa
   }
   return (
     <div className="equation-editor">
-      <div className="equation-editor-row">
-        <label htmlFor={`${idPrefix}-name`}>Variable name</label>
+      {!hideName ? <div className="equation-editor-row">
+        <label htmlFor={`${idPrefix}-name`}>{nameLabel}</label>
         <Input id={`${idPrefix}-name`} value={nameDraft} maxLength={80} onChange={(event) => setNameDraft(event.target.value)} onBlur={() => { const next = nameDraft.trim(); if (next && next !== name) onNameChange(next); else setNameDraft(name); }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } }} />
-      </div>
+      </div> : null}
       <div className="equation-editor-row">
         <span className="equation-editor-row-label">Units</span>
         <div>{unitsField}</div>
       </div>
-      <div className="equation-editor-body">
+      <div className={cn("equation-editor-body", !showCauses && "equation-editor-body--single")}>
         <div className="equation-editor-main">
-          <label className="equation-editor-prefix" htmlFor={`${idPrefix}-equation`}>{prefix}</label>
+          <div className="equation-editor-heading">
+            <label className={equationLabel ? "equation-editor-label" : "equation-editor-prefix"} htmlFor={`${idPrefix}-equation`}>{equationLabel ?? prefix}</label>
+            {equationDetails ? <span className="t-tt-wrap equation-help-tooltip" data-open={helpOpen} data-dismissed={helpDismissed} onMouseLeave={() => setHelpDismissed(false)} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setHelpOpen(false); setHelpDismissed(true); } }}>
+              <Button type="button" variant="ghost" size="icon" className="t-tt-trigger equation-help-button" aria-label="Equation syntax and examples" aria-describedby={`${idPrefix}-examples`} aria-expanded={helpOpen} onClick={() => { setHelpOpen(!helpOpen); setHelpDismissed(helpOpen); }} onBlur={() => { setHelpOpen(false); setHelpDismissed(false); }}><CircleHelp size={15} aria-hidden="true" /></Button>
+              <span className="t-tt" id={`${idPrefix}-examples`} role="tooltip">{equationDetails}</span>
+            </span> : null}
+          </div>
           <Textarea ref={equationRef} id={`${idPrefix}-equation`} className="equation-editor-input" value={equation} placeholder={placeholder} rows={3} spellCheck={false} onChange={(event) => onEquationChange(event.target.value)} onBlur={onEquationCommit} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.blur(); } }} aria-describedby={`${idPrefix}-equation-help`} />
           {prefix.endsWith("(") ? <span className="equation-editor-suffix" aria-hidden="true">)</span> : null}
           {equationIssues.length ? <p className="inspector-field-error" role="alert">{equationIssues[0]}</p> : null}
           <div id={`${idPrefix}-equation-help`} className="inspector-field-help">{equationHelp}</div>
           {children}
         </div>
-        {showCauses ? <div className="equation-editor-causes" aria-label="Causes">
-          <span className="equation-editor-causes-title">Causes</span>
+        {showCauses ? <div className="equation-editor-causes" aria-label="Equation inputs">
+          <span className="equation-editor-causes-title">Inputs <span className="equation-input-hint">· click to insert</span></span>
           {causes.length ? <ul>{causes.map((cause) => <li key={`${cause.role}:${cause.id ?? cause.label}`}>
             {cause.role === "unknown"
               ? <span className="equation-editor-cause is-unknown">{cause.label}</span>
               : <button type="button" className="equation-editor-cause" title={`Insert ${normalizeIdentifier(cause.label)} into the equation`} onClick={() => insertCause(cause)}>{cause.label}</button>}
             {roleLabel[cause.role] ? <small> · {roleLabel[cause.role]}</small> : null}
           </li>)}</ul> : <p className="inspector-field-help">Nothing yet. Names used in the equation appear here.</p>}
-          <span className="inspector-field-help">Click a name to add it to the equation.</span>
         </div> : null}
       </div>
     </div>
   );
+}
+
+function EditableNameHeading({ name, onSave }: { name: string; onSave: (name: string) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const fieldRef = useRef<HTMLTextAreaElement>(null);
+  const cancelled = useRef(false);
+  useLayoutEffect(() => {
+    const field = fieldRef.current;
+    if (!field) return;
+    field.style.height = "auto";
+    field.style.height = `${field.scrollHeight}px`;
+  }, [draft, name]);
+  return <Textarea ref={fieldRef} className="inspector-name-input" aria-label="Variable name" rows={1} maxLength={80} value={draft ?? name}
+    onFocus={() => { cancelled.current = false; setDraft(name); }}
+    onChange={(event) => setDraft(event.target.value)}
+    onBlur={(event) => {
+      const next = event.currentTarget.value.trim();
+      if (!cancelled.current && next && next !== name) onSave(next);
+      setDraft(null);
+    }}
+    onKeyDown={(event) => {
+      if (event.nativeEvent.isComposing) return;
+      if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); cancelled.current = true; event.currentTarget.blur(); }
+      if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.blur(); }
+    }} />;
 }
 
 function InspectorPanel({ node, errors, unitIssues = [], equationIssues = [], unitSuggestion = null, nodes, edges, canOfferGuide, onOpenGuide, onUpdateNode, onRename }: { node: GraphNode; errors: string[]; unitIssues?: string[]; equationIssues?: string[]; unitSuggestion?: { units: string; from: GraphEdge } | null; nodes: GraphNode[]; edges: GraphEdge[]; canOfferGuide: boolean; onOpenGuide: () => void; onUpdateNode: (nodeId: string, patch: Partial<Pick<GraphNode, "units" | "value" | "initialValue" | "equation">>) => void; onRename: (nodeId: string, label: string) => void }) {
@@ -2627,12 +2683,13 @@ function InspectorPanel({ node, errors, unitIssues = [], equationIssues = [], un
   return (
     <div className="inspector-panel">
       <div className="inspector-head">
-        <div><h2>{node.label}</h2></div>
+        {node.kind === "variable" || node.kind === "stock" || node.kind === "flow" ? <EditableNameHeading key={node.id} name={node.label} onSave={(name) => onRename(node.id, name)} /> : <div><h2>{node.label}</h2></div>}
       </div>
       {errors.length ? <div className="inspector-error" role="alert"><div className="inspector-error-heading"><span className="inspector-error-icon" aria-hidden="true">!</span><strong>Simulation error</strong></div>{errors.map((error) => <p key={error}>{error}</p>)}</div> : null}
       {node.kind === "variable" || node.kind === "stock" || node.kind === "flow" ? (
         <EquationEditor
           idPrefix={`inspector-${node.id}`}
+          hideName
           name={node.label}
           onNameChange={(label) => onRename(node.id, label)}
           unitsField={<>

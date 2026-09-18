@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { loadCloudRevision, loadProjectPreview } from "./cloud-projects";
+import { deleteCloudProject, loadCloudRevision, loadProjectPreview } from "./cloud-projects";
 
-const query = vi.hoisted(() => ({ from: vi.fn(), select: vi.fn(), eq: vi.fn(), single: vi.fn(), order: vi.fn(), limit: vi.fn() }));
+const query = vi.hoisted(() => ({ from: vi.fn(), select: vi.fn(), eq: vi.fn(), single: vi.fn(), order: vi.fn(), limit: vi.fn(), rpc: vi.fn() }));
 vi.mock("@/lib/insforge-browser", () => ({ getInsForgeBrowserClient: () => ({ database: query }) }));
 beforeEach(() => {
   vi.clearAllMocks();
@@ -9,6 +9,20 @@ beforeEach(() => {
   query.select.mockReturnValue(query);
   query.eq.mockReturnValue(query);
   query.order.mockReturnValue(query);
+});
+
+describe("project deletion", () => {
+  it("sends only the selected id and requires server confirmation", async () => {
+    query.rpc.mockResolvedValueOnce({ data: true, error: null });
+    await deleteCloudProject("selected-project");
+    expect(query.rpc).toHaveBeenCalledWith("studio_delete_project", { project_id: "selected-project" });
+    query.rpc.mockResolvedValueOnce({ data: false, error: null });
+    await expect(deleteCloudProject("selected-project")).rejects.toThrow("not confirmed");
+  });
+  it("surfaces denied access without claiming deletion succeeded", async () => {
+    query.rpc.mockResolvedValueOnce({ data: null, error: { message: "Not the owner" } });
+    await expect(deleteCloudProject("other-project")).rejects.toThrow("Not the owner");
+  });
 });
 
 describe("project thumbnails", () => {

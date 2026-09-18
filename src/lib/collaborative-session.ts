@@ -4,8 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cloudRpc, loadCloudProject, loadCloudRevision, watchCloud, type CloudProject } from "@/lib/cloud-projects";
 import { cloudOperation } from "@/lib/cloud-operation";
 import { saveCloudOperation } from "@/lib/cloud-sync";
+import { createCloudSaveBuffer } from "@/lib/cloud-save-buffer";
 import { changedFields, changedNodePositions } from "@/lib/model-editing";
 import { isOwnPresence } from "@/lib/presence-identity";
+import { modelImportContent } from "@/lib/session-file";
 
 import type { GraphEdge, GraphNode } from "@/lib/demo-model";
 import { clampCanvasPoint } from "@/lib/canvas";
@@ -321,47 +323,89 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
   const [recentChanges, setRecentChanges] = useState<RecentChange[]>([]);
   const [cloudError, setCloudError] = useState("");
   const [cloudSaving, setCloudSaving] = useState(false);
-  const cloudQueue = useRef<Promise<void>>(Promise.resolve());
-  const cloudPending = useRef(0);
   const cloudFailed = useRef(false);
   const acknowledgedRevision = useRef(cloudProject?.revision ?? 0);
   const needsCloudReconcile = useRef(false);
   const refreshCloudRef = useRef<(() => void) | null>(null);
+  const remoteConflict = useRef(false);
+  // The factory only stores callbacks; it never invokes them during render.
+  // eslint-disable-next-line react-hooks/refs
+  const saveBuffer = useMemo(() => createCloudSaveBuffer<SessionOperation>({
+    onPending: (pending) => {
+      setCloudSaving(pending);
+      if (!pending && needsCloudReconcile.current && !cloudFailed.current) refreshCloudRef.current?.();
+    },
+    onError: (error) => {
+      cloudFailed.current = true;
+      setCloudError(`${error instanceof Error ? error.message : "Cloud save failed"}. Your draft remains on this device. Export it before reloading the server version.`);
+    },
+    send: async (operation) => {
+      if (cloudFailed.current) return;
+      if (snapshotRef.current) saveSnapshot(storageKey, snapshotRef.current);
+      // Buffering reduces server revisions. Use the last acknowledged revision,
+      // not the optimistic UI counter. Never overwrite a remote conflict with a snapshot.
+      if (operation.kind === "import_snapshot" && remoteConflict.current) throw new Error("REVISION_CONFLICT: reload before replacing the model");
+      const rebased = { ...operation, baseRevision: acknowledgedRevision.current, revision: acknowledgedRevision.current + 1 };
+      const saved = await saveCloudOperation(rebased, acknowledgedRevision.current,
+        next => cloudRpc<number>("studio_apply_operation", { project_id: sessionId, operation: cloudOperation(next) }),
+        () => loadCloudRevision(sessionId));
+      acknowledgedRevision.current = saved.revision;
+      if (saved.reconcile) remoteConflict.current = true;
+      if (saved.reconcile || saved.revision !== operation.revision) needsCloudReconcile.current = true;
+    },
+  }), [sessionId, storageKey]);
 
   const noteOperation = useCallback((operation: SessionOperation, bySelf: boolean) => {
     setRecentChanges((current) => [...current, summarizeOperation(operation, bySelf)].slice(-MAX_RECENT_CHANGES));
-  }, []);
+  }, [setRecentChanges]);
 
   const publishOperation = useCallback((operation: SessionOperation) => {
     if (cloudProject) {
       if (!cloudProject.canEdit || cloudFailed.current) return;
       noteOperation(operation, true);
-      cloudPending.current++;
-      setCloudSaving(true);
-      cloudQueue.current = cloudQueue.current.then(async () => {
-        if (cloudFailed.current) return;
-        try {
-          const saved = await saveCloudOperation(operation, acknowledgedRevision.current,
-            next => cloudRpc<number>("studio_apply_operation", { project_id: sessionId, operation: cloudOperation(next) }),
-            () => loadCloudRevision(sessionId));
-          acknowledgedRevision.current = saved.revision;
-          if (saved.reconcile) needsCloudReconcile.current = true;
-        } catch (error) {
-          cloudFailed.current = true;
-          setCloudError(`${error instanceof Error ? error.message : "Cloud save failed"}. Your draft remains on this device. Export it before reloading the server version.`);
-        }
-      }).finally(() => {
-        cloudPending.current--;
-        if (!cloudPending.current) {
-          setCloudSaving(false);
-          if (needsCloudReconcile.current && !cloudFailed.current) refreshCloudRef.current?.();
-        }
-      });
+      saveBuffer.enqueue(operation);
       return;
     }
     noteOperation(operation, true);
     void transportRef.current?.publish({ type: "operation", senderId: clientIdRef.current, operation });
-  }, [cloudProject, noteOperation, sessionId]);
+  }, [cloudProject, noteOperation, saveBuffer]);
+
+  const flushCloud = useCallback(async () => {
+    await saveBuffer.flush();
+    if (cloudFailed.current) return null;
+    // Explicit run/navigation boundaries need the server-authoritative revision.
+    // A fresh authorised load also includes any edits accepted from another device.
+    if (cloudProject) {
+      try { return await loadCloudProject(sessionId); }
+      catch { setCloudError("Could not confirm the cloud save. Your local draft is retained."); return null; }
+    }
+    return snapshotRef.current;
+  }, [cloudProject, saveBuffer, sessionId]);
+
+  useEffect(() => {
+    if (!cloudProject) return;
+    const preserveDraft = () => {
+      const snapshot = pendingSnapshotRef.current;
+      if (snapshot) saveSnapshot(storageKey, snapshot);
+    };
+    const hidden = () => {
+      if (document.visibilityState !== "hidden") return;
+      preserveDraft();
+      void saveBuffer.flush();
+    };
+    const leaving = (event: BeforeUnloadEvent) => {
+      preserveDraft();
+      if (saveBuffer.pending()) { void saveBuffer.flush(); event.preventDefault(); event.returnValue = ""; }
+    };
+    document.addEventListener("visibilitychange", hidden);
+    window.addEventListener("beforeunload", leaving);
+    return () => {
+      preserveDraft();
+      void saveBuffer.flush();
+      document.removeEventListener("visibilitychange", hidden);
+      window.removeEventListener("beforeunload", leaving);
+    };
+  }, [cloudProject, saveBuffer, storageKey]);
 
   const snapshotForHistory = useCallback((snapshot: SessionSnapshot): HistorySnapshot => ({
     title: snapshot.title,
@@ -481,9 +525,7 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
     const timestamp = new Date().toISOString();
     const snapshot = normalizeSnapshot({
       sessionId,
-      title: imported.title.trim() || getDefaultSessionTitle(sessionId),
-      nodes: imported.nodes,
-      edges: imported.edges,
+      ...modelImportContent((snapshotRef.current ?? fallbackSnapshot).title, imported),
     }, snapshotRef.current ?? fallbackSnapshot);
     if (!snapshot) return;
     recordLocalHistory();
@@ -720,7 +762,7 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
     setMembers((current) => current.map((member) => member.id === nextSelf.id ? nextSelf : member));
     void transportRef.current?.publish({ type: "presence_join", senderId: clientIdRef.current, member: nextSelf });
     void transportRef.current?.publish({ type: "presence_profile", senderId: clientIdRef.current, member: nextSelf });
-  }, []);
+  }, [setMembers]);
 
   useEffect(() => {
     let isActive = true;
@@ -1089,18 +1131,19 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
         do {
           refreshAgain = false;
           // Wait for the latest queue, including edits appended during a wait.
-          do { await cloudQueue.current; } while (active && cloudPending.current && !cloudFailed.current);
+          do { await saveBuffer.whenIdle(); } while (active && saveBuffer.pending() && !cloudFailed.current);
           if (!active || cloudFailed.current) return;
           const serverRevision = await loadCloudRevision(sessionId);
           if (!active) return;
-          if (cloudPending.current) { refreshAgain = true; continue; }
+          if (saveBuffer.pending()) { refreshAgain = true; continue; }
           if (!needsCloudReconcile.current && serverRevision <= acknowledgedRevision.current) continue;
           const saved = await loadCloudProject(sessionId);
-          if (active && !cloudPending.current && saved.revision >= acknowledgedRevision.current) {
+          if (active && !saveBuffer.pending() && saved.revision >= acknowledgedRevision.current) {
             acknowledgedRevision.current = saved.revision;
             needsCloudReconcile.current = false;
+            remoteConflict.current = false;
             commitSnapshot(saved.nodes, saved.edges, saved.revision, saved.updatedAt, saved.title, { scheduleSave: false });
-          } else if (cloudPending.current) refreshAgain = true;
+          } else if (saveBuffer.pending()) refreshAgain = true;
         } while (active && refreshAgain);
       } catch { if (active) setCloudError("Could not refresh cloud changes. Reload to retry; your local draft is retained."); }
       finally { refreshing = false; }
@@ -1108,7 +1151,7 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
     refreshCloudRef.current = () => void refresh();
     const stop = watchCloud(`studio:${sessionId}`, "project_changed", () => void refresh(), live => setStatus(live ? "connected" : "offline"));
     return () => { active = false; refreshCloudRef.current = null; stop(); };
-  }, [cloudProject, commitSnapshot, sessionId]);
+  }, [cloudProject, commitSnapshot, saveBuffer, sessionId]);
 
   return {
     nodes,
@@ -1129,6 +1172,7 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
     updateTitle,
     saveState: cloudProject ? (cloudSaving ? "saving" as const : "saved" as const) : saveState,
     cloudError,
+    flushCloud,
     deleteNodes,
     deleteEdges,
     moveNode,
