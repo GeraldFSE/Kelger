@@ -15,6 +15,7 @@ import { displayCollaborators } from "@/lib/presence-identity";
 import { UserMenu } from "@/components/site-nav";
 import { AssistantPanel, type GuideTurn } from "@/components/studio/assistant-panel";
 import { flowIdFromValve, GraphCanvas } from "@/components/studio/graph-canvas";
+import { SensitivityTornado } from "@/components/studio/sensitivity-tornado";
 import { SimulationChart } from "@/components/studio/simulation-chart";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -35,6 +36,7 @@ import { createSessionFile, parseSessionFile } from "@/lib/session-file";
 import { readLocalModelSettings, setLocalSessionPrivacy, updateLocalSessionParticipants, writeLocalModelSettings, type SessionPerson } from "@/lib/session-registry";
 import { flowQuantityOptions, inferModelTimeUnit, joinFlowUnits, mergeUnitOptions, projectQuantityOptions, projectUnitOptions, splitFlowUnits, stockUnitOptions, suggestFlowUnits, suggestStockUnits } from "@/lib/unit-suggestions";
 import { equationCauses, flowCauses, stockCauses, structuralNetFlow, variableCauses, type Cause } from "@/lib/equation-causes";
+import { listSensitivityTargets, runSensitivity2All, SENSITIVITY_DISPLAYS, type SensitivityDisplay, type SensitivityResult } from "@/lib/sensitivity";
 import { initialOverrides, reconcileOverrides, runSynthesim, sliderRange, type SliderRange, type SynthesimResult } from "@/lib/synthesim";
 import { DEFAULT_MODEL_SETTINGS, fromSimulationSettings, parseModelSettings, TIME_STEP_OPTIONS, TIME_UNITS, toModelSettingsDraft, toSimulationSettings, validateModelSettings, type ModelSettingsDraft, type ModelSettingsField } from "@/lib/model-settings";
 import { TimeBoundsFields } from "@/components/studio/time-bounds-fields";
@@ -60,12 +62,17 @@ function createTurnId() {
 type NodeScreenRect = { x: number; y: number; width: number; height: number };
 type NodeMenu = { nodeId: string; x: number; y: number };
 type EdgeMenu = { edgeId: string; x: number; y: number; mode: "edit" | "context" };
+/** Time bounds compared by value: a Simulate run rebuilds the settings object without changing it. */
+function sameSimulationSettings(a: SimulationSettings, b: SimulationSettings) {
+  return a.initialTime === b.initialTime && a.finalTime === b.finalTime && a.timeStep === b.timeStep && a.savePer === b.savePer && (a.timeUnit ?? "") === (b.timeUnit ?? "");
+}
+
 /** The three run buttons in the header, after Vensim's Simulate / SyntheSim / Sensitivity toolbar. */
 type SimulationRunKind = "simulate" | "slider" | "sensitivity";
 const SIMULATION_RUN_COPY: Record<SimulationRunKind, { label: string; hint: string }> = {
   simulate: { label: "Simulate", hint: "Run the model once with the current settings." },
   slider: { label: "Simulate on each slider change", hint: "Re-run automatically whenever a parameter slider changes." },
-  sensitivity: { label: "Simulate on sensitivity", hint: "Run many simulations across a parameter range." },
+  sensitivity: { label: "Simulate on sensitivity", hint: "Sensitivity2All: re-run with every constant at −10 % and +10 % and rank their impact in a tornado graph." },
 };
 
 const HOTKEY_GROUPS = [
@@ -276,6 +283,10 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   const [learnerPrediction, setLearnerPrediction] = useState("");
   const [simulationExplanation, setSimulationExplanation] = useState("");
   const [simulationOpen, setSimulationOpen] = useState(false);
+  /** Sensitivity2All: the last tornado run, the revision and settings it was computed for, and the display choices. */
+  const [sensitivity, setSensitivity] = useState<{ result: SensitivityResult | { errors: string[] }; targetId: string; modelRevision: number; settings: SimulationSettings } | null>(null);
+  const [sensitivityDisplay, setSensitivityDisplay] = useState<SensitivityDisplay>("mad");
+  const [sensitivityHideZeros, setSensitivityHideZeros] = useState(true);
   const [isSimulating, setIsSimulating] = useState(false);
   /** "Simulate on each slider change": slider values (constant id → value) and the latest live run; null when off. */
   const [synthesim, setSynthesim] = useState<{ overrides: Record<string, number>; ranges: Record<string, SliderRange>; result: SynthesimResult } | null>(null);
@@ -1240,6 +1251,20 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     setSimulationOpen(true);
   }
 
+  /** Sensitivity2All on the current model and time bounds; `targetId` defaults to the last choice, then the first stock. */
+  function runSensitivity(targetId?: string) {
+    if (cloudProject && (saveState === "saving" || cloudError)) { toast.error("Finish saving the model before running a simulation."); return; }
+    const base = simulate(nodes, edges, simulationSettings);
+    const targets = listSensitivityTargets(nodes, edges, base);
+    const target = targetId ?? (targets.some((candidate) => candidate.id === sensitivity?.targetId) ? sensitivity!.targetId : targets.find((candidate) => candidate.kind === "stock")?.id ?? targets[0]?.id ?? "");
+    const result: SensitivityResult | { errors: string[] } = base.errors.length ? { errors: base.errors } : runSensitivity2All(nodes, edges, simulationSettings, target);
+    setSensitivity({ result, targetId: target, modelRevision: revision, settings: simulationSettings });
+    if (cloudProject?.canEdit) void recordStudyEvent(sessionId, "simulation", result.errors.length).catch(() => toast.error("Study run could not be recorded."));
+    setSimulationOpen(true);
+    const ranked = "rows" in result ? result.rows.length : 0;
+    announce(result.errors.length ? "Sensitivity needs attention before it can be trusted" : `Sensitivity complete · ${ranked} constants ranked`);
+  }
+
   function stopSynthesim() {
     if (synthesimFrameRef.current !== null) { window.cancelAnimationFrame(synthesimFrameRef.current); synthesimFrameRef.current = null; }
     setSynthesim(null);
@@ -1298,9 +1323,9 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
       return;
     }
     if (kind === "sensitivity") {
-      // TODO: run a batch of simulations across a parameter range and overlay them.
-      announce(`${SIMULATION_RUN_COPY.sensitivity.label} is not available yet`);
-      toast.info(`${SIMULATION_RUN_COPY.sensitivity.label} is not available yet.`);
+      // Vensim's Sensitivity2All: a fresh base run, then ±10 % on every constant.
+      if (!simulationRuns.length || !canCompareSimulationRun(simulationRuns[0], revision, simulationSettings)) runSimulationWithSettings(simulationSettings);
+      runSensitivity();
       return;
     }
     if (isSimulating) return;
@@ -1660,7 +1685,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <SimulationPanel key={simulationRuns.at(-1)?.runId ?? "simulation"} result={simulation} runs={simulationRuns} parameters={nodes.filter((node) => node.kind === "variable")} modelNodes={nodes} modelEdges={edges} simulationSettings={simulationSettings} learnerPrediction={learnerPrediction} explanation={simulationExplanation} onPredictionChange={setLearnerPrediction} onExplanationChange={setSimulationExplanation} onRunSimulation={runSimulationWithSettings} open={simulationOpen} onClose={() => { setSimulationOpen(false); setSimulationPlaybackFrame({ nodeIds: [], edgeIds: [] }); }} onPlaybackChange={setSimulationPlaybackFrame} onRunVariant={runSimulationVariant} />
+      <SimulationPanel key={simulationRuns.at(-1)?.runId ?? "simulation"} result={simulation} runs={simulationRuns} parameters={nodes.filter((node) => node.kind === "variable")} modelNodes={nodes} modelEdges={edges} simulationSettings={simulationSettings} learnerPrediction={learnerPrediction} explanation={simulationExplanation} onPredictionChange={setLearnerPrediction} onExplanationChange={setSimulationExplanation} onRunSimulation={runSimulationWithSettings} open={simulationOpen} onClose={() => { setSimulationOpen(false); setSimulationPlaybackFrame({ nodeIds: [], edgeIds: [] }); }} onPlaybackChange={setSimulationPlaybackFrame} onRunVariant={runSimulationVariant} sensitivity={sensitivity} sensitivityStale={Boolean(sensitivity && (sensitivity.modelRevision !== revision || !sameSimulationSettings(sensitivity.settings, simulationSettings)))} sensitivityDisplay={sensitivityDisplay} onSensitivityDisplayChange={setSensitivityDisplay} sensitivityHideZeros={sensitivityHideZeros} onSensitivityHideZerosChange={setSensitivityHideZeros} onRunSensitivity={runSensitivity} />
       <HotkeysDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
 
     </div>
@@ -1940,7 +1965,7 @@ function ShareDialog({ open, shareUrl, linkCopied, privacy, onCopy, onPrivacyCha
   );
 }
 
-function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, simulationSettings, onRunSimulation, open, onClose, onPlaybackChange, onRunVariant }: { result: SimulationResult | null; runs: SimulationRun[]; parameters: GraphNode[]; modelNodes: GraphNode[]; modelEdges: GraphEdge[]; simulationSettings: SimulationSettings; learnerPrediction: string; explanation: string; onPredictionChange: (value: string) => void; onExplanationChange: (value: string) => void; onRunSimulation: (settings: SimulationSettings) => void; open: boolean; onClose: () => void; onPlaybackChange: (frame: SimulationPlaybackFrame) => void; onRunVariant: (variation: SimulationVariation) => void }) {
+function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, simulationSettings, onRunSimulation, open, onClose, onPlaybackChange, onRunVariant, sensitivity, sensitivityStale, sensitivityDisplay, onSensitivityDisplayChange, sensitivityHideZeros, onSensitivityHideZerosChange, onRunSensitivity }: { result: SimulationResult | null; runs: SimulationRun[]; parameters: GraphNode[]; modelNodes: GraphNode[]; modelEdges: GraphEdge[]; simulationSettings: SimulationSettings; learnerPrediction: string; explanation: string; onPredictionChange: (value: string) => void; onExplanationChange: (value: string) => void; onRunSimulation: (settings: SimulationSettings) => void; open: boolean; onClose: () => void; onPlaybackChange: (frame: SimulationPlaybackFrame) => void; onRunVariant: (variation: SimulationVariation) => void; sensitivity: { result: SensitivityResult | { errors: string[] }; targetId: string } | null; sensitivityStale: boolean; sensitivityDisplay: SensitivityDisplay; onSensitivityDisplayChange: (display: SensitivityDisplay) => void; sensitivityHideZeros: boolean; onSensitivityHideZerosChange: (hide: boolean) => void; onRunSensitivity: (targetId?: string) => void }) {
   const runControls = useMemo(() => listSimulationParameters(modelNodes, modelEdges), [modelNodes, modelEdges]);
   const parameterChoices = useMemo(() => parameters.filter((node) => runControls.parameters.some((parameter) => parameter.id === node.id)), [parameters, runControls.parameters]);
   const [parameterId, setParameterId] = useState(parameterChoices[0]?.id ?? "");
@@ -1953,6 +1978,7 @@ function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, sim
   // A project that never chose a time unit starts from the unit its model already uses, not the global default.
   const [timeUnitDraft, setTimeUnitDraft] = useState(simulationSettings.timeUnit ?? inferModelTimeUnit(modelNodes, modelEdges) ?? DEFAULT_MODEL_SETTINGS.timeUnit);
   const [settingsError, setSettingsError] = useState("");
+  const [sensitivityTargetId, setSensitivityTargetId] = useState(sensitivity?.targetId ?? "");
   const [playbackIndex, setPlaybackIndex] = useState(0);
   const [isPlaybackPlaying, setIsPlaybackPlaying] = useState(() => Boolean(result && !result.errors.length && result.points.length > 1));
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
@@ -2005,6 +2031,8 @@ function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, sim
   const primaryStockSeries = stockSeries[0];
   const canCompare = !result.errors.length && !isCausalLoop && stockSeries.length > 0;
   const canAnimate = !result.errors.length && result.points.length > 1;
+  const sensitivityTargets = canCompare ? listSensitivityTargets(modelNodes, modelEdges, result) : [];
+  const activeSensitivityTargetId = sensitivityTargets.some((target) => target.id === sensitivityTargetId) ? sensitivityTargetId : sensitivityTargets.some((target) => target.id === sensitivity?.targetId) ? sensitivity!.targetId : sensitivityTargets.find((target) => target.kind === "stock")?.id ?? sensitivityTargets[0]?.id ?? "";
   const activeParameterId = parameterChoices.some((parameter) => parameter.id === parameterId) ? parameterId : parameterChoices[0]?.id ?? "";
   const activeParameter = parameterChoices.find((parameter) => parameter.id === activeParameterId);
   const activeDelayId = runControls.delays.some((delay) => delay.id === delayId) ? delayId : runControls.delays[0]?.id ?? "";
@@ -2193,6 +2221,37 @@ function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, sim
         </div>
         <p className="simulation-control-note">Postpones all flow effects by the selected time units. Add a delay parameter (for example “Delivery delay” used by DELAY3) to vary a delay inside the model instead.</p>
         </>}
+          </div> : null}
+
+          {canCompare ? <div className="simulation-variation-panel" id="simulation-sensitivity">
+        <div className="simulation-variation-heading"><span className="eyebrow">Sensitivity2All</span><span>{sensitivity && "rows" in sensitivity.result ? `${sensitivity.result.rows.length} constants` : "±10 % on every constant"}</span></div>
+        <p className="simulation-section-copy">Finds the constants with the most impact on one variable: each is nudged −10 % and +10 %, the model is re-run, and the runs are compared with the base run.</p>
+        <div className="simulation-variation-row">
+          <div className="simulation-variation-control">
+            <label htmlFor="simulation-sensitivity-target">Variable of interest</label>
+            <select id="simulation-sensitivity-target" className="simulation-select" value={activeSensitivityTargetId} onChange={(event) => setSensitivityTargetId(event.target.value)} disabled={!sensitivityTargets.length}>
+              {sensitivityTargets.length ? sensitivityTargets.map((target) => <option key={target.id} value={target.id}>{target.label}{target.units ? ` · ${target.units}` : ""}</option>) : <option value="">No variables available</option>}
+            </select>
+          </div>
+          <div className="simulation-variation-control">
+            <label htmlFor="simulation-sensitivity-display">Display</label>
+            <select id="simulation-sensitivity-display" className="simulation-select" value={sensitivityDisplay} onChange={(event) => onSensitivityDisplayChange(event.target.value as SensitivityDisplay)}>
+              {SENSITIVITY_DISPLAYS.map((display) => <option key={display.id} value={display.id}>{display.label}</option>)}
+            </select>
+          </div>
+        </div>
+        <div className="simulation-variation-row simulation-variation-row--delay">
+          <div className="sensitivity-actions">
+            <label><input type="checkbox" checked={sensitivityHideZeros} onChange={(event) => onSensitivityHideZerosChange(event.target.checked)} /> Hide zeros</label>
+          </div>
+          <Button type="button" size="sm" variant="dark" onClick={() => onRunSensitivity(activeSensitivityTargetId)} disabled={!activeSensitivityTargetId}>{sensitivity ? "Run again" : "Run sensitivity"}</Button>
+        </div>
+        {sensitivity ? (
+          "rows" in sensitivity.result ? <>
+            {sensitivityStale ? <p className="simulation-control-note" role="status">The model or time settings changed since this tornado was computed. Run again to refresh it.</p> : null}
+            <SensitivityTornado result={sensitivity.result} display={sensitivityDisplay} hideZeros={sensitivityHideZeros} />
+          </> : <p className="simulation-settings-error" role="alert">{sensitivity.result.errors[0]}</p>
+        ) : <p className="simulation-control-note">Press the sensitivity button in the header, or Run sensitivity here, to build the tornado graph.</p>}
           </div> : null}
 
 
