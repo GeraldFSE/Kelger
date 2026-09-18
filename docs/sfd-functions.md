@@ -168,7 +168,7 @@ as model notes. Codes: `missing_stock`, `missing_name`, `duplicate_name`,
 ## Runs, variations and summary metrics
 
 The Studio header offers three run kinds — `simulate`, `slider` and
-`sensitivity` (a batch across a parameter range; not built yet).
+`sensitivity` (Vensim's Sensitivity2All, below).
 
 **Simulate on each slider change** (`src/lib/synthesim.ts`, Vensim's
 SyntheSim): pressing the button turns the canvas live. Every constant gets a
@@ -189,6 +189,35 @@ value, and an edit that breaks the run is reported once as a toast. A level
 function is not allowed inside a stock's INTEG box (put it in a flow or
 variable). `src/lib/simulation-integration.test.ts` pins these behaviours
 and checks that slider mode, comparison runs and the Simulate button agree.
+
+**Simulate on sensitivity** (`src/lib/sensitivity.ts`, Vensim's
+Sensitivity2All): every constant (each plain-number variable, whether or not an
+arrow points into it) is run at −10 % and +10 % of its value with the
+project's time bounds, and one **variable of interest** (a stock, flow or
+computed variable; the first stock by default) is compared with the base run.
+The Simulate panel's Sensitivity2All section shows the result as a tornado
+graph under one of Vensim's five displays, rows ordered by the larger of their
+two bars, with **Hide zeros** dropping constants the variable does not
+depend on:
+
+| Display | Definition over the saved points |
+| --- | --- |
+| Mean absolute deviation | mean of \|run − base\| |
+| Sum of squares error | Σ (run − base)² |
+| Difference in variance | var(run) − var(base), population variance |
+| Payoff percentage (integrated) | (Σ run / Σ base − 1) × 100 |
+| Payoff percentage (calculated at FINAL TIME) | (run(FINAL) / base(FINAL) − 1) × 100 |
+
+`src/lib/sensitivity.test.ts` pins all five against Vensim PLE 10.4's Tornado
+graph for the deer course model (variable of interest `deer`), which they
+match to Vensim's printed digits — except that Vensim's "difference in
+variance" bars equal var(run) − var(base) − mean(base); the extra term has no
+statistical meaning, so the Studio reports var(run) − var(base). A constant
+whose value is 0 cannot be nudged by a percentage and appears with unchanged
+runs; a perturbed run that fails shows its error in place of the bar. The
+tornado is marked stale when the model or time bounds change after it was
+computed. Sensitivity runs are not added to the six-run overlay and are not
+exported.
 
 `simulate(nodes, edges, settings, variation)` runs one labelled variation:
 `{ parameterId, parameterValue }`, `{ delayId, delayValue }`, or `{ globalDelay }`.

@@ -2501,6 +2501,35 @@ button {
 .simulation-flow-summary span:not(.simulation-flow-summary-label) { display: flex; justify-content: space-between; gap: .6rem; }
 .simulation-flow-summary strong { color: var(--ink-soft); font-weight: 600; }
 .simulation-variation-panel { margin-top: .9rem; border-top: 1px solid #ededed; padding-top: .8rem; }
+/* Sensitivity2All tornado: Vensim's red −10 % / blue +10 % bars, each labelled with its run and value. */
+.sensitivity-tornado { margin-top: .8rem; }
+.sensitivity-meta { display: grid; gap: .2rem; margin: 0 0 .6rem; font-size: .62rem; line-height: 1.4; }
+.sensitivity-meta div { display: grid; grid-template-columns: 4.2rem 1fr; gap: .4rem; }
+.sensitivity-meta dt { color: #999; font-family: var(--font-utility), monospace; font-size: .54rem; text-transform: uppercase; letter-spacing: .05em; padding-top: .1rem; }
+.sensitivity-meta dd { margin: 0; color: var(--ink-soft); overflow-wrap: anywhere; }
+.sensitivity-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: .62rem; }
+.sensitivity-row--first td, .sensitivity-row--first th { border-top: 1px solid #ededed; }
+.sensitivity-row td, .sensitivity-row th { padding: .22rem .3rem; vertical-align: middle; }
+.sensitivity-constant { width: 34%; color: var(--ink); font-weight: 600; text-align: left; line-height: 1.35; overflow-wrap: anywhere; }
+.sensitivity-constant small { display: block; color: #999; font-weight: 500; }
+.sensitivity-run { width: 4.4rem; color: #777; font-family: var(--font-utility), monospace; font-size: .56rem; text-align: right; white-space: nowrap; }
+.sensitivity-bar-cell { padding-right: 0 !important; }
+.sensitivity-track { position: relative; height: 1.15rem; border-left: 1px solid #d8d8d8; background: repeating-linear-gradient(90deg, transparent 0 24.6%, #f1f1f1 24.6% 25%); }
+.sensitivity-track--signed { background: none; border-left: 0; }
+.sensitivity-track--signed::before { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; border-left: 1px solid #b5b5b5; }
+.sensitivity-bar { position: absolute; top: .12rem; bottom: .12rem; min-width: 2px; }
+.sensitivity-bar--minus { background: #dc2626; }
+.sensitivity-bar--plus { background: #2563eb; }
+.sensitivity-value { position: absolute; top: 50%; transform: translateY(-50%); color: var(--ink-soft); font-family: var(--font-utility), monospace; font-size: .56rem; white-space: nowrap; }
+.sensitivity-value.sensitivity-value--inside { color: #fff; font-weight: 600; }
+.sensitivity-error { display: inline-block; padding: .1rem .3rem; color: #b91c1c; font-size: .56rem; }
+.sensitivity-legend { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin: .5rem 0 0; color: #999; font-size: .56rem; }
+.sensitivity-swatch { display: inline-block; width: .8rem; height: .5rem; }
+.sensitivity-swatch--minus { background: #dc2626; }
+.sensitivity-swatch--plus { background: #2563eb; }
+.sensitivity-empty { margin: .6rem 0 0; color: #777; font-size: .64rem; line-height: 1.45; }
+.sensitivity-actions { display: flex; align-items: end; gap: .5rem; }
+.sensitivity-actions label { display: inline-flex; align-items: center; gap: .3rem; color: #777; font-size: .61rem; font-weight: 600; white-space: nowrap; padding-bottom: .45rem; }
 .stock-chart { position: relative; min-width: 0; margin-top: 16px; border-top: 1px solid #ededed; padding-top: 12px; }
 .stock-chart-controls { display: flex; flex-wrap: wrap; gap: 6px; }
 .stock-chart-controls .button { height: 30px; padding: 0 10px; font-size: 12px; }
