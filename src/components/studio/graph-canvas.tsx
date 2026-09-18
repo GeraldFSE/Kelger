@@ -36,7 +36,7 @@ import "@xyflow/react/dist/style.css";
 import { Focus, Maximize2, Minimize2, Minus, Plus } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 import { isPhysicalFlowConnection, MAX_ARROW_CURVE, type GraphEdge, type GraphNode } from "@/lib/demo-model";
-import { CANVAS_HEIGHT, CANVAS_WIDTH, GRID_SIZE, getCanvasBoundarySides, snapCanvasPoint, type CanvasBoundarySide } from "@/lib/canvas";
+import { CANVAS_HEIGHT, CANVAS_WIDTH, GRID_SIZE, getCanvasBoundarySides, getPanBoundarySides, snapCanvasPoint, type CanvasBoundarySide } from "@/lib/canvas";
 import { getPresenceTextColor, type RemoteCursor } from "@/lib/collaborative-session";
 import { getNodeLayout } from "@/lib/node-layout";
 import { sparklinePoints, type SliderRange } from "@/lib/synthesim";
@@ -497,7 +497,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
 }
 
 function GraphCanvasInner({ synthesim, onEdgeCurveChange, viewportBoundsRef, nodes, edges, selectedId, onNodeDoubleClick, editingNodeId = "", onSelect, onNodeEditCancel, onNodeLabelSave, onNodeLabelDraftChange, onCanvasClick, onNodesMove, onNodeContextMenu, onConnect, selectedEdgeId, onEdgeSelect, onEdgeContextMenu, onNodesDelete, onEdgesDelete, cursors = {}, onCursorMove, highlightedNodeIds = [], highlightedEdgeIds = [], simulationNodeIds = [], simulationEdgeIds = [], errorNodeIds = [], errorEdgeIds = [], focusRequest = null, onSelectedNodePositionChange }: GraphCanvasProps) {
-  const { fitView, getZoom, screenToFlowPosition, zoomIn, zoomOut } = useReactFlow();
+  const { fitView, getZoom, getViewport, screenToFlowPosition, zoomIn, zoomOut } = useReactFlow();
   const canvasRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -539,6 +539,7 @@ function GraphCanvasInner({ synthesim, onEdgeCurveChange, viewportBoundsRef, nod
   const [dragPositions, setDragPositions] = useState<Map<string, { x: number; y: number }>>(new Map());
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [limitNotice, setLimitNotice] = useState<"minZoom" | "maxZoom" | "canvasEdge" | null>(null);
+  const [panBoundarySides, setPanBoundarySides] = useState<CanvasBoundarySide[]>([]);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => selectedId ? new Set([selectedId]) : new Set());
   const [selectedEdgeIds, setSelectedEdgeIds] = useState<Set<string>>(() => new Set(selectedEdgeId ? [selectedEdgeId] : []));
   const [draftLabels, setDraftLabels] = useState<Record<string, string>>({});
@@ -588,6 +589,7 @@ function GraphCanvasInner({ synthesim, onEdgeCurveChange, viewportBoundsRef, nod
     limitNoticeTimerRef.current = window.setTimeout(() => {
       limitNoticeTimerRef.current = null;
       setLimitNotice(null);
+      setPanBoundarySides([]);
     }, 1400);
   }
 
@@ -622,22 +624,22 @@ function GraphCanvasInner({ synthesim, onEdgeCurveChange, viewportBoundsRef, nod
   function handleViewportMove(event: MouseEvent | TouchEvent | null, viewport: { x: number; y: number; zoom: number }) {
     scheduleSelectedNodePositionReport();
     if (!event) return;
-    if (viewport.zoom <= MIN_ZOOM + 0.002) {
+    if (event.type === "wheel" && viewport.zoom <= MIN_ZOOM + 0.002) {
       showLimitNotice("minZoom");
       return;
     }
-    if (viewport.zoom >= MAX_ZOOM - 0.002) {
+    if (event.type === "wheel" && viewport.zoom >= MAX_ZOOM - 0.002) {
       showLimitNotice("maxZoom");
       return;
     }
     if (event.type === "wheel" || event.type === "click") return;
     const canvasBounds = canvasRef.current?.getBoundingClientRect();
     if (!canvasBounds) return;
-    const rightLimit = canvasBounds.width - CANVAS_WIDTH * viewport.zoom;
-    const bottomLimit = canvasBounds.height - CANVAS_HEIGHT * viewport.zoom;
-    const atHorizontalEdge = viewport.x >= -1 || (rightLimit < 0 && viewport.x <= rightLimit + 1);
-    const atVerticalEdge = viewport.y >= -1 || (bottomLimit < 0 && viewport.y <= bottomLimit + 1);
-    if (atHorizontalEdge || atVerticalEdge) showLimitNotice("canvasEdge");
+    if (event instanceof MouseEvent) {
+      const sides = getPanBoundarySides(viewport, canvasBounds, { x: event.movementX, y: event.movementY });
+      setPanBoundarySides(sides);
+      if (sides.length) showLimitNotice("canvasEdge");
+    }
   }
 
   useEffect(() => {
@@ -967,7 +969,16 @@ function GraphCanvasInner({ synthesim, onEdgeCurveChange, viewportBoundsRef, nod
   const boundaryMessage = dragBoundarySides.length ? `${dragBoundarySides.map((side) => `${side[0].toUpperCase()}${side.slice(1)}`).join(" + ")} edge reached` : null;
 
   return (
-    <div ref={canvasRef} className={`studio-canvas ${isFullscreen ? "is-fullscreen" : ""}`} aria-label="Model canvas" onMouseMove={handlePointerMove} onMouseLeave={handlePointerLeave}>
+    <div ref={canvasRef} className={`studio-canvas ${isFullscreen ? "is-fullscreen" : ""}`} aria-label="Model canvas" onMouseMove={handlePointerMove} onMouseLeave={handlePointerLeave} onWheelCapture={event => {
+      if (event.ctrlKey || event.metaKey || (event.target instanceof Element && event.target.closest(".nowheel, input, textarea, [contenteditable=true]"))) return;
+      const bounds = canvasRef.current?.getBoundingClientRect();
+      if (!bounds) return;
+      const factor = event.deltaMode === 1 ? 20 : 1;
+      const sides = getPanBoundarySides(getViewport(), bounds, { x: -event.deltaX * factor * .5, y: -event.deltaY * factor * .5 });
+      setPanBoundarySides(sides);
+      if (sides.length) showLimitNotice("canvasEdge");
+    }}>
+      {panBoundarySides.length ? <div className="canvas-pan-boundary" aria-hidden="true">{panBoundarySides.map(side => <span key={side} className={`canvas-pan-boundary--${side}`} />)}</div> : null}
       <ReactFlow
         nodes={canvasNodes}
         edges={flowEdges}

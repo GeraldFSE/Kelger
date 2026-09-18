@@ -5,7 +5,7 @@ import { AuthGate } from "@/components/auth/auth-gate";
 import { requireStudioAdmin } from "@/lib/admin-server";
 
 export const metadata: Metadata = {
-  title: "UX analytics | Nodal",
+  title: "UX analytics | Kelger",
   description: "Review consented modelling activity for the user-experience pilot.",
 };
 

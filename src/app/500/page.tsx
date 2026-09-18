@@ -6,7 +6,7 @@ export default function ServerErrorPage() {
       code="500"
       label="Unexpected error"
       title="Something went wrong."
-      message="Nodal could not finish loading this page. Try again, or return to the studio."
+      message="Kelger could not finish loading this page. Try again, or return to the studio."
     />
   );
 }

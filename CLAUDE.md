@@ -4,6 +4,8 @@ Start with `AGENTS.md`, then read the relevant sections of `PRD.md` and `design.
 
 ## Mission
 
+The app is named **Kelger**. Use that name in UI, metadata and exports. Retain legacy storage keys, realtime channels and backend identifiers so saved projects and chats remain compatible.
+
 Build a clear UTC2704 experience: a public landing site at `/` that explains the UX pilot, a calm, dependable Studio at `/studio` for constructing CLDs and SFDs, and an admin console at `/admin` for reviewing projects and UX study operations. There are no AI-access groups or learning-outcome comparisons.
 
 The landing site is narrative and public. The Studio is the learner product. Account analytics is a read-only learner summary, while the admin console and admin analytics are separate research-operations surfaces. Keep their layouts, loading behavior, and responsibilities distinct even though they share brand tokens and navigation. The signed-in avatar is the single global account menu; avoid duplicate top-level account links.

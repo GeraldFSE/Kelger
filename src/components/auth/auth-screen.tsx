@@ -87,9 +87,9 @@ export function AuthScreen() {
   return (
     <main className="auth-shell">
       <header className="auth-header">
-        <Link className="brand-lockup" href="/" aria-label="Nodal home">
+        <Link className="brand-lockup" href="/" aria-label="Kelger home">
           <span className="brand-mark" aria-hidden="true"><BrandMark /></span>
-          <span className="brand-kicker">NODAL</span>
+          <span className="brand-kicker">KELGER</span>
         </Link>
         <Link className="nav-text-link" href="/">Back home</Link>
       </header>

@@ -204,7 +204,7 @@ export function AdminConsole() {
 
       </main>
       <footer className="site-footer studio-dashboard-footer">
-        <span>Study administration · Nodal</span>
+        <span>Study administration · Kelger</span>
         <span>Conditions are kept consistent and inspectable</span>
       </footer>
     </div>

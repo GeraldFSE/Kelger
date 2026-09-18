@@ -1,8 +1,8 @@
-# UTC2704 Nodal User-Experience Pilot — Product Requirements Document
+# UTC2704 Kelger User-Experience Pilot — Product Requirements Document
 
 **Status:** Draft v3 — revised research direction; protocol awaiting supervisor approval
 
-**Product:** Simfella Learning Studio / Nodal
+**Product:** Kelger
 
 **Team:** Three members
 **Focus:** Usability and user experience of systems modelling, not learning outcomes
@@ -19,7 +19,7 @@ The proposal, recruitment details, instruments and analysis plan require supervi
 
 ## 2. Draft research question and motivation
 
-> How usable and satisfactory is Nodal for creating, editing and simulating systems models, and where do users encounter friction?
+> How usable and satisfactory is Kelger for creating, editing and simulating systems models, and where do users encounter friction?
 
 When the assistant is enabled for everyone, the evaluation may also examine whether its responses are understandable, relevant and useful within the workflow. This is a usability question, not a causal claim about learning improvement or AI superiority.
 

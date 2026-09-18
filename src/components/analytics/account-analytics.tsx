@@ -32,9 +32,9 @@ export function AccountAnalytics() {
   return (
     <main className="account-shell analytics-shell">
       <header className="account-header">
-        <Link className="brand-lockup" href="/" aria-label="Nodal home">
+        <Link className="brand-lockup" href="/" aria-label="Kelger home">
           <span className="brand-mark" aria-hidden="true"><BrandMark /></span>
-          <span className="brand-kicker">NODAL</span>
+          <span className="brand-kicker">KELGER</span>
         </Link>
         <div className="account-header-links">
           <AccountTabs active="analytics" />

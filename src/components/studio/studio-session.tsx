@@ -11,6 +11,7 @@ import { toast } from "sonner";
 
 import { useAuth } from "@/app/providers";
 import { PresenceAvatarGlyph } from "@/components/presence-avatar";
+import { displayCollaborators } from "@/lib/presence-identity";
 import { UserMenu } from "@/components/site-nav";
 import { AssistantPanel, type GuideTurn } from "@/components/studio/assistant-panel";
 import { flowIdFromValve, GraphCanvas } from "@/components/studio/graph-canvas";
@@ -295,7 +296,6 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   const [helpOpen, setHelpOpen] = useState(false);
   const [privacy, setPrivacy] = useState<SessionPrivacy>(() => cloudProject?.privacy ?? (sharedAccess ? "shared" : readSessionPrivacy(sessionId)));
   const [studyCondition, setStudyCondition] = useState(() => getStudyCondition(sessionId, user?.id));
-  const [researchConsent, setResearchConsent] = useState(cloudProject?.researchConsent ?? false);
   const [guideThread, setGuideThread] = useState<GuideTurn[]>([]);
   const guidanceHistoryRef = useRef<GuideChatTurn[]>([]);
   const [workingHistory, setWorkingHistory] = useState<GuideChatTurn[]>([]);
@@ -311,7 +311,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   const simulationTimerRef = useRef<number | null>(null);
   const interventionAbortRef = useRef<AbortController | null>(null);
   const participantsSignatureRef = useRef("");
-  const { nodes, edges, revision, title: sessionTitle, members, cursors, recentChanges, addNode, addEdge, moveNodes, formatNodes: formatSessionNodes, updateNode, updateEdge, updateTitle, updateCursor, deleteNodes, deleteEdges, saveState, cloudError, importSnapshot, canUndo, canRedo, undo, redo } = useCollaborativeSession(sessionId, emptyNodes, emptyEdges, privacy, cloudProject);
+  const { nodes, edges, revision, title: sessionTitle, members, cursors, recentChanges, addNode, addEdge, moveNodes, formatNodes: formatSessionNodes, updateNode, updateEdge, updateTitle, updateCursor, deleteNodes, deleteEdges, saveState, cloudError, importSnapshot, canUndo, canRedo, undo, redo } = useCollaborativeSession(sessionId, emptyNodes, emptyEdges, privacy, cloudProject, user?.id);
   /** The unit of time for unit suggestions: chosen at creation, else whatever the model already uses. */
   const modelTimeUnit = simulationSettings.timeUnit ?? inferModelTimeUnit(nodes, edges) ?? DEFAULT_MODEL_SETTINGS.timeUnit;
   const sessionCreator = useMemo<SessionPerson | undefined>(() => user ? { id: user.id, name: user.name, email: user.email, avatar: user.avatar, color: user.color } : undefined, [user]);
@@ -656,7 +656,6 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     const refresh = () => void loadCloudProject(sessionId).then((p) => {
       if (!active) return;
       setStudyCondition(getStudyCondition(sessionId));
-      setResearchConsent(p.researchConsent);
     }).catch(() => {});
     const stop = watchCloud(`studio:${sessionId}`, "project_changed", refresh, () => {});
     return () => { active = false; stop(); };
@@ -666,7 +665,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
 
   const exportModel = useCallback(() => {
     const file = createSessionFile(sessionId, sessionTitle, nodes, edges);
-    downloadJson(`nodal-${safeTitle}.json`, file);
+    downloadJson(`kelger-${safeTitle}.json`, file);
     announce(`Exported ${nodes.length} ${nodes.length === 1 ? "node" : "nodes"} as JSON`);
   }, [announce, edges, nodes, safeTitle, sessionId, sessionTitle]);
 
@@ -689,7 +688,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
       announce("No assistant turns recorded for this project yet");
       return;
     }
-    downloadJson(`nodal-${safeTitle}-assistant-trace.json`, trace);
+    downloadJson(`kelger-${safeTitle}-assistant-trace.json`, trace);
     announce(`Exported ${trace.entryCount} assistant ${trace.entryCount === 1 ? "turn" : "turns"} as JSON`);
   }, [announce, safeTitle, sessionId]);
 
@@ -1399,10 +1398,6 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" side="bottom" aria-label="Studio menu">
-              {cloudProject?.isOwner ? <DropdownMenuItem onSelect={() => {
-                if (!researchConsent && !window.confirm("Allow this project's model-change counts, simulation error counts, help-request counts and scored assessments to be used for the study? Chat text is not collected. You can stop new collection here at any time; existing records remain until you request removal.")) return;
-                void configureCloudProject(sessionId, { research_consent: !researchConsent }).then(() => { setResearchConsent(!researchConsent); toast.success(researchConsent ? "New study collection stopped" : "Study collection enabled"); }).catch(() => toast.error("Consent could not be saved."));
-              }}>{researchConsent ? "Stop study data collection" : "Allow study data collection…"}</DropdownMenuItem> : null}
               {cloudProject && !cloudProject.canEdit ? <DropdownMenuItem disabled>Read-only admin inspection</DropdownMenuItem> : null}
               <DropdownMenuItem asChild>
                 <Link href="/studio">Back to dashboard</Link>
@@ -1497,7 +1492,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
               <span className="t-tt" id="studio-tooltip-redo" role="tooltip"><span>Redo</span><Kbd className="tooltip-kbd">⇧ ⌘ Z / ⌘ Y</Kbd></span>
             </span>
           </div>
-          <PresenceStack members={members} />
+          <PresenceStack members={displayCollaborators(members, user)} />
           {issuesAvailable ? (
             <span className="t-tt-wrap">
               <Button type="button" variant="ghost" size="sm" className={cn("studio-issues-button t-tt-trigger", errorCount > 0 && "has-errors")} onClick={openIssues} aria-label={`Open issues: ${diagnostics.length} ${diagnostics.length === 1 ? "issue" : "issues"}, ${errorCount} ${errorCount === 1 ? "error" : "errors"}`} aria-describedby="studio-tooltip-issues" aria-pressed={panelOpen && effectiveContextPanel === "issues"}>
@@ -1584,7 +1579,6 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
         {panelOpen && (effectiveContextPanel !== "inspector" || Boolean(inspectableNode) || Boolean(selectedEdge)) ? (
             <ContextPanelShell
               effectiveContextPanel={effectiveContextPanel}
-              issueCount={diagnostics.length}
             anchored={effectiveContextPanel === "inspector" && Boolean(inspectableNode)}
             anchor={inspectorAnchor}
             anchorId={inspectableNode?.id}
@@ -1596,7 +1590,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
           </ContextPanelShell>
         ) : null}
         {assistantPanelIsOpen ? (
-          <ContextPanelShell effectiveContextPanel="assistant" issueCount={0} anchored={false} anchor={null} onClose={() => setAssistantOpen(false)}>
+          <ContextPanelShell effectiveContextPanel="assistant" anchored={false} anchor={null} onClose={() => setAssistantOpen(false)}>
             <AssistantPanel onDeleteChat={deleteChat} thread={guideThread} contextRequest={{ sessionId, condition: studyCondition, trigger: "request", modelRevision: revision, taskStage: "modelling", learnerPrediction, history: workingHistory, ...conversationMemory, nodes, edges, simulationRuns: simulationRuns.slice(-6).map(toSimulationRunSummary) }} historyReady={loadedHistoryKey === `${sessionId}:${studyCondition}`} loading={interventionLoading} compacting={compacting} error={interventionError} onRequest={requestIntervention} nodes={nodes} highlightedNodes={liveHighlight?.source === "guide" ? highlightedNodes : emptyNodes} highlightedEdges={liveHighlight?.source === "guide" ? highlightedEdges : emptyEdges} onFocusHighlight={focusHighlight} onClearHighlight={clearHighlight} onRemoveHighlight={removeHighlight} />
           </ContextPanelShell>
         ) : null}
@@ -2265,7 +2259,6 @@ function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, sim
 
 function PresenceStack({ members }: { members: Collaborator[] }) {
   const rootRef = useRef<HTMLDivElement>(null);
-  const otherMembers = members.filter((member) => !member.isSelf);
 
   function setShifts(activeIdx: number | null, phase: "in" | "out") {
     if (!rootRef.current) return;
@@ -2297,19 +2290,20 @@ function PresenceStack({ members }: { members: Collaborator[] }) {
     return <PresenceAvatarGlyph avatar={member.avatar ?? "person"} />;
   }
 
-  if (!otherMembers.length) return null;
+  if (!members.length) return null;
 
   return (
     <div className="connected-people" aria-label={`${members.length} connected ${members.length === 1 ? "person" : "people"}`}>
       <span className="connected-people-copy"><span>Connected</span><strong>{members.length}</strong></span>
       <div className="t-avatar-group connected-people-stack" ref={rootRef} onMouseLeave={() => setShifts(null, "out")}>
-        {otherMembers.map((member, index) => (
+        {members.map((member, index) => (
           <span
             className={`t-avatar presence-avatar${member.isSelf ? " presence-avatar--self" : ""}`}
             key={member.id}
             style={{ backgroundColor: member.color, color: getPresenceTextColor(member.color) }}
             onMouseEnter={() => setShifts(index, "in")}
             role="img"
+            tabIndex={0}
             aria-label={member.isSelf ? `${member.label} (you)` : member.label}
           >
             {avatarGlyph(member)}
@@ -2323,7 +2317,7 @@ function PresenceStack({ members }: { members: Collaborator[] }) {
 
 type PanelPlacement = "right" | "left" | "above" | "below";
 
-function ContextPanelShell({ effectiveContextPanel, issueCount, anchored, anchor, anchorId, onClose, children }: { effectiveContextPanel: ContextPanel; issueCount: number; anchored: boolean; anchor: NodeScreenRect | null; anchorId?: string; onClose: () => void; children: ReactNode }) {
+function ContextPanelShell({ effectiveContextPanel, anchored, anchor, anchorId, onClose, children }: { effectiveContextPanel: ContextPanel; anchored: boolean; anchor: NodeScreenRect | null; anchorId?: string; onClose: () => void; children: ReactNode }) {
   const panelRef = useRef<HTMLElement>(null);
   const [layout, setLayout] = useState<{ placement: PanelPlacement; style: CSSProperties }>(() => ({
     placement: "right",
@@ -2438,7 +2432,6 @@ function ContextPanelShell({ effectiveContextPanel, issueCount, anchored, anchor
   }, [anchored, reposition]);
 
   const panelTitle = effectiveContextPanel === "assistant" ? "Assistant" : effectiveContextPanel === "issues" ? "Issues" : "Inspector";
-  const panelEyebrow = effectiveContextPanel === "issues" ? `${issueCount} ${issueCount === 1 ? "item" : "items"}` : "";
 
   return (
     <aside
@@ -2452,10 +2445,9 @@ function ContextPanelShell({ effectiveContextPanel, issueCount, anchored, anchor
       <div className="studio-context-header">
         <div className={cn("context-panel-heading", effectiveContextPanel === "assistant" && "context-panel-heading--assistant")}>
           {effectiveContextPanel === "assistant" ? <Sparkles className="context-panel-heading-icon" aria-hidden="true" size={17} strokeWidth={1.8} /> : null}
-          {panelEyebrow ? <span className="eyebrow">{panelEyebrow}</span> : null}
           <strong>{panelTitle}</strong>
         </div>
-        <Button type="button" variant="ghost" size={effectiveContextPanel === "assistant" ? "icon" : "sm"} className="context-close-button" aria-label="Close context panel" onClick={onClose}>{effectiveContextPanel === "assistant" ? <X aria-hidden="true" size={17} strokeWidth={1.7} /> : "Close"}</Button>
+        <Button type="button" variant="ghost" size={effectiveContextPanel === "inspector" ? "sm" : "icon"} className="context-close-button" aria-label={`Close ${panelTitle.toLowerCase()} panel`} onClick={onClose}>{effectiveContextPanel === "inspector" ? "Close" : <X aria-hidden="true" size={17} strokeWidth={1.7} />}</Button>
       </div>
       <div className="context-body" data-panel={effectiveContextPanel}>{children}</div>
     </aside>
@@ -2653,7 +2645,7 @@ function IssuesPanel({ diagnostics, onFocus }: { diagnostics: Diagnostic[]; onFo
   if (!diagnostics.length) {
     return (
       <div className="issues-panel">
-        <div className="panel-intro"><Badge tone="neutral">Clear</Badge><h2>No open issues</h2><p>Every element is named, connected, and has what it needs. Run Simulate to check behaviour over time.</p></div>
+        <div className="panel-intro"><h2>No open issues</h2><p>No issues detected in the current model. Run a simulation to check its behaviour over time.</p></div>
       </div>
     );
   }

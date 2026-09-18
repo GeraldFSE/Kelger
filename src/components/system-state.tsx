@@ -16,9 +16,9 @@ export function SystemState({ code, label, title, message, actions }: SystemStat
   return (
     <div className="system-state-shell">
       <header className="system-state-header">
-        <Link className="brand-lockup" href="/" aria-label="Nodal home">
+        <Link className="brand-lockup" href="/" aria-label="Kelger home">
           <span className="brand-mark" aria-hidden="true"><BrandMark /></span>
-          <span className="brand-kicker">NODAL</span>
+          <span className="brand-kicker">KELGER</span>
         </Link>
         <span className="system-state-index">{code}</span>
       </header>
@@ -39,7 +39,7 @@ export function SystemState({ code, label, title, message, actions }: SystemStat
         </div>
       </main>
       <footer className="system-state-footer">
-        <span>Nodal · Systems Thinking</span>
+        <span>Kelger · Systems Thinking</span>
         <span>Quiet tools for visible systems</span>
       </footer>
     </div>

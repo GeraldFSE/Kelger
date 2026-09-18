@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { requireStudioAdmin } from "@/lib/admin-server";
 
 export const metadata: Metadata = {
-  title: "Account analytics | Nodal",
+  title: "Account analytics | Kelger",
   description: "Review local project and modelling activity.",
 };
 

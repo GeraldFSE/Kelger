@@ -4,8 +4,8 @@ import { Suspense } from "react";
 import { ResetPasswordScreen } from "@/components/auth/reset-password-screen";
 
 export const metadata: Metadata = {
-  title: "Reset password | Nodal",
-  description: "Set a new password for your Nodal account.",
+  title: "Reset password | Kelger",
+  description: "Set a new password for your Kelger account.",
 };
 
 export default function ResetPasswordPage() {

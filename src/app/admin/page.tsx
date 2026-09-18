@@ -3,7 +3,7 @@ import { ResearchConsole } from "@/components/admin/research-console";
 import { requireStudioAdmin } from "@/lib/admin-server";
 
 export const metadata = {
-  title: "Admin | Nodal",
+  title: "Admin | Kelger",
   description: "Manage projects and the user-experience pilot.",
 };
 

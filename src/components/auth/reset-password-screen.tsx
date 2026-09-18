@@ -44,9 +44,9 @@ export function ResetPasswordScreen() {
   return (
     <main className="auth-shell">
       <header className="auth-header">
-        <Link className="brand-lockup" href="/" aria-label="Nodal home">
+        <Link className="brand-lockup" href="/" aria-label="Kelger home">
           <span className="brand-mark" aria-hidden="true"><BrandMark /></span>
-          <span className="brand-kicker">NODAL</span>
+          <span className="brand-kicker">KELGER</span>
         </Link>
         <Link className="nav-text-link" href="/sign-in">Back to sign in</Link>
       </header>
@@ -55,7 +55,7 @@ export function ResetPasswordScreen() {
         <div className="auth-card">
           <p className="eyebrow">Account access</p>
           <h1>Set a new password</h1>
-          <p className="auth-copy">Choose a new password for your Nodal account.</p>
+          <p className="auth-copy">Choose a new password for your Kelger account.</p>
 
           <form className="auth-form" onSubmit={(event) => void handleSubmit(event)}>
             <div className="auth-field">

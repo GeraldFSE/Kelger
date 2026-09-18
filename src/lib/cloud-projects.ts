@@ -1,6 +1,18 @@
 import type { GraphNode, GraphEdge } from "@/lib/demo-model";
 import type { StudyCondition } from "@/lib/study-environments";
 import { getInsForgeBrowserClient } from "@/lib/insforge-browser";
+import type { PreviewNode, PreviewEdge, ProjectPreview } from "@/lib/project-preview";
+
+/** Bounded thumbnail reads: no equations, chat, or full model documents. RLS applies. */
+export async function loadProjectPreview(id: string): Promise<ProjectPreview> {
+  const db = cloudClient().database;
+  const [nodes, edges] = await Promise.all([
+    db.from("studio_nodes").select("id,label:data->>label,kind:data->>kind,x:data->x,y:data->y").eq("session_id", id).order("id").limit(41),
+    db.from("studio_edges").select("id,from_node_id,to_node_id").eq("session_id", id).order("id").limit(121),
+  ]);
+  if (nodes.error || edges.error) throw new Error(nodes.error?.message || edges.error?.message || "Preview unavailable");
+  return { nodes: (nodes.data as PreviewNode[]).slice(0, 40), edges: (edges.data as PreviewEdge[]).slice(0, 120), partial: nodes.data.length > 40 || edges.data.length > 120 };
+}
 
 export type CloudProject = {
   sessionId: string; title: string; revision: number; updatedAt: string;

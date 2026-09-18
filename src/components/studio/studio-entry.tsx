@@ -3,12 +3,13 @@
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "@bprogress/next/app";
-import { MoreHorizontal } from "lucide-react";
+import { Globe, Lock, MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
 
 import { useAuth } from "@/app/providers";
 import { useAdminAccess } from "@/lib/admin-access";
 import { CloudProjectList } from "@/components/studio/cloud-project-list";
+import { ProjectCreator } from "@/components/studio/project-creator";
 import { createCloudProject } from "@/lib/cloud-projects";
 import { SiteNav } from "@/components/site-nav";
 import { Badge } from "@/components/ui/badge";
@@ -132,6 +133,7 @@ function SessionCard({ session, onPrivacyChange, onDelete }: { session: LocalSes
           </div>
           <div className="session-card-heading-actions">
             <Badge className="session-card-privacy project-badge" tone="neutral">
+              {isShared ? <Globe size={12} aria-hidden="true" /> : <Lock size={12} aria-hidden="true" />}
               {isShared ? "Shared" : "Private"}
             </Badge>
             <DropdownMenu>
@@ -155,9 +157,7 @@ function SessionCard({ session, onPrivacyChange, onDelete }: { session: LocalSes
             </DropdownMenu>
           </div>
         </div>
-        <p className="session-card-creator">
-          {session.createdBy?.name?.trim() ? <>Created by <span>{session.createdBy.name}</span></> : "Creator not recorded"}
-        </p>
+        <ProjectCreator creator={session.createdBy} />
         <div className="session-card-meta">
           <span>{session.nodeCount} {session.nodeCount === 1 ? "node" : "nodes"}</span>
           <span className="session-card-meta-dot" />
@@ -328,7 +328,7 @@ export function StudioEntry() {
         </DialogContent>
       </Dialog>
       <footer className="site-footer studio-dashboard-footer">
-        <span>Nodal · Systems Thinking education</span>
+        <span>Kelger · Systems Thinking education</span>
         {isAdmin ? <span className="studio-dashboard-footer-links"><Link href="/admin">Admin console</Link></span> : null}
       </footer>
     </div>

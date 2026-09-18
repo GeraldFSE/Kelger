@@ -1,4 +1,4 @@
-# Nodal architecture
+# Kelger architecture
 
 This document shows the intended product shape behind the current prototype. A newly created project starts with an empty graph and works offline: the browser keeps its snapshot in `localStorage` and same-origin tabs exchange operations with `BroadcastChannel`. The planned durable path uses normalized, project-scoped node and edge rows with idempotent operations; see [Scalable model persistence](./persistence.md). The InsForge boundary is deliberately kept small so realtime persistence, auth, and study instrumentation can be added without redesigning the canvas.
 
