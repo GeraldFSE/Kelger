@@ -1099,6 +1099,80 @@ button {
 .simulation-panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
 .simulation-panel-head h2 { margin-top: .28rem; font-size: 1.05rem; font-weight: 650; letter-spacing: -.04em; }
 .simulation-panel-intro { max-width: 220px; margin: .42rem 0 0; color: #777; font-size: .68rem; line-height: 1.45; }
+:root {
+  --acc-expand: 250ms;
+  --acc-collapse: 250ms;
+  --acc-chevron: 250ms;
+  --acc-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+.t-acc-panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--acc-collapse) var(--acc-ease);
+}
+.t-acc[data-open="true"] .t-acc-panel {
+  grid-template-rows: 1fr;
+  transition: grid-template-rows var(--acc-expand) var(--acc-ease);
+}
+.t-acc-panel-inner {
+  overflow: hidden;
+  opacity: 0;
+  filter: blur(2px);
+  transition:
+    opacity var(--acc-collapse) var(--acc-ease),
+    filter var(--acc-collapse) var(--acc-ease);
+}
+.t-acc[data-open="true"] .t-acc-panel-inner {
+  opacity: 1;
+  filter: blur(0);
+  transition:
+    opacity var(--acc-expand) var(--acc-ease),
+    filter var(--acc-expand) var(--acc-ease);
+}
+.t-acc-chevron {
+  display: inline-flex;
+  transform: scaleY(1);
+  transform-origin: center;
+  transition: transform var(--acc-chevron) var(--acc-ease);
+}
+.t-acc-chevron path { vector-effect: non-scaling-stroke; }
+.t-acc[data-open="true"] .t-acc-chevron { transform: scaleY(-1); }
+@media (prefers-reduced-motion: reduce) {
+  .t-acc-panel, .t-acc-panel-inner, .t-acc-chevron { transition: none !important; }
+}
+.simulation-section { border-top: 0; }
+.simulation-section ~ .simulation-section { border-top: 1px solid var(--mist); }
+.simulation-section-title { margin: 0; }
+.simulation-section .t-acc-head { width: 100%; height: 52px; justify-content: space-between; padding: 0 8px; border-radius: 6px; color: var(--ink); font-size: .875rem; }
+.simulation-section-content { display: grid; gap: 16px; padding: 4px 8px 20px; }
+.simulation-section-content > .simulation-settings,
+.simulation-section-content > .simulation-variation-panel,
+.simulation-section-content > .simulation-playback { display: grid; gap: 16px; margin: 0; padding: 0; border: 0; background: transparent; }
+.simulation-section .simulation-variation-heading,
+.simulation-section .simulation-results-heading { display: none; }
+.simulation-section .simulation-section-copy,
+.simulation-section .simulation-control-note,
+.simulation-section .simulation-settings-help { margin: 0; color: var(--graphite); font-size: .75rem; line-height: 1.5; }
+.simulation-section .simulation-settings-grid,
+.simulation-section .simulation-variation-row,
+.simulation-section .simulation-stats,
+.simulation-section .simulation-settings-checkbox { margin: 0; gap: 12px; }
+.simulation-section .simulation-settings-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.simulation-section .simulation-settings-button { grid-column: 1 / -1; justify-self: end; }
+.simulation-section .simulation-variation-control,
+.simulation-section .simulation-settings-field { display: grid; gap: 8px; }
+.simulation-section label { margin: 0; font-size: .75rem; }
+.simulation-section .button:not(.t-acc-head) { height: 36px; min-height: 36px; padding-inline: 12px; font-size: .8125rem; border-radius: 8px; gap: 8px; }
+.simulation-section .simulation-playback-icon-button { width: 36px; padding: 0 !important; }
+.simulation-section .simulation-playback-actions { gap: 8px; flex-wrap: wrap; }
+.simulation-section-content > .button { justify-self: start; }
+.simulation-section input:not([type="checkbox"]):not([type="range"]),
+.simulation-section select { min-width: 0; height: 36px; font-size: .8125rem; }
+@media (max-width: 480px) {
+  .simulation-section .simulation-settings-grid,
+  .simulation-section .simulation-variation-row { grid-template-columns: minmax(0, 1fr); }
+  .simulation-section .simulation-playback-head { flex-wrap: wrap; }
+}
 .simulation-section-copy { margin: .45rem 0 0; color: #777; font-size: .66rem; line-height: 1.45; }
 .simulation-results-heading { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-top: 1rem; padding-top: .8rem; border-top: 1px solid #ededed; color: #999; font-family: var(--font-utility), monospace; font-size: .54rem; text-transform: uppercase; }
 .simulation-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: .45rem; margin-top: 1rem; }
@@ -3060,6 +3134,21 @@ button {
   scrollbar-color: #c9c9c9 transparent;
 }
 .inspector-panel { min-width: 0; }
+.inspector-panel .equation-editor { gap: 16px; }
+.inspector-panel .equation-editor-row { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.inspector-panel .equation-editor-row-label { padding-top: 0; color: var(--graphite); font-size: .75rem; }
+.inspector-panel .equation-editor-body { grid-template-columns: minmax(0, 1fr); gap: 16px; margin: 0; padding: 0; border: 0; background: transparent; }
+.inspector-panel .equation-editor-main { align-content: start; gap: 8px; }
+.inspector-panel .equation-editor-input { width: 100%; min-height: 80px; padding: 10px 12px; font-size: .8125rem; line-height: 1.5; }
+.inspector-panel .inspector-field-help { margin-top: 4px; color: var(--graphite); font-size: .75rem; line-height: 1.5; }
+.inspector-panel .equation-editor-initial { margin-top: 4px; padding-top: 12px; gap: 8px; }
+.inspector-panel .equation-editor-initial label { color: var(--graphite); font-size: .75rem; }
+.inspector-panel .equation-editor-causes { padding: 12px 0 0; border-top: 1px solid var(--mist); gap: 8px; }
+.inspector-panel .equation-editor-causes-title { color: var(--graphite); font-size: .75rem; }
+.inspector-panel .equation-editor-causes ul { gap: 4px; }
+.inspector-panel .equation-editor-causes li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; }
+.inspector-panel .equation-editor-cause { padding: 4px 0; font-size: .75rem; }
+.inspector-panel .equation-editor-causes li small { color: var(--graphite); font-size: .6875rem; }
 .inspector-panel .inspector-head .eyebrow { display: none; }
 .inspector-panel .inspector-head h2 { margin: 0; line-height: 1.4; overflow-wrap: anywhere; }
 .inspector-panel .inspector-detail { margin: 8px 0 16px; line-height: 1.55; }

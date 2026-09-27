@@ -19,6 +19,7 @@ import { AssistantPanel, type GuideTurn } from "@/components/studio/assistant-pa
 import { flowIdFromValve, GraphCanvas } from "@/components/studio/graph-canvas";
 import { SensitivityTornado } from "@/components/studio/sensitivity-tornado";
 import { SimulationChart } from "@/components/studio/simulation-chart";
+import { SimulationSection } from "@/components/studio/simulation-section";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -2157,14 +2158,12 @@ function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, sim
         </div>
           ) : null}
           {result.warnings.length ? (
-        <div className="simulation-message simulation-message--warning" role="status">
-          <strong>Model notes</strong>
-          {result.warnings.slice(0, 3).map((warning) => <span key={warning}>{warning}</span>)}
-          {result.warnings.length > 3 ? <span>+ {result.warnings.length - 3} more note{result.warnings.length - 3 === 1 ? "" : "s"}</span> : null}
-        </div>
+        <SimulationSection title={`Model notes (${result.warnings.length})`}>
+          {result.warnings.map((warning, index) => <p className="simulation-control-note" key={`${index}:${warning}`}>{warning}</p>)}
+        </SimulationSection>
           ) : null}
 
-          <div className="simulation-settings">
+          <SimulationSection title="Simulation settings"><div className="simulation-settings">
             <div className="simulation-variation-heading"><span className="eyebrow">Model settings · time bounds</span><span>Up to {MAX_INTEGRATION_STEPS.toLocaleString("en-US")} steps</span></div>
             <p className="simulation-section-copy">Set the {isCausalLoop ? "replay window and interval" : "simulation window and update interval"} before you run. Comparisons use these same settings.</p>
             <div className="simulation-settings-grid">
@@ -2196,9 +2195,9 @@ function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, sim
               <span className="simulation-settings-help" id="simulation-saveper-help">SAVEPER always equals TIME STEP, so every integration step appears in the results.</span>
             </label>
             {settingsError ? <p className="simulation-settings-error" id="simulation-settings-help" role="alert">{settingsError}</p> : <p className="simulation-settings-help" id="simulation-settings-help">The current run covers {formatter.format(result.points[0]?.time ?? 0)} to {formatter.format(result.points.at(-1)?.time ?? result.duration)} with a Δt of {formatter.format(result.timeStep)}.{isCausalLoop ? " This controls the replay pace." : " Integration method: Euler."}</p>}
-          </div>
+          </div></SimulationSection>
 
-          {canCompare ? <div className="simulation-variation-panel">
+          {canCompare ? <SimulationSection title="Compare runs"><div className="simulation-variation-panel">
         <div className="simulation-variation-heading"><span className="eyebrow">Explore changes</span><span>{chartRuns.length} {chartRuns.length === 1 ? "run" : "runs"}</span></div>
         <p className="simulation-section-copy">Change one input at a time to see how the stock level responds.</p>
         <div className="simulation-variation-row">
@@ -2236,9 +2235,9 @@ function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, sim
         </div>
         <p className="simulation-control-note">Postpones all flow effects by the selected time units. Add a delay parameter (for example “Delivery delay” used by DELAY3) to vary a delay inside the model instead.</p>
         </>}
-          </div> : null}
+          </div></SimulationSection> : null}
 
-          {canCompare ? <div className="simulation-variation-panel" id="simulation-sensitivity">
+          {canCompare ? <SimulationSection title="Sensitivity analysis"><div className="simulation-variation-panel" id="simulation-sensitivity">
         <div className="simulation-variation-heading"><span className="eyebrow">Sensitivity2All</span><span>{sensitivity && "rows" in sensitivity.result ? `${sensitivity.result.rows.length} constants` : "±10 % on every constant"}</span></div>
         <p className="simulation-section-copy">Finds the constants with the most impact on one variable: each is nudged −10 % and +10 %, the model is re-run, and the runs are compared with the base run.</p>
         <div className="simulation-variation-row">
@@ -2267,12 +2266,12 @@ function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, sim
             <SensitivityTornado result={sensitivity.result} display={sensitivityDisplay} hideZeros={sensitivityHideZeros} />
           </> : <p className="simulation-settings-error" role="alert">{sensitivity.result.errors[0]}</p>
         ) : <p className="simulation-control-note">Press the sensitivity button in the header, or Run sensitivity here, to build the tornado graph.</p>}
-          </div> : null}
+          </div></SimulationSection> : null}
 
 
           {canCompare || (isCausalLoop && canAnimate) ? (
         <>
-          {canCompare ? <>
+          {canCompare ? <SimulationSection title="Results and export">
           <div className="simulation-results-heading"><span className="eyebrow">Results</span><span>Stock level over time{primaryStockSeries?.units ? ` · ${primaryStockSeries.units}` : ""}</span></div>
           <div className="simulation-stats">
             <div><span>Starting level{primaryStockSeries?.units ? ` (${primaryStockSeries.units})` : ""}</span><strong>{formatter.format(result.initialUsers)}</strong></div>
@@ -2286,8 +2285,8 @@ function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, sim
           </div>
           <p className="simulation-control-note">The final sample is not necessarily a settled level. Peaks and oscillation are measured from saved samples.</p>
           <Button type="button" size="sm" variant="secondary" onClick={() => downloadJson("simulation-runs.json", createSimulationRunExport(runs))} disabled={!runs.length}>Export simulation runs</Button>
-          </> : null}
-          <div className="simulation-playback" aria-label="Simulation playback">
+          </SimulationSection> : null}
+          <SimulationSection title={isCausalLoop ? "Replay controls" : "Playback controls"}><div className="simulation-playback" aria-label="Simulation playback">
             <div className="simulation-playback-head">
               <div>
                 <span className="eyebrow">{isCausalLoop ? "Watch the replay" : "Watch the run"}</span>
@@ -2317,7 +2316,7 @@ function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, sim
               <Button type="button" size="sm" variant="secondary" onClick={() => seekPlayback(activePlaybackIndex + 1)} disabled={activePlaybackIndex === lastPlaybackIndex} aria-label="Next simulation step">→</Button>
             </div>
             <div className="simulation-playback-status"><span>{isCausalLoop ? `Influence: ${activePlaybackEdgeLabel} · ${activePlaybackPoint?.activeNodeIds?.length ?? 0} elements` : activePlaybackValue === undefined ? "No stock value" : `Stock ${formatter.format(activePlaybackValue)}${primaryStockSeries?.units ? ` ${primaryStockSeries.units}` : ""}`}</span><span>{activePlaybackIndex + 1} / {result.points.length} steps</span></div>
-          </div>
+          </div></SimulationSection>
           {canCompare ? <>
           <SimulationChart runs={chartRuns} playbackTime={activePlaybackPoint?.time ?? result.points.at(-1)?.time ?? 0} />
           {result.series.some((series) => series.kind === "flow") ? <div className="simulation-flow-summary"><span className="simulation-flow-summary-label">Rates at end</span>{result.series.filter((series) => series.kind === "flow").map((series) => <span key={series.id}><strong>{series.label}</strong> {formatter.format(series.values.at(-1) ?? 0)}{series.units ? ` ${series.units}` : ""}</span>)}</div> : null}
@@ -2610,7 +2609,7 @@ function EquationEditor({ idPrefix, name, nameLabel = "Variable name", hideName 
             </span> : null}
           </div>
           <Textarea ref={equationRef} id={`${idPrefix}-equation`} className="equation-editor-input" value={equation} placeholder={placeholder} rows={3} spellCheck={false} onChange={(event) => onEquationChange(event.target.value)} onBlur={onEquationCommit} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.blur(); } }} aria-describedby={`${idPrefix}-equation-help`} />
-          {prefix.endsWith("(") ? <span className="equation-editor-suffix" aria-hidden="true">)</span> : null}
+          {!equationLabel && prefix.endsWith("(") ? <span className="equation-editor-suffix" aria-hidden="true">)</span> : null}
           {equationIssues.length ? <p className="inspector-field-error" role="alert">{equationIssues[0]}</p> : null}
           <div id={`${idPrefix}-equation-help`} className="inspector-field-help">{equationHelp}</div>
           {children}
@@ -2697,15 +2696,16 @@ function InspectorPanel({ node, errors, unitIssues = [], equationIssues = [], un
             <UnitChoice id={`units-${node.id}`} value={unitsDraft} options={node.kind === "stock" ? mergeUnitOptions(stockUnitOptions(node, edges), projectQuantityOptions(nodes, edges)) : projectUnitOptions(nodes, edges)} placeholder={node.kind === "stock" ? "e.g. rabbit" : "e.g. people, dollars, people/day"} ariaLabel="Units" invalid={unitIssues.length > 0} describedBy={`units-help-${node.id}`} onChange={setUnitsDraft} onCommit={(value) => commitUnits(value)} />
             {unitIssues.length ? <p className="inspector-field-error" id={`units-help-${node.id}`} role="alert">{unitIssues[0]}</p>
               : unitSuggestion && !unitsDraft.trim() ? <p className="inspector-field-help" id={`units-help-${node.id}`}>{unitSuggestion.from.label?.trim() || "A connected flow"} is measured in “{unitSuggestion.from.units}”, so this stock is usually in {unitSuggestion.units}. <button type="button" className="edge-edit-link" onClick={() => commitUnits(unitSuggestion.units)}>Use {unitSuggestion.units}</button></p>
-              : <p className="inspector-field-help" id={`units-help-${node.id}`}>{node.kind === "stock" ? "What the stock counts, such as rabbit or dollars. Flows in and out use these units per time unit." : "Use kg/day for a rate, dmnl for a dimensionless value, and one time unit throughout."}</p>}
+              : <p className="inspector-field-help" id={`units-help-${node.id}`}>{node.kind === "stock" ? "What this stock measures, e.g. deer or dollars." : "Use kg/day for a rate or dmnl for a dimensionless value."}</p>}
           </>}
           prefix={node.kind === "stock" ? "= INTEG (" : "="}
+          equationLabel={node.kind === "stock" ? "Net rate" : "Equation"}
           equation={equationDraft}
           placeholder={node.kind === "stock" ? (structuralFlow || "inflow - outflow") : "10 or Demand * 0.2"}
           onEquationChange={setEquationDraft}
           onEquationCommit={commitEquation}
           equationHelp={node.kind === "stock"
-            ? (structuralFlow ? <>Leave empty to use the diagram’s flows: <code>{structuralFlow}</code>. Type an equation to define the net rate yourself.</> : "Connect flows to this stock, or type the net rate, such as births - deaths.")
+            ? (structuralFlow ? "Leave blank to use connected inflows minus outflows. Enter an equation to override." : "Connect flows or enter inflows minus outflows.")
             : "Reference other elements by name with underscores for spaces (order_rate), plus TIME, + − × ÷, and functions such as MIN, IF THEN ELSE, STEP, PULSE, DELAY3 or WITH LOOKUP."}
           equationIssues={equationIssues}
           causes={node.kind === "stock" ? stockCauses(node, nodes, edges) : node.kind === "variable" ? variableCauses({ ...node, equation: equationDraft }, nodes, edges) : equationCauses(equationDraft, nodes, edges)}
@@ -2713,7 +2713,7 @@ function InspectorPanel({ node, errors, unitIssues = [], equationIssues = [], un
         >
           {node.kind === "stock" ? (
             <div className="equation-editor-initial">
-              <label htmlFor={`initial-value-${node.id}`}>Initial Value</label>
+              <label htmlFor={`initial-value-${node.id}`}>Initial value{unitsDraft.trim() ? ` (${unitsDraft.trim()})` : ""}</label>
               <Input id={`initial-value-${node.id}`} type="number" inputMode="decimal" step="any" value={initialValueDraft} onChange={(event) => setInitialValueDraft(event.target.value)} onBlur={commitInitialValue} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); commitInitialValue(); event.currentTarget.blur(); } }} />
             </div>
           ) : null}

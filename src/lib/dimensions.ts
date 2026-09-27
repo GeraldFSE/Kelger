@@ -97,8 +97,7 @@ export function checkModelDimensions(nodes: GraphNode[], edges: GraphEdge[], tim
   const scalingActive = Boolean(normalizeTimeUnit(timeUnit)) && selectedTime !== "time";
   const offUnits = [...usedTimes].filter((t) => t !== selectedTime);
   if (offUnits.length && scalingActive) {
-    const factor = TIME_UNIT_SECONDS[selectedTime] / TIME_UNIT_SECONDS[offUnits[0]];
-    issues.push({ severity: "warning", message: `Some elements use ${offUnits.join(" and ")} while the model runs in ${selectedTime}s: rates are scaled ×${Number(factor.toPrecision(4))} where they change a stock and delay times ÷${Number(factor.toPrecision(4))}. Equations must still use one time unit each.`, nodeIds: [], linkIds: [] });
+    issues.push({ severity: "warning", message: `Some values use ${offUnits.map((unit) => `${unit}s`).join(" and ")}. Kelger converts stock-flow rates and delay times to ${selectedTime}s. Keep time units consistent within each equation.`, nodeIds: [], linkIds: [] });
   } else if (offUnits.length) {
     issues.push({ severity: "error", message: `Mixed time units: use ${selectedTime} consistently, or choose the model's time unit in the project settings so rates can be scaled.`, nodeIds: [], linkIds: [] });
   }
