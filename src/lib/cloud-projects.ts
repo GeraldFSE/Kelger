@@ -34,6 +34,10 @@ export async function cloudRpc<T>(name: string, args: Record<string, unknown> = 
   return data as T;
 }
 export const loadCloudProject = (id: string) => cloudRpc<CloudProject>("studio_load_project", { project_id: id });
+export async function deleteCloudProject(id: string) {
+  const deleted = await cloudRpc<boolean>("studio_delete_project", { project_id: id });
+  if (deleted !== true) throw new Error("Project deletion was not confirmed. Please try again.");
+}
 /** Tiny authorised probe: own-save invalidations do not download the graph. */
 export async function loadCloudRevision(id: string): Promise<number> {
   const { data, error } = await cloudClient().database.from("studio_projects").select("revision").eq("id", id).single();

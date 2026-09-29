@@ -5,13 +5,9 @@
 alter table public.studio_projects add column model_settings jsonb not null default '{}'::jsonb
   check (jsonb_typeof(model_settings) = 'object' and length(model_settings::text) <= 400);
 
-create or replace function public.studio_create_project(project_id text, project_title text, model_settings jsonb default '{}'::jsonb) returns text language plpgsql security definer
-set search_path = pg_catalog, public, pg_temp as $$
-begin
- if auth.uid() is null then raise exception 'Authentication required' using errcode='42501'; end if;
- insert into public.studio_projects(id,owner_id,title,model_settings) values(project_id,auth.uid(),project_title,coalesce(model_settings,'{}'::jsonb));
- return project_id;
-end $$;
+-- Preserve the existing two-argument creation RPC. The client saves time bounds
+-- through studio_configure_project; a defaulted three-argument overload would
+-- make existing creation calls ambiguous in PostgREST.
 
 create or replace function public.studio_load_project(project_id text) returns jsonb language plpgsql security definer
 set search_path = pg_catalog, public, pg_temp as $$

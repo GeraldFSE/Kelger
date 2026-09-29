@@ -16,6 +16,11 @@ export type SessionFile = {
 
 type ParsedSessionFile = Pick<SessionFile, "title" | "nodes" | "edges">;
 
+/** Import diagram content without renaming the destination project. */
+export function modelImportContent(currentTitle: string, imported: ParsedSessionFile): ParsedSessionFile {
+  return { title: currentTitle, nodes: imported.nodes, edges: imported.edges };
+}
+
 const NODE_KINDS = new Set<GraphNodeKind>(["variable", "stock", "flow", "cloud", "loop"]);
 const EDGE_KINDS = new Set<GraphEdgeKind>(["causal", "flow"]);
 const CONNECTION_STYLES = new Set<GraphConnectionStyle>(["smoothstep", "bezier", "straight"]);

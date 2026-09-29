@@ -1,6 +1,31 @@
 # Scalable model persistence
 
-The Studio's model is a bounded graph, but its persistence contract must not depend on rewriting a whole graph for every edit. The browser currently uses a versioned `localStorage` snapshot and `BroadcastChannel` fallback. When durable InsForge persistence is enabled, model entities should be stored as normalized rows and changes should be accepted as small, idempotent mutations.
+The Studio's model is a bounded graph, but its persistence contract must not depend on rewriting a whole graph for every edit. Cloud projects use normalized InsForge rows and small, idempotent operations. A versioned `localStorage` draft and `BroadcastChannel` remain the local fallback.
+
+## Cloud save scheduling
+
+- `cloud-save-buffer.ts` debounces moves, node/edge patches and title edits for
+  2 seconds, with a 5-second maximum buffering window. Network latency and any
+  preceding in-flight request can still delay acknowledgement.
+- Consecutive move batches combine by node ID, keeping each final position.
+  Consecutive patches combine only for the same entity and preserve explicit
+  field clears. Already-dispatched operations are never modified.
+- Adds, connections, deletes, formatting and whole-model replacements flush
+  earlier work and execute in order. There is no new bulk RPC or schema change:
+  distinct operations still use the existing serial operation RPC.
+- The optimistic local revision can advance more often than the server revision.
+  Writes use the last acknowledged server revision; reconciliation updates the
+  canvas after the queue drains. A replacement does not overwrite an unresolved
+  remote revision conflict.
+- “Saving” covers both buffered and in-flight work. Local recovery copies are
+  written before sending a batch and when leaving/hiding the page. Simulation
+  and the studio's back links flush and read the confirmed cloud model first.
+- Closing a tab with pending writes asks the browser to warn the user. Background
+  flushing is best-effort: a browser shutdown or lost network cannot guarantee a
+  completed upload. Save errors retain the existing export-draft recovery path.
+- Regression checks: `pnpm exec vitest run src/lib/cloud-save-buffer.test.ts
+  src/lib/cloud-sync.test.ts` (timing, coalescing, ordering, in-flight edits,
+  failure handling and revision conflicts).
 
 ## Storage contract
 

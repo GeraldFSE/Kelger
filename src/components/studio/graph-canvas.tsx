@@ -39,6 +39,8 @@ import { isPhysicalFlowConnection, MAX_ARROW_CURVE, type GraphEdge, type GraphNo
 import { CANVAS_HEIGHT, CANVAS_WIDTH, GRID_SIZE, getCanvasBoundarySides, getPanBoundarySides, snapCanvasPoint, type CanvasBoundarySide } from "@/lib/canvas";
 import { getPresenceTextColor, type RemoteCursor } from "@/lib/collaborative-session";
 import { getNodeLayout } from "@/lib/node-layout";
+import { getFlowLayout, getValveAdornment } from "@/lib/flow-layout";
+import { arrowWithClearance, curveAfterDrag } from "@/lib/arrow-curve";
 import { sparklinePoints, type SliderRange } from "@/lib/synthesim";
 import type { VisibleCanvasBounds } from "@/lib/node-placement";
 import { horizontalScrollDelta } from "@/lib/canvas-scroll";
@@ -49,6 +51,8 @@ type GraphCanvasProps = {
   edges: GraphEdge[];
   selectedId: string;
   onSelect: (id: string, position?: { x: number; y: number }) => void;
+  onFlowLabelSave?: (id: string, label: string) => void;
+  onFlowEditStart?: () => void;
   onNodeDoubleClick?: (id: string) => void;
   editingNodeId?: string;
   onNodeEditCancel?: (id: string) => void;
@@ -223,8 +227,8 @@ function SystemNode({ data, selected }: NodeProps<FlowNode>) {
       <Handle type="target" position={Position.Right} id="target-right" className="system-node-handle system-node-handle--auto" />
       <Handle type="target" position={Position.Bottom} id="target-bottom" className="system-node-handle system-node-handle--auto" />
       {graphNode.kind === "cloud" ? (
-        <svg className="graph-cloud-shape" viewBox="0 0 160 94" aria-hidden="true" focusable="false">
-          <path d="M24 72C14 72 8 66 8 57c0-9 7-16 16-16 4 0 8 1 11 3 3-15 15-26 31-26 12 0 23 6 29 16 4-5 11-8 19-8 14 0 25 11 26 24 7 0 12 5 12 12 0 6-5 10-12 10H24Z" />
+        <svg className="graph-cloud-shape" viewBox="0 0 112 56" aria-hidden="true" focusable="false">
+          <path d="M0 28C0 18 8 12 18 12C22 12 26 13 29 15C32 6 43 0 56 0C69 0 80 6 83 15C86 13 90 12 94 12C104 12 112 18 112 28C112 39 104 48 93 48H86C82 53 77 56 70 56H42C35 56 30 53 26 48H19C8 48 0 39 0 28Z" />
         </svg>
       ) : null}
       {data.isErrorHighlighted ? <span className="graph-node-error-tag" aria-hidden="true">Error</span> : null}
@@ -323,15 +327,6 @@ function Sparkline({ label, values, left, top }: { label: string; values: number
 export const VALVE_NODE_PREFIX = "valve:";
 export const valveNodeId = (edgeId: string) => `${VALVE_NODE_PREFIX}${edgeId}`;
 export const flowIdFromValve = (nodeId: string) => nodeId.startsWith(VALVE_NODE_PREFIX) ? nodeId.slice(VALVE_NODE_PREFIX.length) : null;
-/** The valve block is the glyph (30 × 22) plus the rate name beneath; the anchor adds this margin so an arrowhead stops just outside the text. */
-const VALVE_MARGIN = 14;
-const VALVE_BLOCK_HEIGHT = 44;
-/** Approximate width of the label (12 px monospace at ~7.3 px per character plus its padding). */
-function valveAnchorSize(label: string | undefined) {
-  const text = label?.trim() || "Flow";
-  const labelWidth = Math.round(text.length * 7.6) + 14;
-  return { width: Math.max(30, labelWidth) + VALVE_MARGIN * 2, height: VALVE_BLOCK_HEIGHT + VALVE_MARGIN * 2 };
-}
 
 function ValveNode({ width, height }: NodeProps<ValveFlowNode>) {
   return (
@@ -346,12 +341,12 @@ function ValveNode({ width, height }: NodeProps<ValveFlowNode>) {
 
 const nodeTypes = { system: SystemNode, valve: ValveNode };
 
-type FlowPipeEdgeData = { connectionStyle?: GraphEdge["connectionStyle"]; label?: string; polarity?: GraphEdge["polarity"]; stroke?: string; strokeWidth?: number; errorHighlighted?: boolean };
+type FlowPipeEdgeData = { isEditing?: boolean; name?: string; onRename?: (id: string, label?: string) => void; onStartRename?: (id: string) => void; layout?: ReturnType<typeof getFlowLayout>; connectionStyle?: GraphEdge["connectionStyle"]; label?: string; polarity?: GraphEdge["polarity"]; stroke?: string; strokeWidth?: number; errorHighlighted?: boolean };
 
 /**
  * Vensim-style flow: a hollow double-line pipe, an upright valve at the
  * midpoint with the rate name beneath it, and a filled arrowhead at the stock
- * or cloud it feeds. The path shape follows the arrow's connection style.
+ * or cloud it feeds. Shared geometry keeps causal targets on the same valve.
  */
 /** Filled arrowhead pointing into the target along the side its handle faces. */
 function flowArrowhead(x: number, y: number, side: Position, length = 18, width = 16) {
@@ -365,10 +360,25 @@ function flowArrowhead(x: number, y: number, side: Position, length = 18, width 
 }
 
 function FlowPipeEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data, selected }: EdgeProps<Edge<FlowPipeEdgeData>>) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const finished = useRef(false);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (data?.isEditing) { finished.current = false; inputRef.current?.focus(); inputRef.current?.select(); }
+  }, [data?.isEditing]);
+  function finishRename(save: boolean) {
+    if (finished.current) return;
+    finished.current = true;
+    data?.onRename?.(id, save ? (draft ?? data.name ?? "").trim() : undefined);
+    setDraft(null);
+  }
+  if (data?.layout) ({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition } = data.layout);
   const params = { sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition };
   // A pipe runs straight between the facing sides of its endpoints, as in Vensim; a stepped fallback keeps it readable when they are offset.
   const aligned = Math.abs(sourceX - targetX) < 1 || Math.abs(sourceY - targetY) < 1;
-  const [path, labelX, labelY] = aligned ? getStraightPath(params) : getSmoothStepPath({ ...params, borderRadius: 8 });
+  const [path, labelX, labelY] = data?.layout ? [data.layout.path, data.layout.x, data.layout.y] : aligned ? getStraightPath(params) : getSmoothStepPath({ ...params, borderRadius: 8 });
+  const valveHorizontal = data?.layout?.valveHorizontal ?? Math.abs(targetX - sourceX) >= Math.abs(targetY - sourceY);
+  const adornment = getValveAdornment(valveHorizontal);
   const stroke = data?.stroke ?? "#8a8a8a";
   const outer = data?.strokeWidth ?? 2;
   return (
@@ -381,17 +391,17 @@ function FlowPipeEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, 
         // The sign sits to the right of the arrowhead's midpoint (the head is 18 px long, tip at the target).
         const vertical = targetPosition === Position.Top || targetPosition === Position.Bottom;
         const back = targetPosition === Position.Top || targetPosition === Position.Left ? -1 : 1;
-        const midX = vertical ? targetX : targetX - back * 9;
-        const midY = vertical ? targetY - back * 9 : targetY;
+        const midX = vertical ? targetX : targetX + back * 9;
+        const midY = vertical ? targetY + back * 9 : targetY;
         // A horizontal pipe's right side is inside the target for a left-to-right flow, so lift the sign slightly there.
         const x = midX + 15;
         const y = vertical ? midY : midY - 12;
         return <text x={x} y={y} className="flow-polarity" textAnchor="middle" dominantBaseline="middle" fill={stroke} pointerEvents="none" aria-label={data.polarity === "+" ? "positive" : "negative"}>{data.polarity === "-" ? "−" : "+"}</text>;
       })() : null}
       <EdgeLabelRenderer>
-        <div className={`flow-valve ${selected ? "is-selected" : ""}`} style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }} aria-hidden="true">
+        <div className={`flow-valve ${selected ? "is-selected" : ""}`} style={{ width: valveHorizontal ? 22 : 30, height: valveHorizontal ? 30 : 22, transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}>
           {/* The valve's pinch is perpendicular to the pipe: an hourglass on a horizontal pipe, a bowtie on a vertical one. */}
-          {Math.abs(targetX - sourceX) >= Math.abs(targetY - sourceY) ? (
+          {valveHorizontal ? (
             <svg width="22" height="30" viewBox="0 0 22 30" focusable="false">
               <path d="M2 2 L11 15 L20 2 Z M2 28 L11 15 L20 28 Z" fill="#ffffff" stroke={stroke} strokeWidth={outer} strokeLinejoin="round" />
             </svg>
@@ -400,7 +410,7 @@ function FlowPipeEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, 
               <path d="M2 2 L15 11 L2 20 Z M28 2 L15 11 L28 20 Z" fill="#ffffff" stroke={stroke} strokeWidth={outer} strokeLinejoin="round" />
             </svg>
           )}
-          {data?.label ? <span className="flow-valve-label" style={{ color: data.errorHighlighted ? "#b42318" : "#111111" }}>{data.label}</span> : null}
+          {data?.label ? <span onDoubleClick={(event) => { event.stopPropagation(); data.onStartRename?.(id); }} className="flow-valve-label nodrag nopan" style={{ left: adornment.labelLeft, top: adornment.labelTop, transform: adornment.labelTransform, color: data.errorHighlighted ? "#b42318" : "#111111" }}>{data.isEditing ? <Textarea ref={inputRef} className="flow-name-input nodrag nopan" aria-label="Flow name" rows={1} value={draft ?? data.name ?? ""} onChange={(event) => setDraft(event.target.value)} onBlur={() => finishRename(true)} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()} onKeyDown={(event) => { event.stopPropagation(); if (event.key === "Enter") { event.preventDefault(); finishRename(true); } if (event.key === "Escape") { event.preventDefault(); finishRename(false); } }} /> : data.label}</span> : null}
         </div>
       </EdgeLabelRenderer>
     </>
@@ -417,6 +427,7 @@ type CausalArrowEdgeData = { label?: string; polarity?: GraphEdge["polarity"]; c
 function CausalArrowEdge({ id, sourceX, sourceY, targetX, targetY, markerEnd, data, selected }: EdgeProps<Edge<CausalArrowEdgeData>>) {
   const { screenToFlowPosition } = useReactFlow();
   const [dragCurve, setDragCurve] = useState<number | null>(null);
+  const curveDrag = useRef<{ pointerId: number; original: number; latest: number; start: { x: number; y: number }; normal: { x: number; y: number } } | null>(null);
   const curve = dragCurve ?? data?.curve ?? 0;
   const dx = targetX - sourceX;
   const dy = targetY - sourceY;
@@ -429,34 +440,37 @@ function CausalArrowEdge({ id, sourceX, sourceY, targetX, targetY, markerEnd, da
   // A quadratic curve passes through mid + n·curve/2 when its control point is mid + n·curve.
   const controlX = midX + nx * curve;
   const controlY = midY + ny * curve;
-  const path = `M ${sourceX} ${sourceY} Q ${controlX} ${controlY} ${targetX} ${targetY}`;
+  const { path } = arrowWithClearance({ x: sourceX, y: sourceY }, { x: controlX, y: controlY }, { x: targetX, y: targetY });
   const apexX = midX + nx * curve / 2;
   const apexY = midY + ny * curve / 2;
   const stroke = data?.stroke ?? "#8a8a8a";
 
   function startCurveDrag(event: ReactPointerEvent<HTMLButtonElement>) {
+    if (event.button !== 0) return;
     event.preventDefault();
     event.stopPropagation();
-    const button = event.currentTarget;
-    button.setPointerCapture(event.pointerId);
-    let latest = curve;
-    const move = (moveEvent: PointerEvent) => {
-      const point = screenToFlowPosition({ x: moveEvent.clientX, y: moveEvent.clientY });
-      // Project the pointer onto the normal; the apex sits at half the control offset.
-      const offset = ((point.x - midX) * nx + (point.y - midY) * ny) * 2;
-      latest = Math.max(-MAX_ARROW_CURVE, Math.min(MAX_ARROW_CURVE, Math.round(offset)));
-      setDragCurve(latest);
-    };
-    const finish = () => {
-      button.removeEventListener("pointermove", move);
-      button.removeEventListener("pointerup", finish);
-      button.removeEventListener("pointercancel", finish);
-      setDragCurve(null);
-      data?.onCurveChange?.(id, Math.abs(latest) < 4 ? 0 : latest);
-    };
-    button.addEventListener("pointermove", move);
-    button.addEventListener("pointerup", finish);
-    button.addEventListener("pointercancel", finish);
+    event.currentTarget.focus({ preventScroll: true });
+    event.currentTarget.setPointerCapture(event.pointerId);
+    curveDrag.current = { pointerId: event.pointerId, original: curve, latest: curve, start: screenToFlowPosition({ x: event.clientX, y: event.clientY }), normal: { x: nx, y: ny } };
+    setDragCurve(curve);
+  }
+
+  function moveCurveDrag(event: ReactPointerEvent<HTMLButtonElement>) {
+    const drag = curveDrag.current;
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    event.stopPropagation();
+    drag.latest = curveAfterDrag(drag.original, drag.start, screenToFlowPosition({ x: event.clientX, y: event.clientY }), drag.normal);
+    setDragCurve(drag.latest);
+  }
+
+  function finishCurveDrag(event: ReactPointerEvent<HTMLButtonElement>, save: boolean) {
+    const drag = curveDrag.current;
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    event.stopPropagation();
+    curveDrag.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    setDragCurve(null);
+    if (save && drag.latest !== drag.original) data?.onCurveChange?.(id, Math.abs(drag.latest) < 4 ? 0 : drag.latest);
   }
 
   return (
@@ -464,7 +478,8 @@ function CausalArrowEdge({ id, sourceX, sourceY, targetX, targetY, markerEnd, da
       <BaseEdge id={id} path={path} markerEnd={markerEnd} style={{ stroke, strokeWidth: data?.strokeWidth ?? 1.6, strokeDasharray: data?.errorHighlighted ? "7 4" : undefined }} />
       <EdgeLabelRenderer>
         <div className={`causal-arrow-mid ${selected ? "is-selected" : ""} ${dragCurve !== null ? "is-dragging" : ""}`} style={{ transform: `translate(-50%, -50%) translate(${apexX}px, ${apexY}px)` }}>
-          <button type="button" className="causal-arrow-curve-handle" aria-label={`Bend ${data?.label?.replace(/\s·\sError$/, "") || "arrow"}`} title="Drag to bend the arrow" onPointerDown={startCurveDrag} onClick={(event) => event.stopPropagation()} onKeyDown={(event) => {
+          <button type="button" className="causal-arrow-curve-handle nodrag nopan" aria-label="Adjust arrow curve" title="Drag to curve · arrow keys to adjust · 0 to straighten" onPointerDown={startCurveDrag} onPointerMove={moveCurveDrag} onPointerUp={(event) => finishCurveDrag(event, true)} onPointerCancel={(event) => finishCurveDrag(event, false)} onLostPointerCapture={(event) => finishCurveDrag(event, false)} onMouseDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()} onKeyDown={(event) => {
+            event.stopPropagation();
             const step = event.shiftKey ? 40 : 10;
             if (event.key === "ArrowUp" || event.key === "ArrowRight") { event.preventDefault(); data?.onCurveChange?.(id, Math.min(MAX_ARROW_CURVE, curve + step)); }
             if (event.key === "ArrowDown" || event.key === "ArrowLeft") { event.preventDefault(); data?.onCurveChange?.(id, Math.max(-MAX_ARROW_CURVE, curve - step)); }
@@ -496,7 +511,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
   );
 }
 
-function GraphCanvasInner({ synthesim, onEdgeCurveChange, viewportBoundsRef, nodes, edges, selectedId, onNodeDoubleClick, editingNodeId = "", onSelect, onNodeEditCancel, onNodeLabelSave, onNodeLabelDraftChange, onCanvasClick, onNodesMove, onNodeContextMenu, onConnect, selectedEdgeId, onEdgeSelect, onEdgeContextMenu, onNodesDelete, onEdgesDelete, cursors = {}, onCursorMove, highlightedNodeIds = [], highlightedEdgeIds = [], simulationNodeIds = [], simulationEdgeIds = [], errorNodeIds = [], errorEdgeIds = [], focusRequest = null, onSelectedNodePositionChange }: GraphCanvasProps) {
+function GraphCanvasInner({ onFlowLabelSave, onFlowEditStart, synthesim, onEdgeCurveChange, viewportBoundsRef, nodes, edges, selectedId, onNodeDoubleClick, editingNodeId = "", onSelect, onNodeEditCancel, onNodeLabelSave, onNodeLabelDraftChange, onCanvasClick, onNodesMove, onNodeContextMenu, onConnect, selectedEdgeId, onEdgeSelect, onEdgeContextMenu, onNodesDelete, onEdgesDelete, cursors = {}, onCursorMove, highlightedNodeIds = [], highlightedEdgeIds = [], simulationNodeIds = [], simulationEdgeIds = [], errorNodeIds = [], errorEdgeIds = [], focusRequest = null, onSelectedNodePositionChange }: GraphCanvasProps) {
   const { fitView, getZoom, getViewport, screenToFlowPosition, zoomIn, zoomOut } = useReactFlow();
   const canvasRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -541,6 +556,18 @@ function GraphCanvasInner({ synthesim, onEdgeCurveChange, viewportBoundsRef, nod
   const [limitNotice, setLimitNotice] = useState<"minZoom" | "maxZoom" | "canvasEdge" | null>(null);
   const [panBoundarySides, setPanBoundarySides] = useState<CanvasBoundarySide[]>([]);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => selectedId ? new Set([selectedId]) : new Set());
+  const [editingFlowId, setEditingFlowId] = useState("");
+  const edgeClickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (edgeClickTimer.current) clearTimeout(edgeClickTimer.current); }, []);
+  const startFlowRename = useCallback((id: string) => {
+    if (edgeClickTimer.current) clearTimeout(edgeClickTimer.current);
+    onFlowEditStart?.();
+    setEditingFlowId(id);
+  }, [onFlowEditStart]);
+  const finishFlowRename = useCallback((id: string, label?: string) => {
+    if (label && label !== edges.find((edge) => edge.id === id)?.label) onFlowLabelSave?.(id, label);
+    setEditingFlowId("");
+  }, [edges, onFlowLabelSave]);
   const [selectedEdgeIds, setSelectedEdgeIds] = useState<Set<string>>(() => new Set(selectedEdgeId ? [selectedEdgeId] : []));
   const [draftLabels, setDraftLabels] = useState<Record<string, string>>({});
   const nodeMap = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
@@ -709,15 +736,17 @@ function GraphCanvasInner({ synthesim, onEdgeCurveChange, viewportBoundsRef, nod
     };
   }), [dragPositions, draftLabels, editingNodeId, errorNodeIds, handleDraftLabelChange, handleEditCancel, handleLabelSave, highlightedNodeIds, nodes, onNodeContextMenu, onSelect, selectedIds, simulationNodeIds]);
 
-  // One anchor per flow at the pipe's midpoint (where the valve is drawn) so arrows can target the flow.
+  // One anchor per flow at the rendered valve/label, not the node-centre midpoint.
   const valveNodes = useMemo<ValveFlowNode[]>(() => edges.filter((edge) => edge.kind === "flow").flatMap((edge) => {
     const source = nodeMap.get(edge.from);
     const target = nodeMap.get(edge.to);
     if (!source || !target) return [];
     const from = dragPositions.get(source.id) ?? { x: source.x, y: source.y };
     const to = dragPositions.get(target.id) ?? { x: target.x, y: target.y };
-    const center = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
-    const { width, height } = valveAnchorSize(edge.label);
+    const layout = getFlowLayout({ ...source, ...from }, { ...target, ...to });
+    // Arrowheads meet the hourglass itself; the label is not a connection target.
+    const center = { x: layout.x, y: layout.y };
+    const { width, height } = getValveAdornment(layout.valveHorizontal);
     return [{
       id: valveNodeId(edge.id),
       type: "valve",
@@ -781,7 +810,7 @@ function GraphCanvasInner({ synthesim, onEdgeCurveChange, viewportBoundsRef, nod
     const highlighted = highlightedEdgeIds.includes(edge.id);
     const simulationActive = simulationEdgeIds.includes(edge.id);
     const errorHighlighted = errorEdgeIds.includes(edge.id);
-    const stroke = errorHighlighted ? "#b42318" : selected || highlighted || simulationActive ? "#111111" : "#8a8a8a";
+    const stroke = errorHighlighted ? "#b42318" : selected || highlighted || simulationActive ? "#111111" : edge.kind === "flow" ? "#8a8a8a" : "#666666";
     const showPolarity = edge.kind !== "flow" && !isPhysicalFlowConnection(nodeMap.get(edge.from), nodeMap.get(edge.to));
     const displayLabel = edge.kind === "flow" ? edge.label ?? "Flow" : showPolarity ? edge.polarity ?? "" : "";
     const visibleLabel = errorHighlighted ? `${displayLabel || "Arrow"} · Error` : displayLabel;
@@ -801,16 +830,16 @@ function GraphCanvasInner({ synthesim, onEdgeCurveChange, viewportBoundsRef, nod
       ...(edge.kind === "flow" ? { zIndex: 1 } : {}),
       // Flows use the pipe-and-valve renderer; every other arrow is a straight line with a bendable midpoint.
       type: edge.kind === "flow" ? "flow" : "causal",
-      data: { polarity: showPolarity || edge.kind === "flow" ? edge.polarity : undefined, kind: edge.kind, connectionStyle: edge.connectionStyle, curve: edge.curve, onCurveChange: onEdgeCurveChange, label: visibleLabel, stroke, strokeWidth: errorHighlighted ? 3.2 : simulationActive ? 3 : selected ? 2.8 : highlighted ? 2.9 : 2, errorHighlighted },
+      data: { isEditing: editingFlowId === edge.id, name: edge.label ?? "Flow", onRename: finishFlowRename, onStartRename: startFlowRename, ...(edge.kind === "flow" && nodeMap.has(edge.from) && nodeMap.has(edge.to) ? { layout: getFlowLayout({ ...nodeMap.get(edge.from)!, ...dragPositions.get(edge.from) }, { ...nodeMap.get(edge.to)!, ...dragPositions.get(edge.to) }) } : {}), polarity: showPolarity || edge.kind === "flow" ? edge.polarity : undefined, kind: edge.kind, connectionStyle: edge.connectionStyle, curve: edge.curve, onCurveChange: onEdgeCurveChange, label: visibleLabel, stroke, strokeWidth: errorHighlighted ? 3.2 : simulationActive ? 3 : selected ? 2.8 : highlighted ? 2.9 : 2, errorHighlighted },
       className: [edge.kind === "flow" ? "is-flow-edge" : "", dragPositions.has(edge.from) || dragPositions.has(edge.to) ? "is-dragging" : "", highlightedEdgeIds.includes(edge.id) ? "is-ai-highlighted" : "", simulationActive ? "is-simulation-active" : "", errorHighlighted ? "is-error-highlighted" : ""].filter(Boolean).join(" ") || undefined,
       selected,
-      // A causal arrow's head is scaled by its stroke, so it stays clearly visible at the thinnest stroke.
-      markerEnd: edge.kind === "flow" ? undefined : { type: MarkerType.ArrowClosed, color: stroke, width: 26, height: 26, strokeWidth: 1 },
+      // Keep arrowheads the same size when selection thickens the line.
+      markerEnd: edge.kind === "flow" ? undefined : { type: MarkerType.ArrowClosed, color: stroke, width: 22, height: 22, markerUnits: "userSpaceOnUse", strokeWidth: 1 },
       style: { stroke, strokeWidth: errorHighlighted ? 3.2 : simulationActive ? 3 : edge.kind === "flow" ? (selected ? 2.8 : highlighted ? 2.9 : 2) : selected ? 2.2 : highlighted ? 2.4 : 1.6, strokeDasharray: errorHighlighted ? "7 4" : undefined },
     };
   // Recreate the edge descriptors while nodes are being dragged so React Flow
   // recalculates every connected path for a multi-node drag frame.
-  }), [dragPositions, edges, errorEdgeIds, flowEdgeIds, highlightedEdgeIds, nodeMap, onEdgeCurveChange, selectedEdgeIds, simulationEdgeIds, valveCenters]);
+  }), [editingFlowId, finishFlowRename, startFlowRename, dragPositions, edges, errorEdgeIds, flowEdgeIds, highlightedEdgeIds, nodeMap, onEdgeCurveChange, selectedEdgeIds, simulationEdgeIds, valveCenters]);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => setSelectedEdgeIds(new Set(selectedEdgeId ? [selectedEdgeId] : [])));
@@ -946,7 +975,10 @@ function GraphCanvasInner({ synthesim, onEdgeCurveChange, viewportBoundsRef, nod
 
   function handleEdgeClick(event: ReactMouseEvent, edge: FlowEdge) {
     event.stopPropagation();
-    onEdgeSelect?.(edge.id, { x: event.clientX, y: event.clientY });
+    const position = { x: event.clientX, y: event.clientY };
+    if (edgeClickTimer.current) clearTimeout(edgeClickTimer.current);
+    if (edge.type === "flow") edgeClickTimer.current = setTimeout(() => onEdgeSelect?.(edge.id, position), 280);
+    else onEdgeSelect?.(edge.id, position);
   }
 
   function handleEdgeContextMenu(event: ReactMouseEvent, edge: FlowEdge) {
@@ -991,6 +1023,7 @@ function GraphCanvasInner({ synthesim, onEdgeCurveChange, viewportBoundsRef, nod
         onNodeDoubleClick={(_event, node) => onNodeDoubleClick?.(node.id)}
         onConnect={onConnect}
         onEdgeClick={handleEdgeClick}
+        onEdgeDoubleClick={(event, edge) => { if (edge.type === "flow") { event.stopPropagation(); startFlowRename(edge.id); } }}
         onEdgeContextMenu={handleEdgeContextMenu}
         onNodesDelete={(deletedNodes) => onNodesDelete?.(deletedNodes.map((node) => node.id))}
         onEdgesDelete={(deletedEdges) => onEdgesDelete?.(deletedEdges.map((edge) => edge.id))}
