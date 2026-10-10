@@ -35,3 +35,35 @@ it("bounds contention retries and leaves authorization/network failures visible"
     expect(send).toHaveBeenCalledTimes(message === "REVISION_CONFLICT" ? 4 : 1);
   }
 });
+
+it("converges two concurrent writers in each of five independent project groups", async () => {
+  const groups = Array.from({ length: 5 }, (_, index) => {
+    let revision = 0;
+    let queue = Promise.resolve();
+    const accepted = new Set<string>();
+    const send = (op: typeof operation) => {
+      const result = queue.then(() => {
+        if (op.baseRevision !== revision) throw new Error("REVISION_CONFLICT");
+        accepted.add(op.node.id);
+        return ++revision;
+      });
+      queue = result.then(() => undefined, () => undefined);
+      return result;
+    };
+    const readRevision = async () => {
+      await queue;
+      return revision;
+    };
+    const writers = ["a", "b"].map((writer) => {
+      const next = { ...operation, id: `group-${index}-${writer}`, node: { id: `node-${index}-${writer}` } };
+      return saveCloudOperation(next, 0, send, readRevision, async () => {});
+    });
+    return { writers, get revision() { return revision; }, accepted };
+  });
+
+  await Promise.all(groups.flatMap((group) => group.writers));
+  expect(groups.map((group) => group.revision)).toEqual([2, 2, 2, 2, 2]);
+  expect(groups.every((group, index) => group.accepted.size === 2
+    && group.accepted.has(`node-${index}-a`)
+    && group.accepted.has(`node-${index}-b`))).toBe(true);
+});

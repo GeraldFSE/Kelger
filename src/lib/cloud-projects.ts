@@ -1,6 +1,7 @@
 import type { GraphNode, GraphEdge } from "@/lib/demo-model";
 import type { StudyCondition } from "@/lib/study-environments";
 import { getInsForgeBrowserClient } from "@/lib/insforge-browser";
+import { acquireRealtimeChannel } from "@/lib/realtime-channel";
 import type { PreviewNode, PreviewEdge, ProjectPreview } from "@/lib/project-preview";
 
 /** Bounded thumbnail reads: no equations, chat, or full model documents. RLS applies. */
@@ -68,10 +69,9 @@ export async function recordStudyEvent(id: string, kind: "simulation" | "guide_r
 }
 
 /** Realtime carries only invalidations. Always fetch authorised data after one. */
-const channelUsers = new Map<string, number>();
 export function watchCloud(channel: string, event: string, refresh: () => void, status: (live: boolean) => void) {
   const realtime = cloudClient().realtime;
-  channelUsers.set(channel, (channelUsers.get(channel) ?? 0) + 1);
+  const channelLease = acquireRealtimeChannel(realtime, channel);
   let active = true;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const changed = (message?: { meta?: { channel?: string } }) => {
@@ -80,7 +80,7 @@ export function watchCloud(channel: string, event: string, refresh: () => void, 
     timer = setTimeout(() => { if (active) refresh(); }, 200);
   };
   const connect = async () => {
-    try { const result = await realtime.subscribe(channel); if (active) { status(result.ok); if (result.ok) changed(); } }
+    try { const result = await channelLease.subscribe(); if (active) { status(result.ok); if (result.ok) changed(); } }
     catch { if (active) status(false); }
   };
   const disconnected = () => { if (active) status(false); };
@@ -91,9 +91,7 @@ export function watchCloud(channel: string, event: string, refresh: () => void, 
   return () => {
     active = false; if (timer) clearTimeout(timer);
     realtime.off(event, changed); realtime.off("connect", connect); realtime.off("disconnect", disconnected); realtime.off("connect_error", disconnected);
-    const remaining = (channelUsers.get(channel) ?? 1) - 1;
-    if (remaining) channelUsers.set(channel, remaining);
-    else { channelUsers.delete(channel); realtime.unsubscribe(channel); }
+    channelLease.release();
     document.removeEventListener("visibilitychange", visible);
   };
 }

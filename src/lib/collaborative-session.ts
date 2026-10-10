@@ -5,6 +5,7 @@ import { cloudRpc, loadCloudProject, loadCloudRevision, watchCloud, type CloudPr
 import { cloudOperation } from "@/lib/cloud-operation";
 import { saveCloudOperation } from "@/lib/cloud-sync";
 import { createCloudSaveBuffer } from "@/lib/cloud-save-buffer";
+import { applyRemoteEdgeDeletion, applyRemoteNodeDeletion, canApplyRemoteEdge } from "@/lib/collaboration-operations";
 import { changedFields, changedNodePositions } from "@/lib/model-editing";
 import { isOwnPresence } from "@/lib/presence-identity";
 import { modelImportContent } from "@/lib/session-file";
@@ -12,6 +13,7 @@ import { modelImportContent } from "@/lib/session-file";
 import type { GraphEdge, GraphNode } from "@/lib/demo-model";
 import { clampCanvasPoint } from "@/lib/canvas";
 import { getInsForgeClient } from "@/lib/insforge";
+import { acquireRealtimeChannel } from "@/lib/realtime-channel";
 import { getNodeLayout } from "@/lib/node-layout";
 import { MODEL_SCHEMA_VERSION, operationTypeForKind, type ModelOperationKind, type ModelOperationType } from "@/lib/model-persistence";
 import { getPresenceTextColor, presenceAvatars, presenceColors, type PresenceAvatarId } from "@/lib/presence";
@@ -690,11 +692,9 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
     const { nodes, edges } = snapshotRef.current ?? fallbackSnapshot;
     const ids = new Set(nodeIds);
     if (!ids.size) return;
-    const nextNodes = nodes.filter((node) => !ids.has(node.id));
-    const removedFlowIds = new Set(edges.filter((edge) => ids.has(edge.from) || ids.has(edge.to)).map((edge) => edge.id));
+    const { nodes: nextNodes, edges: nextEdges } = applyRemoteNodeDeletion(nodes, edges, [...ids]);
     if (nextNodes.length === nodes.length) return;
     recordLocalHistory();
-    const nextEdges = edges.filter((edge) => !ids.has(edge.from) && !ids.has(edge.to) && !removedFlowIds.has(edge.to));
     const operation = createOperation({
       id: createId("op"),
       sessionId,
@@ -714,7 +714,7 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
     const ids = new Set(edgeIds);
     if (!ids.size) return;
     // An arrow that ends on a deleted flow goes with it.
-    const nextEdges = edges.filter((edge) => !ids.has(edge.id) && !ids.has(edge.to));
+    const nextEdges = applyRemoteEdgeDeletion(edges, [...ids]);
     if (nextEdges.length === edges.length) return;
     recordLocalHistory();
     const operation = createOperation({
@@ -846,9 +846,7 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
         commitSnapshot(nextNodes, current.edges, nextRevision, nextUpdatedAt);
       }
       if (operation.kind === "add_edge" && operation.edge && isGraphEdge(operation.edge)
-        && current.nodes.some((node) => node.id === operation.edge?.from)
-        && current.nodes.some((node) => node.id === operation.edge?.to)
-        && !current.edges.some((edge) => edge.id === operation.edge?.id || (edge.from === operation.edge?.from && edge.to === operation.edge?.to))) {
+        && canApplyRemoteEdge(operation.edge, current.nodes, current.edges)) {
         commitSnapshot(current.nodes, [...current.edges, operation.edge], nextRevision, nextUpdatedAt);
       }
       if (operation.kind === "update_edge" && operation.edgeId && operation.edgePatch && current.edges.some((edge) => edge.id === operation.edgeId)) {
@@ -863,16 +861,13 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
         if (imported) commitSnapshot(imported.nodes, imported.edges, nextRevision, nextUpdatedAt, imported.title);
       }
       if (operation.kind === "delete_nodes" && operation.nodeIds?.length) {
-        const deletedIds = new Set(operation.nodeIds);
-        const nextNodes = current.nodes.filter((node) => !deletedIds.has(node.id));
-        const nextEdges = current.edges.filter((edge) => !deletedIds.has(edge.from) && !deletedIds.has(edge.to));
+        const { nodes: nextNodes, edges: nextEdges } = applyRemoteNodeDeletion(current.nodes, current.edges, operation.nodeIds);
         if (nextNodes.length !== current.nodes.length || nextEdges.length !== current.edges.length) {
           commitSnapshot(nextNodes, nextEdges, nextRevision, nextUpdatedAt);
         }
       }
       if (operation.kind === "delete_edges" && operation.edgeIds?.length) {
-        const deletedIds = new Set(operation.edgeIds);
-        const nextEdges = current.edges.filter((edge) => !deletedIds.has(edge.id));
+        const nextEdges = applyRemoteEdgeDeletion(current.edges, operation.edgeIds);
         if (nextEdges.length !== current.edges.length) commitSnapshot(current.nodes, nextEdges, nextRevision, nextUpdatedAt);
       }
     };
@@ -922,6 +917,7 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
 
     let broadcastChannel: BroadcastChannel | null = null;
     let realtimeClient: ReturnType<typeof getInsForgeClient> = null;
+    let realtimeLease: ReturnType<typeof acquireRealtimeChannel> | null = null;
     let hasSentPresenceLeave = false;
     const publish = async (envelope: CollaborationEnvelope) => {
       if (cloudProject && ["operation", "snapshot", "state_request"].includes(envelope.type)) return;
@@ -958,11 +954,6 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
       hasSentPresenceLeave = true;
       const leaveEnvelope: CollaborationEnvelope = { type: "presence_leave", senderId: clientId, memberId: clientId };
       broadcastChannel?.postMessage(leaveEnvelope);
-      if (realtimeClient?.realtime.isConnected) {
-        // Cloud subscriptions share a socket with assistant/admin listeners.
-        // watchCloud owns the channel lifetime; never disconnect the singleton.
-        if (!cloudProject) realtimeClient.realtime.unsubscribe(`studio:${sessionId}`);
-      }
     };
 
     if (typeof BroadcastChannel !== "undefined") {
@@ -997,6 +988,7 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
     }, 5000);
 
     const realtimeHandlers: Array<() => void> = [];
+    let retryInitialSubscription: (() => void) | null = null;
 
     async function connectInsForge() {
       if (privacy === "private" && !cloudProject) {
@@ -1010,8 +1002,8 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
       }
 
       try {
-        await realtimeClient.realtime.connect();
-        const response = await realtimeClient.realtime.subscribe(`studio:${sessionId}`);
+        realtimeLease = acquireRealtimeChannel(realtimeClient.realtime, `studio:${sessionId}`);
+        const response = await realtimeLease.subscribe();
         if (!isActive) return;
         if (!response.ok) throw new Error(response.error?.message ?? "Unable to subscribe");
         setStatus("connected");
@@ -1068,9 +1060,9 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
         const reconnect = async () => {
           if (!isActive || !realtimeClient) return;
           try {
-            const result = await realtimeClient.realtime.subscribe(`studio:${sessionId}`);
+            const result = await realtimeLease?.subscribe();
             if (!isActive) return;
-            if (!result.ok) { setStatus("offline"); return; }
+            if (!result?.ok) { setStatus("offline"); return; }
             setStatus("connected");
             setMembers([selfRef.current ?? self]);
             setCursors({});
@@ -1089,7 +1081,23 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
           () => realtimeClient?.realtime.off("connect_error", disconnected),
         );
       } catch {
-        if (isActive) setStatus(cloudProject ? "offline" : "local");
+        if (!isActive) return;
+        setStatus(cloudProject ? "offline" : "local");
+        // The normal reconnect handler is installed only after the first
+        // subscription succeeds. Keep a one-shot retry for an initial outage.
+        if (realtimeClient && realtimeLease && !retryInitialSubscription) {
+          retryInitialSubscription = () => {
+            if (!realtimeClient || !retryInitialSubscription) return;
+            realtimeClient.realtime.off("connect", retryInitialSubscription);
+            retryInitialSubscription = null;
+            void connectInsForge();
+          };
+          realtimeClient.realtime.on("connect", retryInitialSubscription);
+          realtimeHandlers.push(() => {
+            if (retryInitialSubscription) realtimeClient?.realtime.off("connect", retryInitialSubscription);
+            retryInitialSubscription = null;
+          });
+        }
       }
     }
 
@@ -1112,8 +1120,8 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
       window.clearInterval(presenceInterval);
       window.clearInterval(cursorCleanupInterval);
       realtimeHandlers.forEach((cleanup) => cleanup());
-      realtimeClient?.realtime.unsubscribe(`studio:${sessionId}`);
-      realtimeClient?.realtime.disconnect();
+      realtimeLease?.release();
+      realtimeLease = null;
       transportRef.current?.close();
       transportRef.current = null;
     };

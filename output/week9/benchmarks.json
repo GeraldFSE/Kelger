@@ -1,0 +1,142 @@
+{
+  "settings": {
+    "initialTime": 0,
+    "finalTime": 60,
+    "timeStep": 0.0625,
+    "savePer": 0.0625,
+    "timeUnit": "week"
+  },
+  "cases": [
+    {
+      "task": "A",
+      "name": "Base",
+      "adjust": 4,
+      "delay": 3,
+      "min": 88.26072870665598,
+      "minTime": 13.875,
+      "max": 102.27571249049318,
+      "final": 99.99992437288405,
+      "at10": 100,
+      "at20": 99.48669787863327,
+      "maxError": 0
+    },
+    {
+      "task": "A",
+      "name": "Adjust2",
+      "adjust": 2,
+      "delay": 3,
+      "min": 89.30244560033526,
+      "minTime": 13.25,
+      "max": 106.30686709212259,
+      "final": 100.22966683094778,
+      "at10": 100,
+      "at20": 106.29781548129775,
+      "maxError": 0
+    },
+    {
+      "task": "A",
+      "name": "Adjust8",
+      "adjust": 8,
+      "delay": 3,
+      "min": 87.36141925042382,
+      "minTime": 14.5,
+      "max": 100.04227057561236,
+      "final": 99.99991391631511,
+      "at10": 100,
+      "at20": 93.32418159850529,
+      "maxError": 0
+    },
+    {
+      "task": "A",
+      "name": "Delay1",
+      "adjust": 4,
+      "delay": 1,
+      "min": 95.56928367752772,
+      "minTime": 11.5625,
+      "max": 100,
+      "final": 99.99999992292916,
+      "at10": 100,
+      "at20": 99.73551944922113,
+      "maxError": 0
+    },
+    {
+      "task": "A",
+      "name": "Delay6",
+      "adjust": 4,
+      "delay": 6,
+      "min": 78.83692081686173,
+      "minTime": 16.5625,
+      "max": 112.1867533577354,
+      "final": 103.48104023125217,
+      "at10": 100,
+      "at20": 84.7492925912444,
+      "maxError": 0
+    },
+    {
+      "task": "B",
+      "name": "Base",
+      "adjust": 4,
+      "delay": 3,
+      "min": 176.52145741331196,
+      "minTime": 13.875,
+      "max": 204.55142498098635,
+      "final": 199.9998487457681,
+      "at10": 200,
+      "at20": 198.97339575726653,
+      "maxError": 0
+    },
+    {
+      "task": "B",
+      "name": "Adjust2",
+      "adjust": 2,
+      "delay": 3,
+      "min": 178.60489120067052,
+      "minTime": 13.25,
+      "max": 212.61373418424517,
+      "final": 200.45933366189556,
+      "at10": 200,
+      "at20": 212.5956309625955,
+      "maxError": 0
+    },
+    {
+      "task": "B",
+      "name": "Adjust8",
+      "adjust": 8,
+      "delay": 3,
+      "min": 174.72283850084764,
+      "minTime": 14.5,
+      "max": 200.08454115122473,
+      "final": 199.99982783263022,
+      "at10": 200,
+      "at20": 186.64836319701058,
+      "maxError": 0
+    },
+    {
+      "task": "B",
+      "name": "Delay1",
+      "adjust": 4,
+      "delay": 1,
+      "min": 191.13856735505544,
+      "minTime": 11.5625,
+      "max": 200,
+      "final": 199.99999984585833,
+      "at10": 200,
+      "at20": 199.47103889844226,
+      "maxError": 0
+    },
+    {
+      "task": "B",
+      "name": "Delay6",
+      "adjust": 4,
+      "delay": 6,
+      "min": 157.67384163372347,
+      "minTime": 16.5625,
+      "max": 224.3735067154708,
+      "final": 206.96208046250433,
+      "at10": 200,
+      "at20": 169.4985851824888,
+      "maxError": 0
+    }
+  ],
+  "verification": "Kelger engine compared against independent explicit Euler delay cascade; native Vensim parity pending."
+}

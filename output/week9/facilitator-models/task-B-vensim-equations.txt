@@ -1,0 +1,25 @@
+FACILITATOR ONLY — Activity B draft v0.1
+Vensim equation specification; this is NOT an executable .mdl file.
+Create the diagram and enter these equations using the replication guide.
+
+Inventory = INTEG(Deliveries - Sales, 200)
+Units: units
+Customer demand = Base demand + STEP(Demand increase, 10)
+Units: units/week
+Order rate = MAX(0, Customer demand + (Target inventory - Inventory) / Inventory adjustment time)
+Units: units/week
+Deliveries = DELAY3(Order rate, Delivery delay)
+Units: units/week
+Sales = MIN(Customer demand, Inventory / TIME STEP)
+Units: units/week
+Target inventory = 200 [units]
+Base demand = 20 [units/week]
+Demand increase = 10 [units/week]
+Inventory adjustment time = 4 [week]
+Delivery delay = 3 [week]
+INITIAL TIME = 0 [week]
+FINAL TIME = 60 [week]
+TIME STEP = 0.0625 [week]
+SAVEPER = TIME STEP [week]
+Integration method: Euler
+Native Vensim verification pending.

@@ -1,0 +1,185 @@
+{
+  "format": "utc2704-session",
+  "version": 1,
+  "sessionId": "w9-b-draft-v01",
+  "title": "Week 9 B Blood bank reference draft v0.1",
+  "exportedAt": "2026-10-05T00:00:00.000Z",
+  "nodes": [
+    {
+      "id": "inventory",
+      "label": "Inventory",
+      "kind": "stock",
+      "x": 520,
+      "y": 240,
+      "detail": "Units of product on hand.",
+      "units": "units",
+      "initialValue": 200
+    },
+    {
+      "id": "supplier",
+      "label": "Supplier",
+      "kind": "cloud",
+      "x": 100,
+      "y": 240,
+      "detail": "Where deliveries come from."
+    },
+    {
+      "id": "customers",
+      "label": "Customers",
+      "kind": "cloud",
+      "x": 940,
+      "y": 240,
+      "detail": "Where sold units go."
+    },
+    {
+      "id": "customer-demand",
+      "label": "Customer demand",
+      "kind": "variable",
+      "x": 930,
+      "y": 480,
+      "detail": "Units customers want per week; it steps up at week 10.",
+      "units": "units/week",
+      "equation": "Base_demand + STEP(Demand_increase, 10)"
+    },
+    {
+      "id": "base-demand",
+      "label": "Base demand",
+      "kind": "variable",
+      "x": 1180,
+      "y": 380,
+      "detail": "Demand before the step.",
+      "units": "units/week",
+      "equation": "20"
+    },
+    {
+      "id": "demand-increase",
+      "label": "Demand increase",
+      "kind": "variable",
+      "x": 1180,
+      "y": 570,
+      "detail": "Extra demand from week 10 onward.",
+      "units": "units/week",
+      "equation": "10"
+    },
+    {
+      "id": "target-inventory",
+      "label": "Target inventory",
+      "kind": "variable",
+      "x": 410,
+      "y": 30,
+      "detail": "The inventory level the team aims for.",
+      "units": "units",
+      "equation": "200"
+    },
+    {
+      "id": "adjustment-time",
+      "label": "Inventory adjustment time",
+      "kind": "variable",
+      "x": 670,
+      "y": 30,
+      "detail": "How quickly the gap between target and actual inventory is closed by ordering.",
+      "units": "week",
+      "equation": "4"
+    },
+    {
+      "id": "order-rate",
+      "label": "Order rate",
+      "kind": "variable",
+      "x": 290,
+      "y": 470,
+      "detail": "Orders placed to replace sales and close the inventory gap.",
+      "units": "units/week",
+      "equation": "MAX(0, Customer_demand + (Target_inventory - Inventory) / Inventory_adjustment_time)"
+    },
+    {
+      "id": "delivery-delay",
+      "label": "Delivery delay",
+      "kind": "variable",
+      "x": 40,
+      "y": 470,
+      "detail": "Weeks between placing an order and receiving it.",
+      "units": "week",
+      "equation": "3"
+    }
+  ],
+  "edges": [
+    {
+      "id": "deliveries",
+      "from": "supplier",
+      "to": "inventory",
+      "kind": "flow",
+      "label": "Deliveries",
+      "units": "units/week",
+      "equation": "DELAY3(Order_rate, Delivery_delay)"
+    },
+    {
+      "id": "sales",
+      "from": "inventory",
+      "to": "customers",
+      "kind": "flow",
+      "label": "Sales",
+      "units": "units/week",
+      "equation": "MIN(Customer_demand, Inventory / TIME_STEP)"
+    },
+    {
+      "id": "base-demand-to-customer-demand",
+      "from": "base-demand",
+      "to": "customer-demand",
+      "kind": "causal"
+    },
+    {
+      "id": "demand-increase-to-customer-demand",
+      "from": "demand-increase",
+      "to": "customer-demand",
+      "kind": "causal"
+    },
+    {
+      "id": "customer-demand-to-order-rate",
+      "from": "customer-demand",
+      "to": "order-rate",
+      "kind": "causal"
+    },
+    {
+      "id": "target-inventory-to-order-rate",
+      "from": "target-inventory",
+      "to": "order-rate",
+      "kind": "causal"
+    },
+    {
+      "id": "inventory-to-order-rate",
+      "from": "inventory",
+      "to": "order-rate",
+      "kind": "causal"
+    },
+    {
+      "id": "adjustment-time-to-order-rate",
+      "from": "adjustment-time",
+      "to": "order-rate",
+      "kind": "causal"
+    },
+    {
+      "id": "order-rate-to-deliveries",
+      "from": "order-rate",
+      "to": "deliveries",
+      "kind": "causal"
+    },
+    {
+      "id": "delivery-delay-to-deliveries",
+      "from": "delivery-delay",
+      "to": "deliveries",
+      "kind": "causal"
+    },
+    {
+      "id": "customer-demand-to-sales",
+      "from": "customer-demand",
+      "to": "sales",
+      "kind": "causal"
+    },
+    {
+      "id": "inventory-to-sales",
+      "from": "inventory",
+      "to": "sales",
+      "kind": "causal"
+    }
+  ]
+}
