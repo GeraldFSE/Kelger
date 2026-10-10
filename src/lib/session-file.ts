@@ -21,7 +21,7 @@ export function modelImportContent(currentTitle: string, imported: ParsedSession
   return { title: currentTitle, nodes: imported.nodes, edges: imported.edges };
 }
 
-const NODE_KINDS = new Set<GraphNodeKind>(["variable", "stock", "flow", "cloud", "loop"]);
+const NODE_KINDS = new Set<GraphNodeKind>(["variable", "stock", "flow", "cloud", "loop", "shadow"]);
 const EDGE_KINDS = new Set<GraphEdgeKind>(["causal", "flow"]);
 const CONNECTION_STYLES = new Set<GraphConnectionStyle>(["smoothstep", "bezier", "straight"]);
 
@@ -57,7 +57,7 @@ export function parseSessionFile(input: unknown): { ok: true; value: ParsedSessi
   const nodes: GraphNode[] = [];
   for (const [index, rawNode] of input.nodes.entries()) {
     if (!isRecord(rawNode)) return invalid(`node ${index + 1} is not valid.`);
-    const { id, label, kind, x, y, detail, units, value, initialValue, equation } = rawNode;
+    const { id, label, kind, x, y, detail, units, value, initialValue, equation, shadowOf } = rawNode;
     if (typeof id !== "string" || !id.trim()) return invalid(`node ${index + 1} needs an ID.`);
     if (nodeIds.has(id)) return invalid(`node ID "${id}" is repeated.`);
     if (typeof label !== "string" || !label.trim()) return invalid(`node "${id}" needs a name.`);
@@ -68,6 +68,7 @@ export function parseSessionFile(input: unknown): { ok: true; value: ParsedSessi
     if (value !== undefined && typeof value !== "string" && typeof value !== "number") return invalid(`node "${id}" has an invalid value.`);
     if (initialValue !== undefined && (typeof initialValue !== "number" || !Number.isFinite(initialValue))) return invalid(`node "${id}" has an invalid initial value.`);
     if (equation !== undefined && typeof equation !== "string") return invalid(`node "${id}" has an invalid equation.`);
+    if (kind === "shadow" && (typeof shadowOf !== "string" || !shadowOf.trim())) return invalid(`hidden variable "${id}" must name the variable it shows.`);
 
     nodeIds.add(id);
     nodes.push({
@@ -81,6 +82,7 @@ export function parseSessionFile(input: unknown): { ok: true; value: ParsedSessi
       ...(value !== undefined ? { value: String(value) } : {}),
       ...(initialValue !== undefined ? { initialValue } : {}),
       ...(equation !== undefined ? { equation } : {}),
+      ...(kind === "shadow" ? { shadowOf: shadowOf as string } : {}),
     });
   }
 

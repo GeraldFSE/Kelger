@@ -1,0 +1,133 @@
+{UTF-8}
+Base people=
+	600
+	~	People
+	~		|
+
+Base fraction=
+	0.2
+	~	Dmnl
+	~		|
+
+Contact count=
+	3
+	~	Contact
+	~		|
+
+Months value=
+	2
+	~	Months
+	~		|
+
+A literal product=
+	10*(1-Base fraction)
+	~	Contacts/Month
+	~		|
+
+B literal sum=
+	Base people + 5
+	~	People
+	~		|
+
+C literal quotient=
+	Base people / 0.3
+	~	People/Month
+	~		|
+
+D plural=
+	Contact count
+	~	Contacts
+	~		|
+
+E dimensionless=
+	Base people / Base people
+	~	Dmnl
+	~		|
+
+F case=
+	Base people
+	~	people
+	~		|
+
+G month plural=
+	Months value
+	~	Month
+	~		|
+
+H mixed sum=
+	Base people + Contact count
+	~	People
+	~		|
+
+I wrong product=
+	Base people * Base fraction
+	~	People/Month
+	~		|
+
+J lookup on time=
+	WITH LOOKUP (Time, ([(0,0)-(10,1)],(0,0),(10,1)))
+	~	Dmnl
+	~		|
+
+K lookup wrong input=
+	WITH LOOKUP (Base people, ([(0,0)-(10,1)],(0,0),(10,1)))
+	~	Dmnl
+	~		|
+
+L literal alone mismatch=
+	5
+	~	People/Month
+	~		|
+
+M time ratio=
+	Time / TIME STEP
+	~	Dmnl
+	~		|
+
+N time in sum=
+	Time + Base fraction
+	~	Month
+	~		|
+
+Flow wrong=
+	Stock X * Base fraction
+	~	People
+	~		|
+
+Stock X=
+	INTEG(Flow wrong, 100)
+	~	People
+	~		|
+
+********************************************************
+	.Control
+********************************************************~
+		Simulation Control Parameters
+	|
+
+FINAL TIME  = 10
+	~	Month
+	~	The final time for the simulation.
+	|
+
+INITIAL TIME  = 0
+	~	Month
+	~	The initial time for the simulation.
+	|
+
+SAVEPER  = 
+        TIME STEP
+	~	Month [0,?]
+	~	The frequency with which output is stored.
+	|
+
+TIME STEP  = 1
+	~	Month [0,?]
+	~	The time step for the simulation.
+	|
+
+\\\---/// Sketch information - do not modify anything except names
+V300  Do not put anything below this section - it will be ignored
+*View 1
+$192-192-192,0,Times New Roman|12||0-0-0|0-0-0|0-0-255|-1--1--1|-1--1--1|96,96,100,0
+///---\\\

@@ -13,6 +13,8 @@ export type Cause = { id: string | null; label: string; role: "self" | "stock" |
 function aliases(nodes: GraphNode[], edges: GraphEdge[]) {
   const map = new Map<string, { id: string; label: string }>();
   for (const node of nodes) {
+    // A shadow is not a name an equation can read; its original is.
+    if (node.kind === "shadow") continue;
     const entry = { id: node.id, label: node.label.trim() || node.id };
     map.set(normalizeIdentifier(node.id), entry);
     map.set(normalizeIdentifier(node.label), entry);
@@ -24,6 +26,13 @@ function aliases(nodes: GraphNode[], edges: GraphEdge[]) {
     if (edge.label) map.set(normalizeIdentifier(edge.label), entry);
   }
   return map;
+}
+
+/** The node an arrow's influence comes from: a shadow stands for its original; a Time shadow or an orphan has none. */
+function arrowSource(edge: GraphEdge, nodes: GraphNode[]): GraphNode | undefined {
+  const source = nodes.find((candidate) => candidate.id === edge.from);
+  if (source?.kind !== "shadow") return source;
+  return nodes.find((candidate) => candidate.id === source.shadowOf && (candidate.kind === "stock" || candidate.kind === "variable"));
 }
 
 /** Elements an expression references, in order of first use; an unparseable expression yields no causes. */
@@ -82,7 +91,7 @@ export function variableCauses(node: GraphNode, nodes: GraphNode[], edges: Graph
   const inputs: Cause[] = [];
   for (const edge of edges) {
     if (edge.kind === "flow" || edge.to !== node.id || seen.has(edge.from)) continue;
-    const source = nodes.find((candidate) => candidate.id === edge.from);
+    const source = arrowSource(edge, nodes);
     if (!source || source.kind === "cloud" || source.kind === "loop") continue;
     seen.add(source.id);
     inputs.push({ id: source.id, label: source.label.trim() || source.id, role: "input" });
@@ -102,7 +111,7 @@ export function flowCauses(flow: GraphEdge, nodes: GraphNode[], edges: GraphEdge
   const inputs: Cause[] = [];
   for (const edge of edges) {
     if (edge.kind === "flow" || edge.to !== flow.id || seen.has(edge.from)) continue;
-    const source = nodes.find((candidate) => candidate.id === edge.from);
+    const source = arrowSource(edge, nodes);
     if (!source || source.kind === "cloud" || source.kind === "loop") continue;
     seen.add(source.id);
     inputs.push({ id: source.id, label: source.label.trim() || source.id, role: "input" });

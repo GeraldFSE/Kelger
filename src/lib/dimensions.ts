@@ -3,8 +3,11 @@ import { isStatefulFunction, parseExpression, type Expression } from "@/lib/equa
 
 type Dimension = Record<string, number>;
 export type UnitIssue = { severity: "error" | "warning"; message: string; nodeIds: string[]; linkIds: string[] };
-const aliases: Record<string, string> = { days: "day", weeks: "week", years: "year", months: "month", hours: "hour", minutes: "minute", seconds: "second", kilograms: "kg", kilogram: "kg", dollars: "dollar", persons: "people", person: "people", dimensionless: "dmnl" };
+// Only the project's time-unit setting accepts plurals. Inside unit strings Vensim's Units Check is exact apart from case:
+// "Contacts" is not "Contact" and "Months" is not "Month" (checked in Vensim PLE 10.4.0).
+const aliases: Record<string, string> = { days: "day", weeks: "week", years: "year", months: "month", hours: "hour", minutes: "minute", seconds: "second" };
 const times = new Set(["day", "week", "year", "month", "hour", "minute", "second", "time"]);
+const DIMENSIONLESS = new Set(["1", "dmnl", "dimensionless"]);
 const key = (name: string) => name.trim().replace(/[^a-zA-Z0-9_]+/g, "_").replace(/^_+|_+$/g, "").toLowerCase();
 const clean = (d: Dimension): Dimension => Object.fromEntries(Object.entries(d).filter(([, n]) => Math.abs(n) > 1e-10));
 const same = (a: Dimension, b: Dimension) => JSON.stringify(Object.entries(clean(a)).sort()) === JSON.stringify(Object.entries(clean(b)).sort());
@@ -13,6 +16,15 @@ const combine = (a: Dimension, b: Dimension, sign = 1) => {
   for (const [unit, power] of Object.entries(b)) result[unit] = (result[unit] ?? 0) + sign * power;
   return clean(result);
 };
+
+/** Writes a derived dimension the way learners declare units: `people/month`, `dmnl`. */
+export function formatDimension(dim: Dimension): string {
+  const entries = Object.entries(clean(dim)).sort(([a], [b]) => a.localeCompare(b));
+  const part = (list: Array<[string, number]>) => list.map(([unit, power]) => (Math.abs(power) === 1 ? unit : `${unit}^${Math.abs(power)}`)).join("*");
+  const top = entries.filter(([, power]) => power > 0), bottom = entries.filter(([, power]) => power < 0);
+  if (!top.length && !bottom.length) return "dmnl";
+  return `${top.length ? part(top) : "1"}${bottom.length ? `/${bottom.length > 1 ? `(${part(bottom)})` : part(bottom)}` : ""}`;
+}
 
 /** Length of each time unit in seconds, for scaling a rate declared per month into a model that runs in years. */
 export const TIME_UNIT_SECONDS: Record<string, number> = { second: 1, minute: 60, hour: 3600, day: 86400, week: 604800, month: 31556952 / 12, year: 31556952 };
@@ -52,34 +64,52 @@ function retime(dim: Dimension, selectedTime: string): Dimension {
   return clean({ ...rest, [selectedTime]: (rest[selectedTime] ?? 0) + exponent });
 }
 
-/** Units are parsed exactly; time scaling between units happens only where a rate changes a stock or a delay time is read. */
+/**
+ * Units are parsed exactly, as Vensim does: case-insensitive, `*`, `/`,
+ * integer `^` powers and parentheses (`people/(month*contact)`); `1`, `dmnl`
+ * and `dimensionless` are dimensionless. Time scaling between units happens
+ * only where a rate changes a stock or a delay time is read.
+ */
 export function parseUnits(units: string): Dimension {
   const text = units.trim().toLowerCase();
-  if (["1", "dmnl", "dimensionless"].includes(text)) return {};
-  const tokens = text.match(/[a-z_$][a-z0-9_$]*|[*/^]|-?\d+/g) ?? [];
-  if (tokens.join("") !== text.replace(/\s/g, "")) throw new Error("Use units such as kg, kg/day, people/year or 1/year");
-  const result: Dimension = {};
-  let sign = 1, expectUnit = true;
-  for (let i = 0; i < tokens.length; i++) {
-    const token = tokens[i];
-    if (token === "*" || token === "/") {
-      if (expectUnit) throw new Error("Invalid units");
-      sign = token === "/" ? -1 : 1; expectUnit = true; continue;
+  if (DIMENSIONLESS.has(text)) return {};
+  const tokens = text.match(/[a-z_$][a-z0-9_$]*|[*/^()]|-?\d+/g) ?? [];
+  if (!tokens.length || tokens.join("") !== text.replace(/\s/g, "")) throw new Error("Use units such as kg, kg/day, people/year or 1/year");
+  let index = 0;
+  const atom = (): Dimension => {
+    const token = tokens[index++];
+    if (token === "(") {
+      const inner = term();
+      if (tokens[index++] !== ")") throw new Error("Invalid units: unbalanced parentheses");
+      return inner;
     }
-    if (!expectUnit || !/^(1|[a-z_$][a-z0-9_$]*)$/.test(token)) throw new Error("Invalid units");
-    const unit = aliases[token] ?? token;
-    let power = 1;
-    if (tokens[i + 1] === "^") { power = Number(tokens[i + 2]); if (!Number.isInteger(power)) throw new Error("Unit powers must be integers"); i += 2; }
-    if (unit !== "1" && unit !== "dmnl") result[unit] = (result[unit] ?? 0) + sign * power;
-    expectUnit = false;
-  }
-  if (expectUnit) throw new Error("Invalid units");
+    if (token === undefined || !/^(1|[a-z_$][a-z0-9_$]*)$/.test(token)) throw new Error("Invalid units");
+    return DIMENSIONLESS.has(token) ? {} : { [token]: 1 };
+  };
+  const factor = (): Dimension => {
+    const base = atom();
+    if (tokens[index] !== "^") return base;
+    const power = Number(tokens[index + 1]);
+    if (!Number.isInteger(power)) throw new Error("Unit powers must be integers");
+    index += 2;
+    return Object.fromEntries(Object.entries(base).map(([unit, exponent]) => [unit, exponent * power]));
+  };
+  const term = (): Dimension => {
+    let result = factor();
+    while (tokens[index] === "*" || tokens[index] === "/") {
+      const sign = tokens[index++] === "/" ? -1 : 1;
+      result = combine(result, factor(), sign);
+    }
+    return result;
+  };
+  const result = term();
+  if (index !== tokens.length) throw new Error("Invalid units");
   return clean(result);
 }
 
 export function checkModelDimensions(nodes: GraphNode[], edges: GraphEdge[], timeUnit?: string): UnitIssue[] {
   const issues: UnitIssue[] = [];
-  const entities = [...nodes.filter((n) => n.kind !== "cloud" && n.kind !== "loop"), ...edges.filter((e) => e.kind === "flow")];
+  const entities = [...nodes.filter((n) => n.kind !== "cloud" && n.kind !== "loop" && n.kind !== "shadow"), ...edges.filter((e) => e.kind === "flow")];
   const units = new Map<string, Dimension>();
   const usedTimes = new Set<string>();
   const target = (id: string) => ({ nodeIds: nodes.some((n) => n.id === id) ? [id] : [], linkIds: edges.some((e) => e.id === id) ? [id] : [] });
@@ -105,9 +135,10 @@ export function checkModelDimensions(nodes: GraphNode[], edges: GraphEdge[], tim
   for (const name of ["time", "dt", "time_step", "initial_time", "final_time", "saveper"]) units.set(name, time);
 
   const requireSame = (a: Dimension | null, b: Dimension | null) => {
-    if (a && b && !same(a, b)) throw new Error("Incompatible dimensions in equation");
+    if (a && b && !same(a, b)) throw new Error(`cannot combine ${formatDimension(a)} with ${formatDimension(b)} in this equation`);
     return a ?? b;
   };
+  let lookupInputs: Dimension[] = [];
   function infer(tree: Expression): Dimension | null {
     // Bare numerical constants take the units of their context. For auditable
     // models use named parameters with declared units instead of magic numbers.
@@ -124,6 +155,7 @@ export function checkModelDimensions(nodes: GraphNode[], edges: GraphEdge[], tim
         if (a && Object.keys(a).length && tree.right.kind !== "number") throw new Error("Dimensioned powers require a constant exponent");
         return a ? Object.fromEntries(Object.entries(a).map(([u, p]) => [u, p * (tree.right.kind === "number" ? tree.right.value : 1)])) : null;
       }
+      // As in Vensim, a bare number in a product or quotient is dimensionless: `Stock / 0.3` keeps the stock's units.
       return a || b ? combine(a ?? {}, b ?? {}, tree.op === "/" ? -1 : 1) : null;
     }
     const args = tree.args.map(infer), [a, b, c, d] = args;
@@ -148,6 +180,8 @@ export function checkModelDimensions(nodes: GraphNode[], edges: GraphEdge[], tim
     if (tree.name === "RAMP") { requireSame(b, time); requireSame(c, time); return a ? combine(a, time) : null; }
     if (tree.name === "LOOKUP") {
       const n = (args.length - 1) / 2;
+      // Vensim warns (it does not stop) when a lookup reads a dimensioned input, such as WITH LOOKUP(Time, …).
+      if (a && Object.keys(a).length) lookupInputs.push(a);
       for (const x of args.slice(1, n + 1)) requireSame(a, x);
       return args.slice(n + 1).reduce(requireSame, null);
     }
@@ -158,15 +192,25 @@ export function checkModelDimensions(nodes: GraphNode[], edges: GraphEdge[], tim
     let tree: Expression;
     // A syntax error is reported by the equation diagnostics; here we only judge dimensions.
     try { tree = parseExpression(entity.equation); } catch { continue; }
+    lookupInputs = [];
     try {
       const derived = infer(tree);
       const declared = units.get(key(entity.id)) ?? null;
       // A stock's INTEG equation is a rate: its units are the stock's units per time (any declared time unit is accepted after scaling).
       const isStock = "kind" in entity && entity.kind === "stock";
-      requireSame(derived && isStock && scalingActive ? retime(derived, selectedTime) : derived, isStock && declared ? combine(declared, time, -1) : declared);
+      const expected = isStock && declared ? combine(declared, time, -1) : declared;
+      const actual = derived && isStock && scalingActive ? retime(derived, selectedTime) : derived;
+      if (actual && expected && !same(actual, expected)) {
+        const label = entity.label?.trim() || "Flow";
+        const declaredText = isStock ? `${entity.units?.trim()}/${selectedTime}` : entity.units?.trim();
+        throw new Error(isStock ? `the flows into ${label} work out to ${formatDimension(actual)}, but ${label} needs ${declaredText}` : `the equation works out to ${formatDimension(actual)}, but the units are ${declaredText}`);
+      }
     } catch (error) {
-      // Units inside an equation are advisory: learners may mix units between variables; only the stock/flow rule below blocks a run.
-      issues.push({ severity: "warning", message: `${entity.label}: ${error instanceof Error ? error.message : "Invalid equation units"} (checked, not enforced).`, ...target(entity.id) });
+      // Equation units block the run, as in the hand derivation: multiply the inputs' units and compare with the declared units.
+      issues.push({ severity: "error", message: `${entity.label?.trim() || "Flow"}: ${error instanceof Error ? error.message : "invalid equation units"}.`, ...target(entity.id) });
+    }
+    for (const input of lookupInputs) {
+      issues.push({ severity: "warning", message: `${entity.label?.trim() || "Flow"}: the lookup reads an input in ${formatDimension(input)}; lookups usually take a dimensionless input (Vensim warns about this too).`, ...target(entity.id) });
     }
   }
   for (const edge of edges) {

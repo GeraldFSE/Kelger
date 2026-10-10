@@ -22,11 +22,11 @@ export type AdminAnalytics = ModelAnalytics & {
   unassignedProjects: number;
 };
 
-const NODE_KINDS: GraphNodeKind[] = ["variable", "stock", "flow", "cloud", "loop"];
+const NODE_KINDS: GraphNodeKind[] = ["variable", "stock", "flow", "cloud", "loop", "shadow"];
 const CONDITIONS: StudyCondition[] = ["no_ai", "external_ai", "integrated_ai"];
 
 function emptyNodeCounts(): Record<GraphNodeKind, number> {
-  return { variable: 0, stock: 0, flow: 0, cloud: 0, loop: 0 };
+  return { variable: 0, stock: 0, flow: 0, cloud: 0, loop: 0, shadow: 0 };
 }
 
 function emptyConditionCounts(): Record<StudyCondition, number> {

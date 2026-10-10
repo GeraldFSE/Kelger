@@ -1,0 +1,124 @@
+{UTF-8}
+Base people=
+	600
+	~	People
+	~		|
+
+Base fraction=
+	0.2
+	~	Dmnl
+	~		|
+
+Contact count=
+	3
+	~	Contact
+	~		|
+
+Month value=
+	2
+	~	Month
+	~		|
+
+P paren units=
+	Base people / (Month value * Contact count)
+	~	People/(Month*Contact)
+	~		|
+
+Q literal times people=
+	Base people * 2
+	~	People
+	~		|
+
+R literal times dmnl=
+	Base fraction * 0.5
+	~	Dmnl
+	~		|
+
+S power units=
+	Contact count ^ 2
+	~	Contact^2
+	~		|
+
+T literal numerator=
+	0.3 / Month value
+	~	1/Month
+	~		|
+
+U people minus people=
+	Base people - Base people
+	~	People
+	~		|
+
+V negation=
+	-Base people
+	~	People
+	~		|
+
+W literal in nested sum=
+	Base people * (1 + Base fraction)
+	~	People
+	~		|
+
+X sum then literal quotient=
+	(Base people + 5) / 0.3
+	~	People/Month
+	~		|
+
+Y units one=
+	Base people / Base people
+	~	1
+	~		|
+
+AA dimensionless word=
+	Base fraction
+	~	dimensionless
+	~		|
+
+AB fraction per month=
+	Base fraction / Month value
+	~	1/Month
+	~		|
+
+AC literal over var wrong=
+	2 / Month value
+	~	Month
+	~		|
+
+AD sum literal both=
+	5 + 3
+	~	People
+	~		|
+
+
+********************************************************
+	.Control
+********************************************************~
+		Simulation Control Parameters
+	|
+
+FINAL TIME  = 10
+	~	Month
+	~	The final time for the simulation.
+	|
+
+INITIAL TIME  = 0
+	~	Month
+	~	The initial time for the simulation.
+	|
+
+SAVEPER  = 
+        TIME STEP
+	~	Month [0,?]
+	~	The frequency with which output is stored.
+	|
+
+TIME STEP  = 1
+	~	Month [0,?]
+	~	The time step for the simulation.
+	|
+
+\\\---/// Sketch information - do not modify anything except names
+V300  Do not put anything below this section - it will be ignored
+*View 1
+$192-192-192,0,Times New Roman|12||0-0-0|0-0-0|0-0-255|-1--1--1|-1--1--1|96,96,100,0
+///---\\\

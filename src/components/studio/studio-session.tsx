@@ -7,7 +7,7 @@ import { configureCloudProject, recordStudyEvent, loadCloudProject, watchCloud, 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { Connection } from "@xyflow/react";
-import { ArrowRightLeft, ArrowUpRight, ChartNoAxesColumn, Circle, CircleAlert, CircleHelp, Cloud, LoaderCircle, Maximize2, Menu, MousePointer2, Pause, Play, Redo2, RotateCcw, Sparkles, Square, StepForward, Undo2, X } from "lucide-react";
+import { ArrowRightLeft, ArrowUpRight, ChartNoAxesColumn, ChevronsLeftRight, Circle, CircleAlert, CircleHelp, Cloud, LoaderCircle, Maximize2, Menu, MousePointer2, Pause, Play, Redo2, RotateCcw, Sparkles, Square, StepForward, Undo2, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { useAuth } from "@/app/providers";
@@ -19,6 +19,7 @@ import { AssistantPanel, type GuideTurn } from "@/components/studio/assistant-pa
 import { flowIdFromValve, GraphCanvas } from "@/components/studio/graph-canvas";
 import { SensitivityTornado } from "@/components/studio/sensitivity-tornado";
 import { SimulationChart } from "@/components/studio/simulation-chart";
+import { ShadowVariableDialog } from "@/components/studio/shadow-variable-dialog";
 import { SimulationSection } from "@/components/studio/simulation-section";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -51,6 +52,7 @@ import { anchoredPopoverPosition } from "@/lib/popover-position";
 import { DEFAULT_TASK_VERSION, getStudyAssignment, getStudyCondition } from "@/lib/study-environments";
 import { cn } from "@/lib/utils";
 import { placeNodeInViewport, type VisibleCanvasBounds } from "@/lib/node-placement";
+import { createShadowNode, dependentShadowIds, equivalentArrows, shadowDisplayLabel, shadowOriginal, shadowTargets, type ShadowTarget } from "@/lib/shadow-variables";
 
 type ContextPanel = "inspector" | "issues" | "assistant";
 type HighlightSource = "guide" | "issue";
@@ -153,6 +155,7 @@ const MODEL_NODE_COPY: Record<GraphNode["kind"], { label: string; detail: string
   flow: { label: "New flow", detail: "Describe what changes the stock over time." },
   cloud: { label: "New cloud", detail: "Describe the source or sink outside the model boundary." },
   loop: { label: "New loop", detail: "Describe the reinforcing or balancing feedback loop." },
+  shadow: { label: "Hidden variable", detail: "" },
 };
 
 function downloadJson(fileName: string, payload: unknown) {
@@ -302,6 +305,9 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   const [selectedEdgeId, setSelectedEdgeId] = useState("");
   const [shareOpen, setShareOpen] = useState(false);
   const [clearCanvasOpen, setClearCanvasOpen] = useState(false);
+  const [shadowPickerOpen, setShadowPickerOpen] = useState(false);
+  // Vensim asks before a second arrow makes a connection a shadow (or its original) already makes.
+  const [duplicateArrow, setDuplicateArrow] = useState<{ from: string; to: string; existingIds: string[]; label: string } | null>(null);
   const [modelSettingsOpen, setModelSettingsOpen] = useState(false);
   const [shareUrl, setShareUrl] = useState("");
   const [linkCopied, setLinkCopied] = useState(false);
@@ -333,7 +339,8 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   const sessionMembers = useMemo<SessionPerson[]>(() => members.map((member) => ({ id: member.id, name: member.label, ...(member.email ? { email: member.email } : {}), avatar: member.avatar ?? "person", color: member.color })), [members]);
   const selectedNode = useMemo(() => nodes.find((node) => node.id === selectedId), [nodes, selectedId]);
   /** Clouds are unnamed sources/sinks with nothing to edit, so they never open the inspector. */
-  const inspectableNode = selectedNode?.kind === "cloud" ? undefined : selectedNode;
+  // Clouds and shadows have nothing to edit: a shadow's name, units and equation belong to its original.
+  const inspectableNode = selectedNode?.kind === "cloud" || selectedNode?.kind === "shadow" ? undefined : selectedNode;
   const selectedEdge = useMemo(() => edges.find((edge) => edge.id === selectedEdgeId), [edges, selectedEdgeId]);
   const diagnostics = useMemo(() => diagnoseModel(nodes, edges), [edges, nodes]);
   useEffect(() => {
@@ -806,6 +813,13 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     // A causal arrow may end on a flow's valve: an information link into the rate.
     const targetFlow = !targetNode && mode === "link" ? edges.find((edge) => edge.id === to && edge.kind === "flow") : undefined;
     if (!sourceNode || (!targetNode && !targetFlow)) return;
+    // As in Vensim, a shadow only gives: its causes live with the original.
+    if (targetNode?.kind === "shadow") {
+      setPendingLinkId(null);
+      setActiveTool("select");
+      announce(`${shadowDisplayLabel(targetNode, nodes)} is a hidden variable, so nothing can point into it. Draw the arrow into the original instead.`);
+      return;
+    }
     // Any variable or stock may inform a rate (Inventory → Sales is the classic case); a cloud has no value to offer.
     if (targetFlow && sourceNode.kind === "cloud") {
       announce("A cloud has no value, so it cannot inform a flow");
@@ -850,11 +864,31 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
       return;
     }
 
+    const equivalent = equivalentArrows(nodes, edges, from, to);
+    if (equivalent.length) {
+      const sourceLabel = sourceNode.kind === "shadow" ? shadowOriginal(sourceNode, nodes)?.label ?? sourceNode.label : sourceNode.label;
+      const targetLabel = targetNode?.label ?? targetFlow?.label ?? "the target";
+      setDuplicateArrow({ from, to, existingIds: equivalent.map((edge) => edge.id), label: `${sourceLabel} → ${targetLabel}` });
+      setPendingLinkId(null);
+      setActiveTool("select");
+      return;
+    }
+
     // Polarity is optional and set later from the arrow's right-click menu, like a flow's sign.
     addEdge({ id: `${from}-${to}`, from, to });
     setPendingLinkId(null);
     setActiveTool("select");
     note(targetFlow ? "Arrow added to the flow; right-click it to set + or −" : "Arrow added; right-click it to set + or −");
+  }
+
+  /** Vensim's three answers: Yes replaces the old arrow (its polarity is not carried over), No keeps both, Cancel draws nothing. */
+  function resolveDuplicateArrow(choice: "replace" | "keep" | "cancel") {
+    const pending = duplicateArrow;
+    setDuplicateArrow(null);
+    if (!pending || choice === "cancel") { if (pending) announce("Arrow not drawn"); return; }
+    if (choice === "replace") deleteEdges(pending.existingIds);
+    addEdge({ id: `${pending.from}-${pending.to}`, from: pending.from, to: pending.to });
+    note(choice === "replace" ? "Old arrow removed and new arrow drawn; right-click it to set + or −" : "Second arrow drawn for the same connection");
   }
 
   function handleNodeSelect(id: string, position?: { x: number; y: number }) {
@@ -925,8 +959,10 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   }
 
 
-  function handleDeleteNodes(nodeIds: string[]) {
-    if (!nodeIds.length) return;
+  function handleDeleteNodes(requestedIds: string[]) {
+    if (!requestedIds.length) return;
+    // Deleting a variable deletes its hidden copies too, so none is left showing nothing.
+    const nodeIds = [...requestedIds, ...dependentShadowIds(nodes, requestedIds)];
     deleteNodes(nodeIds);
     if (nodeIds.includes(editingNodeId)) setEditingNodeId("");
     if (nodeIds.includes(selectedId)) {
@@ -985,6 +1021,24 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   }, [addNode, nodes, note]);
 
   const handleAddVariable = useCallback(() => handleAddNode("variable"), [handleAddNode]);
+
+  const handleAddShadow = useCallback((target: ShadowTarget) => {
+    setShadowPickerOpen(false);
+    const bounds = viewportBoundsRef.current?.();
+    if (!bounds) return;
+    const id = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? `shadow-${crypto.randomUUID()}` : `shadow-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const node = createShadowNode(target, { x: 0, y: 0 }, id);
+    Object.assign(node, placeNodeInViewport(node, nodes, bounds));
+    addNode(node);
+    setSelectedId(node.id);
+    setEditingNodeId("");
+    setActiveTool("select");
+    setPendingLinkId(null);
+    setNodeMenu(null);
+    setEdgeMenu(null);
+    setSelectedEdgeId("");
+    note(`Hidden variable <${target.label}> added for everyone in this project; draw an arrow from it`);
+  }, [addNode, nodes, note]);
 
   const handleSelectTool = useCallback(() => {
     setActiveTool("select");
@@ -1173,6 +1227,16 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     const kind = nodes.find((node) => node.id === nodeId)?.kind;
     // Clouds are unnamed sources/sinks, as in Vensim; there is nothing to edit inline.
     if (kind === "cloud") return;
+    // A shadow has no name of its own: double-clicking it selects the original it shows.
+    const shadow = nodes.find((node) => node.id === nodeId && node.kind === "shadow");
+    if (shadow) {
+      const original = nodes.find((node) => node.id === shadow.shadowOf);
+      if (!original) { announce(`${shadowDisplayLabel(shadow, nodes)} shows ${shadowOriginal(shadow, nodes)?.kind === "builtin" ? "a built-in, which has no node of its own" : "a variable that is no longer in the model"}`); return; }
+      setSelectedId(original.id);
+      setFocusRequest((current) => ({ nodeIds: [original.id], token: (current?.token ?? 0) + 1 }));
+      announce(`Selected ${original.label}, the original of ${shadowDisplayLabel(shadow, nodes)}`);
+      return;
+    }
     // A stock opens its equation editor (name, units, INTEG, initial value), like a flow opens its popover.
     if (kind === "stock") { openNodeInspector(nodeId); return; }
     setEditingNodeId(nodeId);
@@ -1610,6 +1674,10 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
             <Button type="button" variant="ghost" size="sm" className="tool-button t-tt-trigger" onClick={() => handleAddNode("loop")} aria-label="Add loop" aria-describedby="studio-tooltip-add-loop"><RotateCcw aria-hidden="true" size={19} strokeWidth={1.6} /></Button>
             <span className="t-tt" id="studio-tooltip-add-loop" role="tooltip"><span>Add loop</span></span>
           </span>
+          <span className="t-tt-wrap">
+            <Button type="button" variant="ghost" size="sm" className={cn("tool-button t-tt-trigger", shadowPickerOpen && "is-active")} onClick={() => setShadowPickerOpen(true)} aria-label="Add hidden variable" aria-haspopup="dialog" aria-describedby="studio-tooltip-add-shadow"><ChevronsLeftRight aria-hidden="true" size={19} strokeWidth={1.6} /></Button>
+            <span className="t-tt" id="studio-tooltip-add-shadow" role="tooltip"><span>Add hidden variable</span></span>
+          </span>
         </aside>
 
         <section className="studio-canvas-shell" aria-label="Model editor">
@@ -1687,6 +1755,22 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
         setModelSettingsOpen(false);
         note(`Time bounds set to ${settings.initialTime} to ${settings.finalTime} ${settings.timeUnit}s, time step ${settings.timeStep}`);
       }} /> : null}
+      <Dialog open={Boolean(duplicateArrow)} onOpenChange={(open) => { if (!open) resolveDuplicateArrow("cancel"); }}>
+        <DialogContent aria-describedby="duplicate-arrow-description">
+          <DialogHeader>
+            <DialogTitle>This connection already exists</DialogTitle>
+            <DialogDescription id="duplicate-arrow-description">
+              {duplicateArrow?.label} is already drawn{duplicateArrow && duplicateArrow.existingIds.length > 1 ? ` ${duplicateArrow.existingIds.length} times` : ""}, from the variable or one of its hidden copies. Do you want to remove the old arrow?
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="ghost" onClick={() => resolveDuplicateArrow("cancel")}>Cancel</Button>
+            <Button type="button" variant="secondary" onClick={() => resolveDuplicateArrow("keep")}>Keep both</Button>
+            <Button type="button" variant="dark" onClick={() => resolveDuplicateArrow("replace")} autoFocus>Remove old arrow</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <ShadowVariableDialog open={shadowPickerOpen} targets={shadowTargets(nodes)} onPick={handleAddShadow} onClose={() => setShadowPickerOpen(false)} />
       <Dialog open={clearCanvasOpen} onOpenChange={setClearCanvasOpen}>
         <DialogContent aria-describedby="clear-canvas-description">
           <DialogHeader>

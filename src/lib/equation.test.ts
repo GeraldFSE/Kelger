@@ -41,7 +41,8 @@ describe("SFD functions", () => {
     if (!parsed.ok) throw new Error(parsed.error);
     const result = simulateModel(parsed.value.nodes, parsed.value.edges, 24, 1, { timeUnit: "day" });
     expect(result.errors).toEqual([]);
-    expect(result.warnings).toEqual([]);
+    // Vensim's Units Check warns, without stopping, when a lookup reads a dimensioned input such as TIME.
+    expect(result.warnings).toEqual(["Lookup supply: the lookup reads an input in day; lookups usually take a dimensionless input (Vensim warns about this too)."]);
     const step = result.series.find((s) => s.id === "step-sand")!.values;
     const lookup = result.series.find((s) => s.id === "lookup-sand")!.values;
     expect([step[5], step[10], step[24]]).toEqual([50, 150, 430]);
@@ -58,10 +59,9 @@ describe("SFD functions", () => {
     expect(yearly.errors).toEqual([]);
     expect(yearly.warnings.join()).toContain("scaled ×365.2");
     const bad = [...nodes, { id: "bad", label: "Bad", kind: "variable" as const, x: 0, y: 0, detail: "", units: "kg", equation: "step_sand + TIME" }];
-    // Mixed units inside an equation are reported but do not block the run; only stock/flow mismatches do.
+    // Mixed units inside an equation block the run, like a stock/flow mismatch.
     const mixed = simulateModel(bad, edges);
-    expect(mixed.errors).toEqual([]);
-    expect(mixed.warnings.join()).toContain("Incompatible dimensions");
+    expect(mixed.errors.join()).toContain("Bad: cannot combine kg with day in this equation");
   });
   it("resolves equations from references instead of array or arrow order", () => {
     const parsed = parseSessionFile(sample);

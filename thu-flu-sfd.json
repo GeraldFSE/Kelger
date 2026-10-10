@@ -1,0 +1,210 @@
+{
+  "format": "utc2704-session",
+  "version": 1,
+  "sessionId": "thu-flu",
+  "title": "Thu Flu",
+  "exportedAt": "2026-10-10T08:37:11.210Z",
+  "nodes": [
+    {
+      "id": "average_contacts",
+      "label": "Average contacts",
+      "kind": "variable",
+      "x": 768,
+      "y": 429,
+      "detail": "",
+      "units": "Contacts/Month",
+      "equation": "10*(1-policy_1_effect_of_mask_wearing_on_average_contacts)"
+    },
+    {
+      "id": "policy_1_effect_of_mask_wearing_on_average_contacts",
+      "label": "Policy 1 Effect of mask wearing on average contacts",
+      "kind": "variable",
+      "x": 558,
+      "y": 514,
+      "detail": "",
+      "units": "Dmnl",
+      "equation": "0+STEP(0.2,2.5)"
+    },
+    {
+      "id": "policy_2_effect_of_mask_wearing_on_transmission_coefficient",
+      "label": "Policy 2 Effect of mask wearing on transmission coefficient",
+      "kind": "variable",
+      "x": 913,
+      "y": 710,
+      "detail": "",
+      "units": "Dmnl",
+      "equation": "WITH LOOKUP (Time, ((0,0.002717), (0.343109,0.029891), (0.501466,0.040761), (0.888563,0.059783 ), (1.08211,0.084239), (1.44281,0.095109), (2.09384,0.154891), (2.37537,0.184783), (2.65689,0.209239), (3.06158,0.269022), (3.35191,0.30163), (3.70381,0.358696), (3.93255 ,0.38587), (4.23167,0.421196), (4.45161,0.440217), (4.81232,0.445652), (5.15543,0.445652 ), (5.64809,0.44837), (5.92082,0.451087), (5.97361,0.451087)))"
+    },
+    {
+      "id": "transmission_co_efficient",
+      "label": "Transmission Co-efficient",
+      "kind": "variable",
+      "x": 986,
+      "y": 510,
+      "detail": "",
+      "units": "1/Contacts",
+      "equation": "0.65*(1-policy_2_effect_of_mask_wearing_on_transmission_coefficient )"
+    },
+    {
+      "id": "infected",
+      "label": "INFECTED",
+      "kind": "stock",
+      "x": 1327,
+      "y": 222,
+      "detail": "",
+      "units": "People",
+      "initialValue": 1
+    },
+    {
+      "id": "proability_of_meeting_infected",
+      "label": "Proability of meeting infected",
+      "kind": "variable",
+      "x": 1151,
+      "y": 451,
+      "detail": "",
+      "units": "Dmnl",
+      "equation": "infected/total_population"
+    },
+    {
+      "id": "recovery_duration",
+      "label": "Recovery duration",
+      "kind": "variable",
+      "x": 907,
+      "y": 70,
+      "detail": "",
+      "units": "Month",
+      "equation": "0.3"
+    },
+    {
+      "id": "susceptible",
+      "label": "SUSCEPTIBLE",
+      "kind": "stock",
+      "x": 760,
+      "y": 224,
+      "detail": "",
+      "units": "People",
+      "initialValue": 599
+    },
+    {
+      "id": "total_population",
+      "label": "Total Population",
+      "kind": "variable",
+      "x": 1256,
+      "y": 538,
+      "detail": "",
+      "units": "People",
+      "equation": "600"
+    },
+    {
+      "id": "loop_r",
+      "label": "R",
+      "kind": "loop",
+      "x": 1180,
+      "y": 350,
+      "detail": ""
+    },
+    {
+      "id": "loop_b1",
+      "label": "B1",
+      "kind": "loop",
+      "x": 914,
+      "y": 328,
+      "detail": ""
+    },
+    {
+      "id": "loop_b2",
+      "label": "B2",
+      "kind": "loop",
+      "x": 1166,
+      "y": 115,
+      "detail": ""
+    }
+  ],
+  "edges": [
+    {
+      "id": "infection_rate",
+      "from": "susceptible",
+      "to": "infected",
+      "kind": "flow",
+      "label": "Infection rate",
+      "equation": "susceptible*average_contacts*proability_of_meeting_infected*transmission_co_efficient",
+      "units": "People/Month"
+    },
+    {
+      "id": "recovery_rate",
+      "from": "infected",
+      "to": "susceptible",
+      "kind": "flow",
+      "label": "Recovery rate",
+      "equation": "infected/recovery_duration",
+      "units": "People/Month"
+    },
+    {
+      "id": "a16",
+      "from": "susceptible",
+      "to": "infection_rate",
+      "kind": "causal",
+      "polarity": "+"
+    },
+    {
+      "id": "a17",
+      "from": "average_contacts",
+      "to": "infection_rate",
+      "kind": "causal",
+      "polarity": "+"
+    },
+    {
+      "id": "a18",
+      "from": "transmission_co_efficient",
+      "to": "infection_rate",
+      "kind": "causal",
+      "polarity": "+"
+    },
+    {
+      "id": "a19",
+      "from": "proability_of_meeting_infected",
+      "to": "infection_rate",
+      "kind": "causal",
+      "polarity": "+"
+    },
+    {
+      "id": "a20",
+      "from": "total_population",
+      "to": "proability_of_meeting_infected",
+      "kind": "causal"
+    },
+    {
+      "id": "a21",
+      "from": "infected",
+      "to": "proability_of_meeting_infected",
+      "kind": "causal",
+      "polarity": "+"
+    },
+    {
+      "id": "a22",
+      "from": "recovery_duration",
+      "to": "recovery_rate",
+      "kind": "causal",
+      "polarity": "-"
+    },
+    {
+      "id": "a23",
+      "from": "infected",
+      "to": "recovery_rate",
+      "kind": "causal",
+      "polarity": "+"
+    },
+    {
+      "id": "a29",
+      "from": "policy_2_effect_of_mask_wearing_on_transmission_coefficient",
+      "to": "transmission_co_efficient",
+      "kind": "causal"
+    },
+    {
+      "id": "a32",
+      "from": "policy_1_effect_of_mask_wearing_on_average_contacts",
+      "to": "average_contacts",
+      "kind": "causal"
+    }
+  ]
+}

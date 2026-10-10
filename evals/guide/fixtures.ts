@@ -35,7 +35,7 @@ const inventoryStock = node("inventory", "Inventory", "stock", { initialValue: 1
 const supplier = node("supplier", "Supplier", "cloud");
 const customers = node("customers", "Customers", "cloud");
 const orderRate = node("order_rate", "Order rate", "variable", { value: "10", equation: "10", units: "units/day" });
-const deliveryDelay = node("delivery_delay", "Delivery delay", "variable", { value: "2", equation: "2", units: "days" });
+const deliveryDelay = node("delivery_delay", "Delivery delay", "variable", { value: "2", equation: "2", units: "day" });
 
 const sfdOpenLoop: Fixture = {
   nodes: [inventoryStock, supplier, customers, orderRate],

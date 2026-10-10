@@ -1,4 +1,4 @@
-export type GraphNodeKind = "variable" | "stock" | "flow" | "cloud" | "loop";
+export type GraphNodeKind = "variable" | "stock" | "flow" | "cloud" | "loop" | "shadow";
 
 export type GraphNode = {
   id: string;
@@ -14,6 +14,12 @@ export type GraphNode = {
   initialValue?: number;
   /** Vensim-style rate expression for a flow, evaluated at each time step. */
   equation?: string;
+  /**
+   * Shadow (hidden) variable, Vensim's `<Name>`: the id of the stock or
+   * variable it shows, or `SHADOW_TIME_ID` for the builtin Time. A shadow has
+   * no equation; arrows leaving it count as arrows from the original.
+   */
+  shadowOf?: string;
 };
 
 export type GraphConnectionStyle = "smoothstep" | "bezier" | "straight";

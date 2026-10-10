@@ -87,7 +87,8 @@ export function sensitivityMetrics(base: number[], run: number[]): SensitivityMe
   return {
     mad: mean(differences.map(Math.abs)),
     sse: differences.reduce((sum, value) => sum + value * value, 0),
-    variance: variance(run) - variance(base),
+    // Vensim PLE 10.4's "difference in variance" bar is var(run) − var(base) − mean(base) (population variance), checked on deer and Thu Flu.
+    variance: variance(run) - variance(base) - mean(base),
     payoffIntegrated: percentChange(run.reduce((sum, value) => sum + value, 0), base.reduce((sum, value) => sum + value, 0)),
     payoffFinal: percentChange(run[run.length - 1], base[base.length - 1]),
   };

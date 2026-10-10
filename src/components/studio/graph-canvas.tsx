@@ -39,6 +39,7 @@ import { isPhysicalFlowConnection, MAX_ARROW_CURVE, type GraphEdge, type GraphNo
 import { CANVAS_HEIGHT, CANVAS_WIDTH, GRID_SIZE, getCanvasBoundarySides, getPanBoundarySides, snapCanvasPoint, type CanvasBoundarySide } from "@/lib/canvas";
 import { getPresenceTextColor, type RemoteCursor } from "@/lib/collaborative-session";
 import { getNodeLayout } from "@/lib/node-layout";
+import { shadowDisplayLabel } from "@/lib/shadow-variables";
 import { getFlowLayout, getValveAdornment } from "@/lib/flow-layout";
 import { arrowWithClearance, curveAfterDrag } from "@/lib/arrow-curve";
 import { sparklinePoints, type SliderRange } from "@/lib/synthesim";
@@ -95,6 +96,8 @@ type SystemNodeData = {
   isHighlighted: boolean;
   isSimulationActive: boolean;
   isErrorHighlighted: boolean;
+  /** What the node shows when it is not its own label: a shadow's `<Original>`. */
+  displayLabel?: string;
 };
 
 type FlowNode = Node<SystemNodeData, "system">;
@@ -205,7 +208,7 @@ function SystemNode({ data, selected }: NodeProps<FlowNode>) {
       style={{ width, height }}
       role="button"
       tabIndex={0}
-      aria-label={graphNode.kind === "cloud" ? "Select cloud (source or sink)" : `Select ${graphNode.label}`}
+      aria-label={graphNode.kind === "cloud" ? "Select cloud (source or sink)" : graphNode.kind === "shadow" ? `Select hidden variable ${data.displayLabel ?? graphNode.label}` : `Select ${graphNode.label}`}
       onClick={(event) => {
         event.stopPropagation();
         data.onSelect(graphNode.id, { x: event.clientX, y: event.clientY });
@@ -217,15 +220,16 @@ function SystemNode({ data, selected }: NodeProps<FlowNode>) {
       }}
       onKeyDown={handleKeyDown}
     >
-      <Handle type="target" position={Position.Top} id="target-top" className="system-node-handle" />
-      <Handle type="target" position={Position.Left} id="target-left" className="system-node-handle" />
+      {graphNode.kind === "shadow" ? null : <Handle type="target" position={Position.Top} id="target-top" className="system-node-handle" />}
+      {graphNode.kind === "shadow" ? null : <Handle type="target" position={Position.Left} id="target-left" className="system-node-handle" />}
+      {/* A shadow only gives, as in Vensim: it has no target handle, so no arrow can end on it. */}
       <Handle type="source" position={Position.Bottom} id="source-bottom" className="system-node-handle" />
       <Handle type="source" position={Position.Right} id="source-right" className="system-node-handle" />
       {/* Hidden handles so a flow pipe can leave or enter on any side; learners still drag from the four visible ones. */}
       <Handle type="source" position={Position.Top} id="source-top" className="system-node-handle system-node-handle--auto" />
       <Handle type="source" position={Position.Left} id="source-left" className="system-node-handle system-node-handle--auto" />
-      <Handle type="target" position={Position.Right} id="target-right" className="system-node-handle system-node-handle--auto" />
-      <Handle type="target" position={Position.Bottom} id="target-bottom" className="system-node-handle system-node-handle--auto" />
+      {graphNode.kind === "shadow" ? null : <Handle type="target" position={Position.Right} id="target-right" className="system-node-handle system-node-handle--auto" />}
+      {graphNode.kind === "shadow" ? null : <Handle type="target" position={Position.Bottom} id="target-bottom" className="system-node-handle system-node-handle--auto" />}
       {graphNode.kind === "cloud" ? (
         <svg className="graph-cloud-shape" viewBox="0 0 112 56" aria-hidden="true" focusable="false">
           <path d="M0 28C0 18 8 12 18 12C22 12 26 13 29 15C32 6 43 0 56 0C69 0 80 6 83 15C86 13 90 12 94 12C104 12 112 18 112 28C112 39 104 48 93 48H86C82 53 77 56 70 56H42C35 56 30 53 26 48H19C8 48 0 39 0 28Z" />
@@ -263,7 +267,7 @@ function SystemNode({ data, selected }: NodeProps<FlowNode>) {
             }
           }}
         />
-      ) : <span className="graph-node-label">{graphNode.label}</span>}
+      ) : <span className="graph-node-label">{data.displayLabel ?? graphNode.label}</span>}
       {/* Elements show only their name on the diagram, as in Vensim; values and equations live in the equation editor. */}
     </div>
   );
@@ -729,7 +733,7 @@ function GraphCanvasInner({ onFlowLabelSave, onFlowEditStart, synthesim, onEdgeC
       width,
       height,
       measured: { width, height },
-      data: { graphNode: node, onSelect, isEditing: editingNodeId === node.id, onEditCancel: handleEditCancel, onLabelSave: handleLabelSave, onDraftLabelChange: handleDraftLabelChange, onContextMenu: onNodeContextMenu, isHighlighted: highlightedNodeIds.includes(node.id), isSimulationActive: simulationNodeIds.includes(node.id), isErrorHighlighted: errorNodeIds.includes(node.id) },
+      data: { graphNode: node, onSelect, isEditing: editingNodeId === node.id, onEditCancel: handleEditCancel, onLabelSave: handleLabelSave, onDraftLabelChange: handleDraftLabelChange, onContextMenu: onNodeContextMenu, isHighlighted: highlightedNodeIds.includes(node.id), isSimulationActive: simulationNodeIds.includes(node.id), isErrorHighlighted: errorNodeIds.includes(node.id), ...(node.kind === "shadow" ? { displayLabel: shadowDisplayLabel(node, nodes) } : {}) },
       selected: selectedIds.has(node.id),
       draggable: true,
       selectable: true,

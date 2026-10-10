@@ -1,9 +1,16 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import type { GraphEdge, GraphNode } from "@/lib/demo-model";
 import { checkModelDimensions } from "@/lib/dimensions";
 import { INVENTORY_TASK_SETTINGS, INVENTORY_TASK_VALUES, inventoryTaskEdges, inventoryTaskNodes } from "@/lib/inventory-task-model";
 import { fromSimulationSettings, parseModelSettings, toSimulationSettings, validateModelSettings, toModelSettingsDraft } from "@/lib/model-settings";
+import { flowCauses } from "@/lib/equation-causes";
+import { diagnoseModel } from "@/lib/model-diagnostics";
+import { runSensitivity2All } from "@/lib/sensitivity";
+import { createSessionFile, parseSessionFile } from "@/lib/session-file";
+import { SHADOW_TIME_ID, createShadowNode } from "@/lib/shadow-variables";
 import { simulate } from "@/lib/simulation";
 import { createSimulationRun, canCompareSimulationRun } from "@/lib/simulation-runs";
 import { initialOverrides, reconcileOverrides, runSynthesim, sliderRange } from "@/lib/synthesim";
@@ -121,5 +128,112 @@ describe("regressions", () => {
     const direct = simulate(nodes("24"), edges, settings);
     const live = runSynthesim(nodes("12"), edges, settings, { Lag: 24 });
     expect(live.series.Out).toEqual(direct.points.map((point) => point.values.out));
+  });
+});
+
+describe("equation units block every run surface", () => {
+  // Thu Flu with “Probability of meeting infected” declared in People: INFECTED / Total Population is dmnl.
+  const people = { units: "people" };
+  const nodes: GraphNode[] = [
+    stock("Infected", 1, people),
+    variable("Total", "600", people),
+    variable("Duration", "0.3", { units: "month" }),
+    variable("Probability", "Infected / Total", people),
+    ...clouds,
+  ];
+  const edges: GraphEdge[] = [inflow("Recovery", "Infected", "Infected / Duration * Probability", { units: "people/month" })];
+  const settings = { finalTime: 6, timeStep: 0.0625, timeUnit: "month" };
+  const message = "Probability: the equation works out to dmnl, but the units are people.";
+
+  it("Simulate stops with the mismatch as an error, and a fixed unit runs", () => {
+    const blocked = simulate(nodes, edges, settings);
+    expect(blocked.points).toEqual([]);
+    expect(blocked.errors).toContain(message);
+    const fixed = nodes.map((node) => (node.id === "Probability" ? { ...node, units: "dmnl" } : node));
+    expect(simulate(fixed, edges, settings).errors).toEqual([]);
+  });
+
+  it("slider mode, comparison runs and sensitivity refuse the same model", () => {
+    expect(runSynthesim(nodes, edges, settings, initialOverrides(nodes, edges)).errors).toContain(message);
+    expect(simulate(nodes, edges, settings, { parameterId: "Duration", parameterValue: 0.5 }).errors).toContain(message);
+    const sensitivity = runSensitivity2All(nodes, edges, settings, "Infected");
+    expect(sensitivity.errors).toContain(message);
+  });
+
+  it("the Issues panel lists the mismatch as a units_invalid error on the element", () => {
+    const issue = diagnoseModel(nodes, edges).find((diagnostic) => diagnostic.code === "units_invalid" && diagnostic.message === message);
+    expect(issue).toMatchObject({ severity: "error", nodeIds: ["Probability"] });
+  });
+
+  it("missing units stay a warning so legacy models still run", () => {
+    const legacy = nodes.map(({ units: _units, ...node }) => node);
+    const run = simulate(legacy, edges.map(({ units: _units, ...edge }) => edge), settings);
+    expect(run.errors).toEqual([]);
+    expect(run.warnings.join()).toContain("units are missing");
+  });
+});
+
+describe("shadow (hidden) variables behave as their originals", () => {
+  const withUnits = parseSessionFile(JSON.parse(readFileSync(fileURLToPath(new URL("../../thu-flu-sfd.json", import.meta.url)), "utf8")));
+  if (!withUnits.ok) throw new Error(withUnits.error);
+  // Thu Flu's bare 10 and 0.65 fail the units check, as in Vensim; units are not what these tests are about, so runs use the model without them.
+  const thuFlu = { ok: true as const, value: { ...withUnits.value, nodes: withUnits.value.nodes.map(({ units: _units, ...node }) => node), edges: withUnits.value.edges.map(({ units: _units, ...edge }) => edge) } };
+  const settings = { finalTime: 6, timeStep: 0.0625, timeUnit: "month" };
+  const policy2 = "policy_2_effect_of_mask_wearing_on_transmission_coefficient";
+  // Thu Flu as drawn in Vensim: <Time> sits under Policy 2 with an arrow into it.
+  const timeShadow = createShadowNode({ id: SHADOW_TIME_ID, label: "Time", kind: "builtin" }, { x: 658, y: 845 }, "shadow-time");
+  const withTime = { nodes: [...thuFlu.value.nodes, timeShadow], edges: [...thuFlu.value.edges, { id: "a31", from: "shadow-time", to: policy2 }] };
+  const codes = (nodes: GraphNode[], edges: GraphEdge[]) => diagnoseModel(nodes, edges).map((diagnostic) => `${diagnostic.severity}:${diagnostic.code}`).sort();
+
+  it("a <Time> shadow changes neither the run nor the findings", () => {
+    const plain = simulate(thuFlu.value.nodes, thuFlu.value.edges, settings);
+    const shadowed = simulate(withTime.nodes, withTime.edges, settings);
+    expect(shadowed.errors).toEqual([]);
+    expect(shadowed.series).toEqual(plain.series);
+    expect(codes(withTime.nodes, withTime.edges)).toEqual(codes(thuFlu.value.nodes, thuFlu.value.edges));
+  });
+
+  it("an arrow from a shadow of INFECTED stands in for the arrow from INFECTED", () => {
+    const shadow = createShadowNode({ id: "infected", label: "INFECTED", kind: "stock" }, { x: 1100, y: 80 }, "shadow-infected");
+    const edges = thuFlu.value.edges.map((edge) => (edge.id === "a23" ? { ...edge, id: "a23s", from: "shadow-infected" } : edge));
+    const nodes = [...thuFlu.value.nodes, shadow];
+    expect(codes(nodes, edges)).toEqual(codes(thuFlu.value.nodes, thuFlu.value.edges));
+    const recovery = edges.find((edge) => edge.id === "recovery_rate")!;
+    expect(flowCauses(recovery, nodes, edges).filter((cause) => cause.role === "input").map((cause) => cause.label)).toEqual(["Recovery duration", "INFECTED"]);
+    expect(simulate(nodes, edges, settings).series).toEqual(simulate(thuFlu.value.nodes, thuFlu.value.edges, settings).series);
+  });
+
+  it("a feedback loop closed through a shadow is still a loop, and a same-step cycle through one is still an error", () => {
+    const a = variable("A", "B + 1");
+    const b = variable("B", "A * 2");
+    const tank = stock("Tank", 0);
+    const shadowB = createShadowNode({ id: "B", label: "B", kind: "variable" }, { x: 0, y: 0 }, "shadow-b");
+    const cycle = diagnoseModel([a, b, tank, shadowB], [{ id: "ab", from: "A", to: "B" }, { id: "ba", from: "shadow-b", to: "A" }]);
+    expect(cycle.find((diagnostic) => diagnostic.code === "algebraic_cycle")?.severity).toBe("error");
+    const marker: GraphNode = { id: "R", label: "R", kind: "loop", x: 0, y: 0, detail: "" };
+    const loop = diagnoseModel([variable("A", "1"), variable("B", "1"), marker, shadowB], [{ id: "ab", from: "A", to: "B" }, { id: "ba", from: "shadow-b", to: "A" }]);
+    expect(loop.map((diagnostic) => diagnostic.code)).not.toContain("loop_without_cycle");
+  });
+
+  it("the Issues panel reports an arrow into a shadow and a shadow whose original was deleted", () => {
+    const into = diagnoseModel(withTime.nodes, [...withTime.edges, { id: "bad", from: "total_population", to: "shadow-time" }]);
+    expect(into.find((diagnostic) => diagnostic.code === "shadow_has_input")).toMatchObject({ severity: "error", nodeIds: ["shadow-time"], linkIds: ["bad"] });
+    const orphan = createShadowNode({ id: "gone", label: "Gone", kind: "variable" }, { x: 0, y: 0 }, "shadow-gone");
+    expect(diagnoseModel([...thuFlu.value.nodes, orphan], [...thuFlu.value.edges, { id: "o", from: "shadow-gone", to: "average_contacts" }]).find((diagnostic) => diagnostic.code === "shadow_missing_original")?.message).toBe("<Gone> shows a variable that is no longer in the model. Delete it or add a new shadow.");
+  });
+
+  it("units and equations ignore shadows: no missing-units warning and no new name for equations", () => {
+    expect(checkModelDimensions([...withUnits.value.nodes, timeShadow], [...withUnits.value.edges, { id: "a31", from: "shadow-time", to: policy2 }], "month")).toEqual(checkModelDimensions(withUnits.value.nodes, withUnits.value.edges, "month"));
+    const shadowNamedLikeVariable = createShadowNode({ id: "infected", label: "INFECTED", kind: "stock" }, { x: 0, y: 0 }, "shadow-infected");
+    const run = simulate([...thuFlu.value.nodes, shadowNamedLikeVariable], thuFlu.value.edges, settings);
+    expect(run.errors).toEqual([]);
+  });
+
+  it("survives a model file export and import, and a file without the original's id is refused", () => {
+    const file = JSON.parse(JSON.stringify(createSessionFile("thu-flu", "Thu Flu", withTime.nodes, withTime.edges)));
+    const parsed = parseSessionFile(file);
+    expect(parsed.ok && parsed.value.nodes.find((node) => node.id === "shadow-time")).toEqual(timeShadow);
+    const broken = { ...file, nodes: file.nodes.map((node: GraphNode) => (node.id === "shadow-time" ? { ...node, shadowOf: undefined } : node)) };
+    expect(parseSessionFile(broken)).toEqual({ ok: false, error: "Import failed: hidden variable \"shadow-time\" must name the variable it shows." });
   });
 });
