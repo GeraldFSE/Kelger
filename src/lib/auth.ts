@@ -36,13 +36,10 @@ export function normalizeAuthUser(input: unknown, source: AuthUser["source"]): A
   const profile = isRecord(input.profile) ? input.profile : {};
   const metadata = isRecord(input.metadata) ? input.metadata : {};
   const fallbackName = input.email.split("@")[0]?.trim() || "Guest";
-  const name = typeof profile.name === "string" && profile.name.trim()
-    ? profile.name.trim()
-    : typeof metadata.name === "string" && metadata.name.trim()
-      ? metadata.name.trim()
-      : fallbackName;
-  const avatar = validAvatar(profile.presence_avatar ?? metadata.presence_avatar);
-  const color = validColor(profile.presence_color ?? metadata.presence_color);
+  // InsForge puts the profile under `profile`/`metadata`; a local account is saved flat, as an AuthUser.
+  const name = [profile.name, metadata.name, input.name].find((value): value is string => typeof value === "string" && value.trim().length > 0)?.trim() ?? fallbackName;
+  const avatar = validAvatar(profile.presence_avatar ?? metadata.presence_avatar ?? input.avatar);
+  const color = validColor(profile.presence_color ?? metadata.presence_color ?? input.color);
   return { id: input.id, email: input.email, name, avatar, color, source };
 }
 

@@ -56,6 +56,34 @@ describe("assistant history", () => {
     expect(await readAssistantHistory("project-2", "integrated_ai")).toEqual({ thread: [], history: [] });
   });
 
+  it("keeps guide replies with their highlights, trimming text and dropping malformed turns", async () => {
+    const guide = { id: "g1", role: "guide", text: "  Look at Infected.  ", highlightNames: ["Infected"], highlightReason: "  the stock  ", source: "gemini", model: "gemini-3.6-flash", at: "2026-10-01T00:00:00Z" };
+    window.localStorage.setItem(assistantHistoryKey("guide"), JSON.stringify({
+      version: 2,
+      condition: "integrated_ai",
+      context: { summary: "earlier talk", compactions: 2.7 },
+      deletedIds: ["old", 4],
+      thread: [
+        guide,
+        { ...guide, id: "g2", source: "someone-else" },
+        { ...guide, id: "g5", highlightNames: ["Infected", 3] },
+        { ...guide, id: "g3", text: "   " },
+        { ...guide, id: "g4", highlightReason: " " },
+        { id: "l1", role: "learner", kind: "chat", text: "unknown kind", at: "2026-10-01T00:00:00Z" },
+        { id: "", role: "learner", kind: "question", text: "no id", at: "2026-10-01T00:00:00Z" },
+      ],
+      history: [{ role: "assistant", content: "  hi  " }, { role: "user", content: " " }],
+    }));
+    const saved = await readAssistantHistory("guide", "integrated_ai");
+    expect(saved.thread).toEqual([
+      { id: "g1", role: "guide", text: "Look at Infected.", highlightNames: ["Infected"], highlightReason: "the stock", source: "gemini", model: "gemini-3.6-flash", at: "2026-10-01T00:00:00Z" },
+      { id: "g4", role: "guide", text: "Look at Infected.", highlightNames: ["Infected"], source: "gemini", model: "gemini-3.6-flash", at: "2026-10-01T00:00:00Z" },
+    ]);
+    expect(saved.history).toEqual([{ role: "assistant", content: "hi" }]);
+    expect(saved.context).toEqual({ summary: "earlier talk", compactions: 2 });
+    expect(saved.deletedIds).toEqual(["old"]);
+  });
+
   it("migrates existing history once and retains the legacy backup", async () => {
     const legacy = JSON.stringify({ version: 1, condition: "integrated_ai", thread: [], history: [{ role: "user", content: "old message" }] });
     window.localStorage.setItem(assistantHistoryKey("p"), legacy);

@@ -57,7 +57,8 @@ describe("SFD functions", () => {
     // Rates declared per day still run in a yearly model: they are scaled, and the learner is told so.
     const yearly = simulateModel(nodes, edges, 2, 1, { timeUnit: "year" });
     expect(yearly.errors).toEqual([]);
-    expect(yearly.warnings.join()).toContain("scaled ×365.2");
+    // The warning names the conversion; the scaled values themselves are checked through the run.
+    expect(yearly.warnings.join()).toContain("Some values use days. Kelger converts stock-flow rates and delay times to years.");
     const bad = [...nodes, { id: "bad", label: "Bad", kind: "variable" as const, x: 0, y: 0, detail: "", units: "kg", equation: "step_sand + TIME" }];
     // Mixed units inside an equation are reported, as Vensim's Units Check does, and the model still runs.
     const mixed = simulateModel(bad, edges);

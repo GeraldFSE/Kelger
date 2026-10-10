@@ -372,7 +372,7 @@ describe("time-unit scaling", () => {
     const monthly = simulate([tank, ...clouds], [{ ...inflow("Fill", "Tank", "1"), units: "litre/month" }], { finalTime: 2, timeStep: 1, timeUnit: "year" });
     expect(monthly.errors).toEqual([]);
     close(series(monthly, "Tank"), [0, 12, 24]);
-    expect(monthly.warnings.join()).toContain("scaled ×12");
+    expect(monthly.warnings.join()).toContain("Some values use months. Kelger converts stock-flow rates and delay times to years.");
     const yearly = simulate([tank, ...clouds], [{ ...inflow("Fill", "Tank", "12"), units: "litre/year" }], { finalTime: 2, timeStep: 1, timeUnit: "year" });
     close(series(yearly, "Tank"), [0, 12, 24]);
     expect(yearly.warnings).toEqual([]);

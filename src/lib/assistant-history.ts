@@ -33,10 +33,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isCondition(value: unknown): value is StudyCondition {
-  return value === "no_ai" || value === "external_ai" || value === "integrated_ai";
-}
-
 function normalizeHistory(value: unknown): GuideChatTurn[] {
   if (!Array.isArray(value)) return [];
   return value
