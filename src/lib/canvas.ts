@@ -47,10 +47,6 @@ export function clampCanvasPoint(point: { x: number; y: number }, size?: NodeSiz
   };
 }
 
-export function isCanvasBoundaryHit(point: { x: number; y: number }, size?: NodeSize) {
-  return getCanvasBoundarySides(point, size).length > 0;
-}
-
 export function getCanvasBoundarySides(point: { x: number; y: number }, size?: NodeSize): CanvasBoundarySide[] {
   const threshold = CANVAS_PADDING + GRID_SIZE / 2;
   const halfWidth = (size?.width ?? 0) / 2;

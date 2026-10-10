@@ -1,14 +1,10 @@
-import { presenceAvatars, type PresenceAvatarId } from "@/lib/presence";
+/**
+ * Legacy study-condition values. There are no AI-access groups any more: every
+ * user gets the same eligibility. What remains reads assignments that older
+ * projects saved in this browser, so exports and saved chats stay compatible.
+ */
 
 export type StudyCondition = "no_ai" | "external_ai" | "integrated_ai";
-
-export type StudyEnvironment = {
-  id: StudyCondition;
-  label: string;
-  description: string;
-  support: string;
-  test: string;
-};
 
 export type StudyAssignment = {
   sessionId: string;
@@ -19,51 +15,12 @@ export type StudyAssignment = {
   updatedAt: string;
 };
 
-export type StudyUser = {
-  id: string;
-  email: string;
-  name: string;
-  avatar: PresenceAvatarId;
-  color: string;
-  lastSeenAt: string;
-};
-
-type StudyConfig = {
-  assignments: Record<string, StudyAssignment>;
-  users: Record<string, StudyUser>;
-};
-
 const STUDY_CONFIG_KEY = "utc2704:study-config";
 // Legacy wire value retained for existing chat storage and exports, not a group.
 const DEFAULT_CONDITION: StudyCondition = "integrated_ai";
 export const DEFAULT_TASK_VERSION = "inventory-v1";
-export const DEFAULT_TEAM_ID = "pilot-team";
-
-export const STUDY_ENVIRONMENTS: readonly StudyEnvironment[] = [
-  {
-    id: "no_ai",
-    label: "No AI",
-    description: "Every user starts here. The collaborative editor, validation, and simulation are available without AI support.",
-    support: "No AI support",
-    test: "Baseline modelling and Systems Thinking performance.",
-  },
-  {
-    id: "external_ai",
-    label: "External AI",
-    description: "Provisioned for a project alongside ordinary ChatGPT in a separate window.",
-    support: "Separate ChatGPT access",
-    test: "Whether generic AI access improves modelling performance.",
-  },
-  {
-    id: "integrated_ai",
-    label: "Integrated AI",
-    description: "Provisioned for a project with a model-aware assistant using live graph context.",
-    support: "Model-aware guidance",
-    test: "Whether live context and visual grounding add value beyond ChatGPT.",
-  },
-] as const;
-
-const CONDITIONS = new Set<StudyCondition>(STUDY_ENVIRONMENTS.map((environment) => environment.id));
+const DEFAULT_TEAM_ID = "pilot-team";
+const CONDITIONS = new Set<StudyCondition>(["no_ai", "external_ai", "integrated_ai"]);
 
 function isCondition(value: unknown): value is StudyCondition {
   return typeof value === "string" && CONDITIONS.has(value as StudyCondition);
@@ -83,130 +40,21 @@ function parseAssignment(value: unknown): StudyAssignment | null {
   };
 }
 
-function isAssignment(value: unknown): value is StudyAssignment {
-  return parseAssignment(value) !== null;
-}
-
-function isStudyUser(value: unknown): value is StudyUser {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
-  const user = value as Partial<StudyUser>;
-  return typeof user.id === "string"
-    && Boolean(user.id.trim())
-    && typeof user.email === "string"
-    && typeof user.name === "string"
-    && typeof user.avatar === "string"
-    && presenceAvatars.some((avatar) => avatar.id === user.avatar)
-    && typeof user.color === "string"
-    && /^#[0-9a-f]{6}$/i.test(user.color)
-    && typeof user.lastSeenAt === "string";
-}
-
-function emptyConfig(): StudyConfig {
-  return { assignments: {}, users: {} };
-}
-
-function readConfig(): StudyConfig {
-  if (typeof window === "undefined") return emptyConfig();
+/** The assignment an older project stored for itself on this device, if any (kept for its task version in exports). */
+export function getStudyAssignment(sessionId: string): StudyAssignment | null {
+  if (typeof window === "undefined") return null;
   try {
     const raw = window.localStorage.getItem(STUDY_CONFIG_KEY);
-    if (!raw) return emptyConfig();
-    const parsed = JSON.parse(raw) as Partial<StudyConfig>;
-    const assignments = parsed.assignments && typeof parsed.assignments === "object" && !Array.isArray(parsed.assignments)
-      ? Object.fromEntries(Object.entries(parsed.assignments as Record<string, unknown>).flatMap(([key, value]) => {
-        const assignment = parseAssignment(value);
-        return assignment ? [[key, assignment]] : [];
-      }))
-      : {};
-    const users = parsed.users && typeof parsed.users === "object" && !Array.isArray(parsed.users)
-      ? Object.fromEntries(Object.entries(parsed.users).filter(([, user]) => isStudyUser(user)))
-      : {};
-    return {
-      assignments,
-      users,
-    };
+    const parsed: unknown = raw ? JSON.parse(raw) : null;
+    const assignments = typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? (parsed as { assignments?: unknown }).assignments : undefined;
+    if (typeof assignments !== "object" || assignments === null || Array.isArray(assignments)) return null;
+    return parseAssignment((assignments as Record<string, unknown>)[sessionId]);
   } catch {
-    return emptyConfig();
+    return null;
   }
 }
 
-function writeConfig(config: StudyConfig) {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(STUDY_CONFIG_KEY, JSON.stringify(config));
-    window.dispatchEvent(new CustomEvent("utc2704:study-config-changed"));
-  } catch {
-    // The in-memory UI still reflects the change if browser storage is unavailable.
-  }
-}
-
-export function getStudyEnvironment(condition: StudyCondition) {
-  return STUDY_ENVIRONMENTS.find((environment) => environment.id === condition) ?? STUDY_ENVIRONMENTS[0];
-}
-
-export function getStudyAssignment(sessionId: string) {
-  const assignment = readConfig().assignments[sessionId];
-  return assignment && isAssignment(assignment) ? assignment : null;
-}
-
-export function rememberStudyUser(user: { id: string; email: string; name: string; avatar: PresenceAvatarId; color: string; lastSeenAt?: string }) {
-  const cleanId = user.id.trim();
-  if (!cleanId || !user.email.trim()) return null;
-  const config = readConfig();
-  const entry: StudyUser = {
-    id: cleanId,
-    email: user.email.trim().toLowerCase(),
-    name: user.name.trim() || user.email.split("@")[0]?.trim() || "User",
-    avatar: user.avatar,
-    color: user.color,
-    lastSeenAt: user.lastSeenAt ?? new Date().toISOString(),
-  };
-  writeConfig({ ...config, users: { ...config.users, [cleanId]: entry } });
-  return entry;
-}
-
-export function listStudyUsers() {
-  return Object.values(readConfig().users)
-    .filter(isStudyUser)
-    .sort((left, right) => Date.parse(right.lastSeenAt) - Date.parse(left.lastSeenAt) || left.name.localeCompare(right.name));
-}
-
+/** Every user has the same assistant eligibility; stored assignments no longer change it. */
 export function getStudyCondition(_sessionId: string, _userId?: string): StudyCondition {
-  return getDefaultStudyCondition();
-}
-
-export function getDefaultStudyCondition() {
   return DEFAULT_CONDITION;
-}
-
-export function listStudyAssignments() {
-  return Object.values(readConfig().assignments)
-    .filter(isAssignment)
-    .sort((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt));
-}
-
-export function setStudyAssignment(sessionId: string, condition: StudyCondition) {
-  const cleanSessionId = sessionId.trim();
-  if (!cleanSessionId || !isCondition(condition)) return null;
-  const config = readConfig();
-  const assignment: StudyAssignment = {
-    sessionId: cleanSessionId,
-    teamId: DEFAULT_TEAM_ID,
-    condition,
-    taskVersion: DEFAULT_TASK_VERSION,
-    assignedAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  };
-  writeConfig({
-    ...config,
-    assignments: { ...config.assignments, [cleanSessionId]: assignment },
-  });
-  return assignment;
-}
-
-export function clearStudyAssignment(sessionId: string) {
-  const config = readConfig();
-  if (!config.assignments[sessionId]) return;
-  const assignments = { ...config.assignments };
-  delete assignments[sessionId];
-  writeConfig({ ...config, assignments });
 }

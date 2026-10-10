@@ -35,7 +35,7 @@ import { canCreateFlowConnection, isFlowConnectionEndpoint, isPhysicalFlowConnec
 import { getPresenceTextColor, useCollaborativeSession, type Collaborator, type SessionPrivacy } from "@/lib/collaborative-session";
 import { createGuidanceTraceExport, listGuidanceTrace, recordGuidanceResponse, recordGuidanceUnavailable } from "@/lib/guidance-trace";
 import { normalizeGuideRequest, type GuideChatTurn, type GuideResponse, type GuideTrigger } from "@/lib/guide";
-import { diagnoseModel, simulationIssueDiagnostics, type Diagnostic } from "@/lib/model-diagnostics";
+import { diagnoseModel, issuesPanelOrder, simulationIssueDiagnostics, type Diagnostic } from "@/lib/model-diagnostics";
 import { createSessionFile, parseSessionFile } from "@/lib/session-file";
 import { readLocalModelSettings, setLocalSessionPrivacy, updateLocalSessionParticipants, writeLocalModelSettings, type SessionPerson } from "@/lib/session-registry";
 import { flowQuantityOptions, inferModelTimeUnit, joinFlowUnits, mergeUnitOptions, projectQuantityOptions, projectUnitOptions, splitFlowUnits, stockUnitOptions, suggestFlowUnits, suggestStockUnits } from "@/lib/unit-suggestions";
@@ -2762,7 +2762,8 @@ function IssuesPanel({ diagnostics, onFocus }: { diagnostics: Diagnostic[]; onFo
         <p>Errors stop the simulation. Notes are gaps worth checking before you trust the result.</p>
       </div>
       <div className="issue-list" role="list" aria-label="Model issues">
-        {diagnostics.map((diagnostic, index) => (
+        {/* Unit issues always lead the list, so they are seen first. */}
+        {issuesPanelOrder(diagnostics).map((diagnostic, index) => (
           <Button key={`${diagnostic.code}-${index}`} type="button" variant="ghost" size="sm" className={cn("issue-item", diagnostic.severity === "error" ? "issue-item--error" : diagnostic.severity === "info" ? "issue-item--info" : "issue-item--warning", diagnostic.code === "units_invalid" && "issue-item--units")} onClick={() => onFocus(diagnostic)} role="listitem">
             <span className="issue-severity" aria-hidden="true">{diagnostic.severity === "error" ? "!" : diagnostic.severity === "info" ? "i" : "·"}</span>
             {/* Unit problems are red and say so in words, so colour is never the only cue. */}

@@ -6,7 +6,6 @@ import { ProgressProvider } from "@bprogress/next/app";
 import { currentUserAction, signInAction, signOutAction, signUpAction, updateProfileAction, verifyEmailAction } from "@/app/actions/auth";
 import { clearLocalAuthUser, createLocalAuthUser, hashLocalPassword, hasInsForgeConfig, normalizeAuthUser, readLocalAccountUser, readLocalAuthUser, readLocalCredential, syncPresenceProfile, writeLocalAccountUser, writeLocalAuthUser, writeLocalCredential, type AuthUser } from "@/lib/auth";
 import { resetInsForgeBrowserClient } from "@/lib/insforge-browser";
-import { rememberStudyUser } from "@/lib/study-environments";
 import { getNameValidationError } from "@/lib/auth-validation";
 
 type ProfileUpdate = Pick<AuthUser, "name" | "avatar" | "color">;
@@ -27,7 +26,6 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 function publishPresenceProfile(user: AuthUser | null) {
   syncPresenceProfile(user);
-  if (user) rememberStudyUser(user);
   if (typeof window !== "undefined" && user) {
     window.dispatchEvent(new CustomEvent("utc2704:profile-changed", { detail: { name: user.name, color: user.color, avatar: user.avatar } }));
   }

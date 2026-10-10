@@ -137,6 +137,15 @@ export function codeRank(code: DiagnosticCode) {
   return 1;
 }
 
+/**
+ * The Issues panel's order: every unit issue first (unit errors, then unit notes), then everything else in its
+ * existing order. Only the panel uses this; the guide keeps `sortDiagnostics`.
+ */
+export function issuesPanelOrder(diagnostics: Diagnostic[]) {
+  const rank = (diagnostic: Diagnostic) => diagnostic.code !== "units_invalid" ? 2 : diagnostic.severity === "error" ? 0 : 1;
+  return diagnostics.map((diagnostic, index) => ({ diagnostic, index })).sort((left, right) => rank(left.diagnostic) - rank(right.diagnostic) || left.index - right.index).map(({ diagnostic }) => diagnostic);
+}
+
 export function sortDiagnostics(diagnostics: Diagnostic[]) {
   return [...diagnostics].sort((left, right) => severityRank(left.severity) - severityRank(right.severity) || codeRank(left.code) - codeRank(right.code));
 }

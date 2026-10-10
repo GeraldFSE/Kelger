@@ -86,13 +86,6 @@ export async function verifyEmailAction(email: string, code: string) {
   return { user: publicUser(data?.user), error: error ? errorMessage(error, "The code is invalid or expired.") : null };
 }
 
-export async function resendVerificationAction(email: string) {
-  if (!isValidEmail(email)) return { error: "Enter a valid email address." };
-  const client = createServerClient({ cookies: await cookies() });
-  const { error } = await client.auth.resendVerificationEmail({ email: email.trim().toLowerCase() });
-  return { error: error ? errorMessage(error, "Could not resend the code. Try again shortly.") : null };
-}
-
 export async function signOutAction() {
   const auth = createAuthActions({ cookies: await cookies() });
   const { error } = await auth.signOut();

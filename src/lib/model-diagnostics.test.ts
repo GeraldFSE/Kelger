@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { GraphEdge, GraphNode } from "@/lib/demo-model";
-import { diagnoseModel, inferDiagramMode, normalizeDiagnostics, simulationErrorDiagnostics, sortDiagnostics } from "@/lib/model-diagnostics";
+import { diagnoseModel, inferDiagramMode, issuesPanelOrder, normalizeDiagnostics, simulationErrorDiagnostics, sortDiagnostics, type Diagnostic } from "@/lib/model-diagnostics";
 import { checkExpression } from "@/lib/simulation";
 
 function node(id: string, kind: GraphNode["kind"], extra: Partial<GraphNode> = {}): GraphNode {
@@ -209,5 +209,20 @@ describe("arrows into flows", () => {
     expect(file.ok).toBe(true);
     const dangling = parseSessionFile({ format: "utc2704-session", version: 1, sessionId: "s", title: "t", nodes, edges: [{ id: "x", from: "orders", to: "nope" }] });
     expect(dangling.ok).toBe(false);
+  });
+});
+
+describe("Issues panel order", () => {
+  it("brings unit issues to the top (errors before notes) and keeps the rest in order", () => {
+    const issue = (code: Diagnostic["code"], severity: Diagnostic["severity"], message: string): Diagnostic => ({ code, severity, message, nodeIds: [], linkIds: [] });
+    const ordered = issuesPanelOrder([
+      issue("algebraic_cycle", "error", "cycle"),
+      issue("causal_missing_polarity", "warning", "polarity"),
+      issue("units_invalid", "warning", "unit note A"),
+      issue("node_disconnected", "warning", "disconnected"),
+      issue("units_invalid", "error", "unit error"),
+      issue("units_invalid", "warning", "unit note B"),
+    ]);
+    expect(ordered.map((diagnostic) => diagnostic.message)).toEqual(["unit error", "unit note A", "unit note B", "cycle", "polarity", "disconnected"]);
   });
 });
