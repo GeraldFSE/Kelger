@@ -3374,3 +3374,25 @@ button {
 /* The one handle on a selected loop marker: drag it to resize the circle. */
 .studio-app .graph-loop-resize { position: absolute; z-index: 2; width: 12px; height: 12px; padding: 0; border: 2px solid #fff; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 1px var(--ink); transform: translate(-50%, -50%); cursor: nwse-resize; touch-action: none; }
 .studio-app .graph-loop-resize:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+/* Results graph: choose which diagram variables to draw, as in Vensim. */
+.chart-variable-picker { display: grid; gap: 8px; margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--mist); border-radius: 10px; }
+.chart-variable-picker legend { padding: 0 4px; font-size: 12px; font-weight: 600; color: var(--ink); }
+.chart-variable-picker legend span { margin-left: 6px; font-weight: 400; color: var(--ink-soft); }
+.chart-variable-groups { display: grid; gap: 8px; max-height: 180px; overflow-y: auto; }
+.chart-variable-group { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.chart-variable-group-title { flex-basis: 100%; font-size: 11px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: var(--ink-soft); }
+.chart-variable-option { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink); cursor: pointer; }
+.chart-variable-option input { width: 15px; height: 15px; accent-color: var(--ink); }
+.chart-variable-option input:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.chart-variable-option small { color: var(--ink-soft); font-size: 11px; }
+.chart-variable-actions { display: flex; gap: 4px; }
+
+/* Unit issues stand out in red in the Issues panel, labelled "Unit error" / "Unit note". */
+.issue-item.issue-item--units { border-color: #f0c4bf; border-left: 3px solid #b42318; background: #fdf3f2; }
+.issue-item.issue-item--units .issue-severity { background: #b42318; border-color: #b42318; color: #fff; }
+.issue-item.issue-item--units strong { color: #b42318; }
+.issue-item.issue-item--units small { color: #7a271a; }
+
+/* One quiet line in the results when the run has notes; the details live in the Issues panel. */
+.simulation-notes-line { margin: 0 0 10px; padding: 6px 10px; border-left: 3px solid #b42318; border-radius: 6px; background: #fdf3f2; color: #7a271a; font-size: 12px; }

@@ -14,7 +14,15 @@ const inventory = (variation = {}) => {
 
 describe("frozen inventory task model", () => {
   it("passes structural diagnostics and unit checks", () => {
-    expect(diagnoseModel(inventoryTaskNodes, inventoryTaskEdges).filter((diagnostic) => diagnostic.severity === "error")).toEqual([]);
+    const errors = diagnoseModel(inventoryTaskNodes, inventoryTaskEdges).filter((diagnostic) => diagnostic.severity === "error");
+    // The frozen inventory-v1 key predates Vensim's arrow rule: Sales reads three inputs no arrow brings in.
+    // A Studio run would stop on these; adding the arrows needs a new task version, so they are pinned here instead.
+    expect(errors.filter((diagnostic) => diagnostic.code === "equation_missing_arrow").map((diagnostic) => diagnostic.message.split(",")[0])).toEqual([
+      "Sales reads Customer demand",
+      "Sales reads Inventory",
+      "Sales reads TIME STEP",
+    ]);
+    expect(errors.filter((diagnostic) => diagnostic.code !== "equation_missing_arrow")).toEqual([]);
     expect(inventory().result.warnings).toEqual([]);
   });
 

@@ -30,10 +30,12 @@ describe("flow units", () => {
 
   it("flags a stock/flow unit mismatch naming both elements and the expected units", () => {
     const issues = checkModelDimensions([rabbits, cloud], [{ ...births, units: "kg/day" }], "day");
-    const mismatch = issues.find((issue) => issue.severity === "error");
+    const mismatch = issues.find((issue) => issue.kind === "mismatch");
+    // Reported like Vensim's Units Check, without stopping the run.
+    expect(mismatch?.severity).toBe("warning");
     expect(mismatch?.message).toBe("Births: units “kg/day” do not match Rabbits (“rabbit”). A flow into or out of Rabbits needs rabbit/day.");
     expect(mismatch).toMatchObject({ nodeIds: ["rabbits"], linkIds: ["births"] });
-    expect(checkModelDimensions([rabbits, cloud], [{ ...births, units: "rabbit/day" }], "day").filter((issue) => issue.severity === "error")).toEqual([]);
+    expect(checkModelDimensions([rabbits, cloud], [{ ...births, units: "rabbit/day" }], "day").filter((issue) => issue.kind === "mismatch")).toEqual([]);
   });
 });
 

@@ -1,5 +1,5 @@
 import type { GraphEdge, GraphNode } from "@/lib/demo-model";
-import { listSimulationParameters, normalizeIdentifier, simulate, type SimulationResult, type SimulationSettings } from "@/lib/simulation";
+import { listSimulationParameters, normalizeIdentifier, simulate, type SimulateOptions, type SimulationResult, type SimulationSettings } from "@/lib/simulation";
 
 /**
  * Vensim's Sensitivity2All: every constant is nudged −10 % and +10 % from its
@@ -102,8 +102,8 @@ const NAN_METRICS: SensitivityMetrics = { mad: NaN, sse: NaN, variance: NaN, pay
  * into them. A constant whose value is 0 cannot be nudged by a percentage;
  * its rows come back with unchanged runs (Vensim hides them as zeros).
  */
-export function runSensitivity2All(nodes: GraphNode[], edges: GraphEdge[], settings: Partial<SimulationSettings>, targetId: string, perturbation = SENSITIVITY_PERTURBATION): SensitivityResult | { errors: string[] } {
-  const baseResult = simulate(nodes, edges, settings);
+export function runSensitivity2All(nodes: GraphNode[], edges: GraphEdge[], settings: Partial<SimulationSettings>, targetId: string, perturbation = SENSITIVITY_PERTURBATION, options: SimulateOptions = {}): SensitivityResult | { errors: string[] } {
+  const baseResult = simulate(nodes, edges, settings, {}, options);
   if (baseResult.errors.length) return { errors: baseResult.errors };
   if (baseResult.mode !== "sfd") return { errors: ["Sensitivity needs a stock-and-flow model."] };
   const target = listSensitivityTargets(nodes, edges, baseResult).find((candidate) => candidate.id === targetId);

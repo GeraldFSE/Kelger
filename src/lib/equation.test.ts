@@ -53,15 +53,16 @@ describe("SFD functions", () => {
     if (!parsed.ok) throw new Error(parsed.error);
     const { nodes, edges } = parsed.value;
     expect(parseUnits("kg/day^2")).toEqual({ kg: 1, day: -2 });
-    expect(checkModelDimensions(nodes, edges.map((e) => ({ ...e, units: "kg" }))).some((i) => i.severity === "error")).toBe(true);
+    expect(checkModelDimensions(nodes, edges.map((e) => ({ ...e, units: "kg" }))).some((i) => i.kind === "mismatch")).toBe(true);
     // Rates declared per day still run in a yearly model: they are scaled, and the learner is told so.
     const yearly = simulateModel(nodes, edges, 2, 1, { timeUnit: "year" });
     expect(yearly.errors).toEqual([]);
     expect(yearly.warnings.join()).toContain("scaled ×365.2");
     const bad = [...nodes, { id: "bad", label: "Bad", kind: "variable" as const, x: 0, y: 0, detail: "", units: "kg", equation: "step_sand + TIME" }];
-    // Mixed units inside an equation block the run, like a stock/flow mismatch.
+    // Mixed units inside an equation are reported, as Vensim's Units Check does, and the model still runs.
     const mixed = simulateModel(bad, edges);
-    expect(mixed.errors.join()).toContain("Bad: cannot combine kg with day in this equation");
+    expect(mixed.errors).toEqual([]);
+    expect(mixed.warnings.join()).toContain("Bad: cannot combine kg with day in this equation");
   });
   it("resolves equations from references instead of array or arrow order", () => {
     const parsed = parseSessionFile(sample);

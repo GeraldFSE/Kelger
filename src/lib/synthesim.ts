@@ -1,5 +1,5 @@
 import type { GraphEdge, GraphNode } from "@/lib/demo-model";
-import { listSimulationParameters, normalizeIdentifier, simulate, type SimulationSettings } from "@/lib/simulation";
+import { listSimulationParameters, normalizeIdentifier, simulate, type SimulateOptions, type SimulationSettings } from "@/lib/simulation";
 
 /**
  * "Simulate on each slider change" (Vensim's SyntheSim): every constant gets
@@ -52,8 +52,8 @@ export function reconcileOverrides(previous: Record<string, number>, nodes: Grap
   return Object.fromEntries(Object.keys(current).map((id) => [id, previous[id] ?? current[id]]));
 }
 
-export function runSynthesim(nodes: GraphNode[], edges: GraphEdge[], settings: Partial<SimulationSettings>, overrides: Record<string, number>): SynthesimResult {
-  const result = simulate(nodes, edges, settings, { parameterOverrides: overrides });
+export function runSynthesim(nodes: GraphNode[], edges: GraphEdge[], settings: Partial<SimulationSettings>, overrides: Record<string, number>, options: SimulateOptions = {}): SynthesimResult {
+  const result = simulate(nodes, edges, settings, { parameterOverrides: overrides }, options);
   if (result.errors.length || result.mode !== "sfd") return { series: {}, times: [], errors: result.errors.length ? result.errors : ["Add a stock and a flow before simulating."] };
   const series: Record<string, number[]> = {};
   for (const entry of result.series) series[entry.id] = entry.values;

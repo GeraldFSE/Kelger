@@ -2,6 +2,7 @@ import { isPhysicalFlowConnection, type GraphEdge, type GraphNode } from "@/lib/
 import { evaluateTree, expressionReferences, parseExpression, type Expression } from "@/lib/equation";
 import { BUILTIN_IDENTIFIERS, compileSimulationModel, DEFAULT_SIMULATION_SETTINGS, normalizeIdentifier, normalizeSettings, type SimParameter, type SimulationIssue, type SimulationSettings, type SimulationVariation } from "@/lib/sim-model";
 import { runSimulationModel } from "@/lib/sim-engine";
+import { missingArrowIssues } from "@/lib/equation-arrows";
 import { resolveShadows } from "@/lib/shadow-variables";
 
 export { normalizeIdentifier, DEFAULT_SIMULATION_SETTINGS, listSimulationParameters, MAX_INTEGRATION_STEPS, MAX_SAVED_POINTS } from "@/lib/sim-model";
@@ -166,9 +167,19 @@ export function simulateModel(nodes: GraphNode[], edges: GraphEdge[], steps = 24
 }
 
 /** Preferred entry point: Vensim-style settings plus one labelled variation. */
-export function simulate(drawnNodes: GraphNode[], drawnEdges: GraphEdge[], settingsInput: Partial<SimulationSettings> = {}, variation: SimulationVariation = {}): SimulationResult {
+/** `requireArrows`: refuse to run a model whose equations read something no arrow brings in (Vensim's rule; the Studio sets it). */
+export type SimulateOptions = { requireArrows?: boolean };
+
+export function simulate(drawnNodes: GraphNode[], drawnEdges: GraphEdge[], settingsInput: Partial<SimulationSettings> = {}, variation: SimulationVariation = {}, options: SimulateOptions = {}): SimulationResult {
   // Shadow variables are drawing aids: the run sees their arrows as arrows from the original.
   const { nodes, edges } = resolveShadows(drawnNodes, drawnEdges);
+  if (options.requireArrows && !isCausalLoopModel(nodes, edges)) {
+    const missing = missingArrowIssues(drawnNodes, drawnEdges);
+    if (missing.length) {
+      const { settings } = normalizeSettings({ ...DEFAULT_SIMULATION_SETTINGS, ...settingsInput });
+      return emptyResult(missing.map((issue) => ({ code: "missing_arrow" as const, severity: "error" as const, message: issue.message, nodeIds: issue.nodeIds, linkIds: issue.linkIds })), settings);
+    }
+  }
   const provided = Object.fromEntries(Object.entries(settingsInput).filter(([, value]) => value !== undefined));
   const timeStep = typeof provided.timeStep === "number" ? provided.timeStep : DEFAULT_SIMULATION_SETTINGS.timeStep;
   // SAVEPER defaults to the time step so every integration point is reported unless the caller asks for fewer.

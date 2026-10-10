@@ -57,7 +57,8 @@ export type SimulationIssueCode =
   | "invalid_argument"
   | "units_invalid"
   | "unknown_parameter"
-  | "step_limit";
+  | "step_limit"
+  | "missing_arrow";
 
 /** A simulation problem tied to the model elements it concerns. Errors stop the run; warnings do not. */
 export type SimulationIssue = {

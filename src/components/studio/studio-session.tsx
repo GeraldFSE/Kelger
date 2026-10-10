@@ -53,6 +53,7 @@ import { DEFAULT_TASK_VERSION, getStudyAssignment, getStudyCondition } from "@/l
 import { cn } from "@/lib/utils";
 import { placeNodeInViewport, type VisibleCanvasBounds } from "@/lib/node-placement";
 import { LOOP_DIRECTIONS, loopArrowGeometry, type LoopDirection } from "@/lib/loop-marker";
+import { chartValues, chartVariableOptions, defaultChartSelection, type ChartVariable } from "@/lib/chart-variables";
 import { createShadowNode, dependentShadowIds, equivalentArrows, shadowDisplayLabel, shadowOriginal, shadowTargets, type ShadowTarget } from "@/lib/shadow-variables";
 
 type ContextPanel = "inspector" | "issues" | "assistant";
@@ -170,6 +171,9 @@ function downloadJson(fileName: string, payload: unknown) {
   anchor.remove();
   window.setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
 }
+
+/** Every Studio run follows Vensim's rule: an equation may only read what an arrow brings in. */
+const REQUIRE_ARROWS = { requireArrows: true } as const;
 
 function createModelNode(kind: GraphNode["kind"], position: { x: number; y: number }): GraphNode {
   const nodeId = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
@@ -312,6 +316,10 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   const [shareOpen, setShareOpen] = useState(false);
   const [clearCanvasOpen, setClearCanvasOpen] = useState(false);
   const [shadowPickerOpen, setShadowPickerOpen] = useState(false);
+  // Which diagram variables the results graph shows; null keeps the default (every stock). Survives re-runs.
+  const [chartSelection, setChartSelection] = useState<string[] | null>(null);
+  // Simulate shows the graph; the sensitivity run shows only its tornado.
+  const [simulationView, setSimulationView] = useState<"simulate" | "sensitivity">("simulate");
   // Vensim asks before a second arrow makes a connection a shadow (or its original) already makes.
   const [duplicateArrow, setDuplicateArrow] = useState<{ from: string; to: string; existingIds: string[]; label: string } | null>(null);
   const [modelSettingsOpen, setModelSettingsOpen] = useState(false);
@@ -1294,7 +1302,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   async function runSimulationWithSettings(settings: SimulationSettings) {
     const graph = cloudProject ? await flushCloud() : { nodes, edges, revision };
     if (!graph) { toast.error("Could not save the model. Resolve the sync error before running a simulation."); return; }
-    const result = simulate(graph.nodes, graph.edges, settings);
+    const result = simulate(graph.nodes, graph.edges, settings, {}, REQUIRE_ARROWS);
     setSimulationSettings(result.settings);
     persistModelSettings(result.settings);
     const run = createSimulationRun(result, {}, { modelRevision: graph.revision, nodes: graph.nodes });
@@ -1303,6 +1311,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     setSimulation(run);
     setSimulationRuns([run]);
     setSimulationDiagnostics({ revision: graph.revision, diagnostics: simulationIssueDiagnostics(run.issues) });
+    setSimulationView("simulate");
     setSimulationOpen(true);
     const stockCount = run.series.filter((series) => series.kind === "stock").length;
     announce(run.errors.length
@@ -1312,32 +1321,16 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
         : `Simulation complete · ${stockCount} stock${stockCount === 1 ? "" : "s"} projected`);
   }
 
-  async function runSimulationVariant(variation: SimulationVariation) {
-    const graph = cloudProject ? await flushCloud() : { nodes, edges, revision };
-    if (!graph) { toast.error("Could not save the model. Resolve the sync error before running a simulation."); return; }
-    const baseline = simulationRuns[0];
-    if (!baseline || !canCompareSimulationRun(baseline, graph.revision, simulationSettings)) {
-      toast.error("The model or time settings changed. Run a new baseline before comparing values.");
-      return;
-    }
-    const run = createSimulationRun(simulate(graph.nodes, graph.edges, simulationSettings, variation), variation, { modelRevision: graph.revision, nodes: graph.nodes });
-    if (cloudProject?.canEdit) void recordStudyEvent(sessionId, "simulation", run.errors.length).catch(() => toast.error("Study run could not be recorded."));
-    setSimulationPlaybackFrame({ nodeIds: [], edgeIds: [] });
-    setSimulation(run);
-    setSimulationRuns((current) => [current[0], ...current.slice(1).slice(-4), run]);
-    setSimulationDiagnostics({ revision: graph.revision, diagnostics: simulationIssueDiagnostics(run.issues) });
-    setSimulationOpen(true);
-  }
-
   /** Sensitivity2All on the current model and time bounds; `targetId` defaults to the last choice, then the first stock. */
   async function runSensitivity(targetId?: string) {
     const graph = cloudProject ? await flushCloud() : { nodes, edges, revision };
     if (!graph) { toast.error("Could not save the model. Resolve the sync error before running a simulation."); return; }
-    const base = simulate(graph.nodes, graph.edges, simulationSettings);
+    const base = simulate(graph.nodes, graph.edges, simulationSettings, {}, REQUIRE_ARROWS);
     const targets = listSensitivityTargets(graph.nodes, graph.edges, base);
     const target = targetId ?? (targets.some((candidate) => candidate.id === sensitivity?.targetId) ? sensitivity!.targetId : targets.find((candidate) => candidate.kind === "stock")?.id ?? targets[0]?.id ?? "");
-    const result: SensitivityResult | { errors: string[] } = base.errors.length ? { errors: base.errors } : runSensitivity2All(graph.nodes, graph.edges, simulationSettings, target);
+    const result: SensitivityResult | { errors: string[] } = base.errors.length ? { errors: base.errors } : runSensitivity2All(graph.nodes, graph.edges, simulationSettings, target, undefined, REQUIRE_ARROWS);
     setSensitivity({ result, targetId: target, modelRevision: graph.revision, settings: simulationSettings });
+    setSimulationView("sensitivity");
     if (cloudProject?.canEdit) void recordStudyEvent(sessionId, "simulation", result.errors.length).catch(() => toast.error("Study run could not be recorded."));
     setSimulationOpen(true);
     const ranked = "rows" in result && Array.isArray(result.rows) ? result.rows.length : 0;
@@ -1367,7 +1360,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
       synthesimFrameRef.current = null;
       // The model may have gained or lost constants since the last run; sliders follow it.
       const overrides = reconcileOverrides(synthesim.overrides, nodes, edges);
-      const result = runSynthesim(nodes, edges, simulationSettings, overrides);
+      const result = runSynthesim(nodes, edges, simulationSettings, overrides, REQUIRE_ARROWS);
       setSynthesim((current) => {
         if (!current || current.overrides !== synthesim.overrides) return current;
         const ranges = { ...current.ranges };
@@ -1393,7 +1386,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
       const overrides = initialOverrides(nodes, edges);
       // Ranges are fixed from the constants' own values for the whole session, so dragging never moves the goalposts.
       const ranges = Object.fromEntries(Object.entries(overrides).map(([id, value]) => [id, sliderRange(value)]));
-      const result = runSynthesim(nodes, edges, simulationSettings, overrides);
+      const result = runSynthesim(nodes, edges, simulationSettings, overrides, REQUIRE_ARROWS);
       setSynthesim({ overrides, ranges, result });
       setNodeMenu(null);
       setEdgeMenu(null);
@@ -1532,6 +1525,10 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
               <DropdownMenuItem onSelect={exportModel}>
                 <span>Export JSON</span>
                 <DropdownMenuShortcut>⌘ E</DropdownMenuShortcut>
+              </DropdownMenuItem>
+              {/* Run data for the study, kept out of the results panel so it stays focused on the graph. */}
+              <DropdownMenuItem disabled={!simulationRuns.length} onSelect={() => downloadJson("simulation-runs.json", createSimulationRunExport(simulationRuns))}>
+                <span>Export simulation runs</span>
               </DropdownMenuItem>
               {(ASSISTANT_FEATURE_ENABLED && studyCondition === "integrated_ai") ? (
                 <DropdownMenuItem disabled={!traceCount} onSelect={exportGuidanceTrace}>
@@ -1793,7 +1790,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <SimulationPanel key={simulationRuns.at(-1)?.runId ?? "simulation"} result={simulation} runs={simulationRuns} parameters={nodes.filter((node) => node.kind === "variable")} modelNodes={nodes} modelEdges={edges} simulationSettings={simulationSettings} learnerPrediction={learnerPrediction} explanation={simulationExplanation} onPredictionChange={setLearnerPrediction} onExplanationChange={setSimulationExplanation} onRunSimulation={runSimulationWithSettings} open={simulationOpen} onClose={() => { setSimulationOpen(false); setSimulationPlaybackFrame({ nodeIds: [], edgeIds: [] }); }} onPlaybackChange={setSimulationPlaybackFrame} onRunVariant={runSimulationVariant} sensitivity={sensitivity} sensitivityStale={Boolean(sensitivity && (sensitivity.modelRevision !== revision || !sameSimulationSettings(sensitivity.settings, simulationSettings)))} sensitivityDisplay={sensitivityDisplay} onSensitivityDisplayChange={setSensitivityDisplay} sensitivityHideZeros={sensitivityHideZeros} onSensitivityHideZerosChange={setSensitivityHideZeros} onRunSensitivity={runSensitivity} />
+      <SimulationPanel key={simulationRuns.at(-1)?.runId ?? "simulation"} view={simulationView} result={simulation} runs={simulationRuns} modelNodes={nodes} modelEdges={edges} open={simulationOpen} onClose={() => { setSimulationOpen(false); setSimulationPlaybackFrame({ nodeIds: [], edgeIds: [] }); }} onPlaybackChange={setSimulationPlaybackFrame} sensitivity={sensitivity} sensitivityStale={Boolean(sensitivity && (sensitivity.modelRevision !== revision || !sameSimulationSettings(sensitivity.settings, simulationSettings)))} sensitivityDisplay={sensitivityDisplay} onSensitivityDisplayChange={setSensitivityDisplay} sensitivityHideZeros={sensitivityHideZeros} onSensitivityHideZerosChange={setSensitivityHideZeros} onRunSensitivity={runSensitivity} chartSelection={chartSelection} onChartSelectionChange={setChartSelection} />
       <HotkeysDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
 
     </div>
@@ -2073,22 +2070,12 @@ function ShareDialog({ open, shareUrl, linkCopied, privacy, onCopy, onPrivacyCha
   );
 }
 
-function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, simulationSettings, onRunSimulation, open, onClose, onPlaybackChange, onRunVariant, sensitivity, sensitivityStale, sensitivityDisplay, onSensitivityDisplayChange, sensitivityHideZeros, onSensitivityHideZerosChange, onRunSensitivity }: { result: SimulationResult | null; runs: SimulationRun[]; parameters: GraphNode[]; modelNodes: GraphNode[]; modelEdges: GraphEdge[]; simulationSettings: SimulationSettings; learnerPrediction: string; explanation: string; onPredictionChange: (value: string) => void; onExplanationChange: (value: string) => void; onRunSimulation: (settings: SimulationSettings) => void; open: boolean; onClose: () => void; onPlaybackChange: (frame: SimulationPlaybackFrame) => void; onRunVariant: (variation: SimulationVariation) => void; sensitivity: { result: SensitivityResult | { errors: string[] }; targetId: string } | null; sensitivityStale: boolean; sensitivityDisplay: SensitivityDisplay; onSensitivityDisplayChange: (display: SensitivityDisplay) => void; sensitivityHideZeros: boolean; onSensitivityHideZerosChange: (hide: boolean) => void; onRunSensitivity: (targetId?: string) => void }) {
-  const runControls = useMemo(() => listSimulationParameters(modelNodes, modelEdges), [modelNodes, modelEdges]);
-  const parameterChoices = useMemo(() => parameters.filter((node) => runControls.parameters.some((parameter) => parameter.id === node.id)), [parameters, runControls.parameters]);
-  const [parameterId, setParameterId] = useState(parameterChoices[0]?.id ?? "");
-  const [parameterValue, setParameterValue] = useState(() => parameterChoices[0]?.equation?.trim() || parameterChoices[0]?.value?.replace(/,/g, "") || "10");
-  const [delayId, setDelayId] = useState(runControls.delays[0]?.id ?? "");
-  const [delayValue, setDelayValue] = useState(() => runControls.delays[0] ? String(runControls.delays[0].value) : "1");
-  const [startTimeDraft, setStartTimeDraft] = useState(() => String(simulationSettings.initialTime));
-  const [endTimeDraft, setEndTimeDraft] = useState(() => String(simulationSettings.finalTime));
-  const [timeStepDraft, setTimeStepDraft] = useState(() => String(simulationSettings.timeStep));
-  // A project that never chose a time unit starts from the unit its model already uses, not the global default.
-  const [timeUnitDraft, setTimeUnitDraft] = useState(simulationSettings.timeUnit ?? inferModelTimeUnit(modelNodes, modelEdges) ?? DEFAULT_MODEL_SETTINGS.timeUnit);
-  const [settingsError, setSettingsError] = useState("");
+function SimulationPanel({ view, result, runs, modelNodes, modelEdges, open, onClose, onPlaybackChange, sensitivity, sensitivityStale, sensitivityDisplay, onSensitivityDisplayChange, sensitivityHideZeros, onSensitivityHideZerosChange, onRunSensitivity, chartSelection, onChartSelectionChange }: { view: "simulate" | "sensitivity"; result: SimulationResult | null; runs: SimulationRun[]; modelNodes: GraphNode[]; modelEdges: GraphEdge[]; open: boolean; onClose: () => void; onPlaybackChange: (frame: SimulationPlaybackFrame) => void; sensitivity: { result: SensitivityResult | { errors: string[] }; targetId: string } | null; sensitivityStale: boolean; sensitivityDisplay: SensitivityDisplay; onSensitivityDisplayChange: (display: SensitivityDisplay) => void; sensitivityHideZeros: boolean; onSensitivityHideZerosChange: (hide: boolean) => void; onRunSensitivity: (targetId?: string) => void; chartSelection: string[] | null; onChartSelectionChange: (ids: string[] | null) => void }) {
   const [sensitivityTargetId, setSensitivityTargetId] = useState(sensitivity?.targetId ?? "");
-  const [playbackIndex, setPlaybackIndex] = useState(0);
-  const [isPlaybackPlaying, setIsPlaybackPlaying] = useState(() => Boolean(result && !result.errors.length && result.points.length > 1));
+  // Only a causal loop diagram replays step by step; a stock-and-flow run shows its whole graph at once, as in Vensim.
+  const replays = result?.mode === "cld";
+  const [playbackIndex, setPlaybackIndex] = useState(() => (replays ? 0 : Math.max((result?.points.length ?? 1) - 1, 0)));
+  const [isPlaybackPlaying, setIsPlaybackPlaying] = useState(() => Boolean(replays && result && !result.errors.length && result.points.length > 1));
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
 
   useEffect(() => {
@@ -2141,10 +2128,6 @@ function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, sim
   const canAnimate = !result.errors.length && result.points.length > 1;
   const sensitivityTargets = canCompare ? listSensitivityTargets(modelNodes, modelEdges, result) : [];
   const activeSensitivityTargetId = sensitivityTargets.some((target) => target.id === sensitivityTargetId) ? sensitivityTargetId : sensitivityTargets.some((target) => target.id === sensitivity?.targetId) ? sensitivity!.targetId : sensitivityTargets.find((target) => target.kind === "stock")?.id ?? sensitivityTargets[0]?.id ?? "";
-  const activeParameterId = parameterChoices.some((parameter) => parameter.id === parameterId) ? parameterId : parameterChoices[0]?.id ?? "";
-  const activeParameter = parameterChoices.find((parameter) => parameter.id === activeParameterId);
-  const activeDelayId = runControls.delays.some((delay) => delay.id === delayId) ? delayId : runControls.delays[0]?.id ?? "";
-  const activeDelay = runControls.delays.find((delay) => delay.id === activeDelayId);
   const formatter = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
   const lastPlaybackIndex = Math.max(result.points.length - 1, 0);
   const activePlaybackIndex = Math.min(playbackIndex, lastPlaybackIndex);
@@ -2180,55 +2163,6 @@ function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, sim
     setIsPlaybackPlaying(!prefersReducedMotion);
   }
 
-  function runParameterVariant() {
-    const value = Number(parameterValue);
-    if (!activeParameterId || !Number.isFinite(value)) return;
-    onRunVariant({ parameterId: activeParameterId, parameterValue: value });
-  }
-
-  function runDelayVariant() {
-    const value = Number(delayValue);
-    if (!Number.isFinite(value) || value < 0) return;
-    // A named delay parameter is varied in the model; without one, the legacy global flow delay applies.
-    onRunVariant(activeDelay ? { delayId: activeDelay.id, delayValue: value } : { globalDelay: value });
-  }
-
-  function runWithSettings() {
-    const startTime = Number(startTimeDraft);
-    const endTime = Number(endTimeDraft);
-    const timeStep = Number(timeStepDraft);
-    // Results are always saved every TIME STEP (SAVEPER = TIME STEP).
-    const savePer = timeStep;
-    if (!Number.isFinite(startTime)) {
-      setSettingsError("Initial time must be a valid number.");
-      return;
-    }
-    if (!Number.isFinite(endTime) || endTime <= startTime) {
-      setSettingsError("Final time must be greater than the initial time.");
-      return;
-    }
-    const duration = endTime - startTime;
-    if (!Number.isFinite(timeStep) || timeStep <= 0 || timeStep > duration) {
-      setSettingsError("Time step must be greater than zero and no longer than the simulation window.");
-      return;
-    }
-    if (Math.abs(Math.round(duration / timeStep) - duration / timeStep) > 1e-9) {
-      setSettingsError(`Final time − initial time must be a whole multiple of the time step (${timeStep}).`);
-      return;
-    }
-    if (Math.round(duration / savePer) + 1 > MAX_SAVED_POINTS) {
-      setSettingsError(`Use a larger time step so the run keeps at most ${MAX_SAVED_POINTS.toLocaleString("en-US")} points.`);
-      return;
-    }
-    const validation = normalizeSettings({ initialTime: startTime, finalTime: endTime, timeStep, savePer });
-    if (validation.issues.length) {
-      setSettingsError(validation.issues[0].message);
-      return;
-    }
-    setSettingsError("");
-    onRunSimulation({ initialTime: startTime, finalTime: endTime, timeStep, savePer, timeUnit: timeUnitDraft });
-  }
-
   return (
     <Dialog open={open} onOpenChange={(nextOpen) => { if (!nextOpen) onClose(); }}>
       <DialogContent className="simulation-dialog-content" aria-describedby="simulation-dialog-description">
@@ -2236,8 +2170,8 @@ function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, sim
           <div className="simulation-panel-head">
             <div>
               <span className="eyebrow">{isCausalLoop ? "CLD replay" : "Simulation"} · {formatter.format(result.duration)} time units</span>
-              <DialogTitle>{result.errors.length ? "Simulation needs a fix" : isCausalLoop ? "Follow the causal loop" : "Simulation results"}</DialogTitle>
-              <DialogDescription id="simulation-dialog-description" className="simulation-panel-intro">{isCausalLoop ? "Replay signed causal influence one link at a time. A CLD is qualitative, so this does not forecast numeric levels." : "Run the current model, then compare one change at a time."}</DialogDescription>
+              <DialogTitle>{result.errors.length ? "Simulation needs a fix" : isCausalLoop ? "Follow the causal loop" : view === "sensitivity" ? "Sensitivity analysis" : "Simulation results"}</DialogTitle>
+              <DialogDescription id="simulation-dialog-description" className="simulation-panel-intro">{isCausalLoop ? "Replay signed causal influence one link at a time. A CLD is qualitative, so this does not forecast numeric levels." : view === "sensitivity" ? "Each constant is nudged −10 % and +10 % to show which ones matter most for one variable." : "Choose which variables to graph."}</DialogDescription>
             </div>
             <Button type="button" variant="ghost" size="sm" className="modal-close-button" aria-label="Close simulation" onClick={onClose}>Close</Button>
           </div>
@@ -2249,89 +2183,11 @@ function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, sim
           {result.errors.map((error) => <span key={error}>{error}</span>)}
         </div>
           ) : null}
-          {result.warnings.length ? (
-        <SimulationSection title={`Model notes (${result.warnings.length})`}>
-          {result.warnings.map((warning, index) => <p className="simulation-control-note" key={`${index}:${warning}`}>{warning}</p>)}
-        </SimulationSection>
-          ) : null}
+          {/* Notes such as unit mismatches stay in the Issues panel; the results only say they exist. */}
+          {result.warnings.length && view === "simulate" && !result.errors.length ? <p className="simulation-notes-line" role="status">{result.warnings.length} model {result.warnings.length === 1 ? "note" : "notes"}, see Issues for details.</p> : null}
 
-          <SimulationSection title="Simulation settings"><div className="simulation-settings">
-            <div className="simulation-variation-heading"><span className="eyebrow">Model settings · time bounds</span><span>Up to {MAX_INTEGRATION_STEPS.toLocaleString("en-US")} steps</span></div>
-            <p className="simulation-section-copy">Set the {isCausalLoop ? "replay window and interval" : "simulation window and update interval"} before you run. Comparisons use these same settings.</p>
-            <div className="simulation-settings-grid">
-              <div className="simulation-settings-field">
-                <label htmlFor="simulation-start-time">Initial time</label>
-                <Input id="simulation-start-time" type="number" step="1" inputMode="decimal" value={startTimeDraft} onChange={(event) => setStartTimeDraft(event.target.value)} aria-describedby="simulation-settings-help" />
-              </div>
-              <div className="simulation-settings-field">
-                <label htmlFor="simulation-end-time">Final time</label>
-                <Input id="simulation-end-time" type="number" step="1" inputMode="decimal" value={endTimeDraft} onChange={(event) => setEndTimeDraft(event.target.value)} aria-describedby="simulation-settings-help" />
-              </div>
-              <div className="simulation-settings-field">
-                <label htmlFor="simulation-time-step">Time step</label>
-                <select id="simulation-time-step" className="h-10 rounded-lg border border-mist bg-white px-3 text-sm" value={timeStepDraft} onChange={(event) => setTimeStepDraft(event.target.value)} aria-describedby="simulation-settings-help">
-                  {[...TIME_STEP_OPTIONS.map(String), ...(TIME_STEP_OPTIONS.some((option) => String(option) === timeStepDraft) ? [] : [timeStepDraft])].map((option) => <option key={option} value={option}>{option}</option>)}
-                </select>
-              </div>
-              <Button type="button" size="sm" variant="dark" className="simulation-settings-button" onClick={runWithSettings}>{isCausalLoop ? "Run replay" : "Run simulation"}</Button>
-            </div>
-            <div className="simulation-settings-field">
-              <label htmlFor="simulation-time-unit">Time unit</label>
-              <select id="simulation-time-unit" className="h-10 rounded-lg border border-mist bg-white px-3 text-sm" value={timeUnitDraft} onChange={(event) => setTimeUnitDraft(event.target.value)}>
-                {TIME_UNITS.map((unit) => <option key={unit} value={unit}>{unit.charAt(0).toUpperCase() + unit.slice(1)}</option>)}
-              </select>
-            </div>
-            <label className="simulation-settings-checkbox">
-              <input type="checkbox" checked readOnly disabled aria-describedby="simulation-saveper-help" />
-              <span>Save results every TIME STEP</span>
-              <span className="simulation-settings-help" id="simulation-saveper-help">SAVEPER always equals TIME STEP, so every integration step appears in the results.</span>
-            </label>
-            {settingsError ? <p className="simulation-settings-error" id="simulation-settings-help" role="alert">{settingsError}</p> : <p className="simulation-settings-help" id="simulation-settings-help">The current run covers {formatter.format(result.points[0]?.time ?? 0)} to {formatter.format(result.points.at(-1)?.time ?? result.duration)} with a Δt of {formatter.format(result.timeStep)}.{isCausalLoop ? " This controls the replay pace." : " Integration method: Euler."}</p>}
-          </div></SimulationSection>
-
-          {canCompare ? <SimulationSection title="Compare runs"><div className="simulation-variation-panel">
-        <div className="simulation-variation-heading"><span className="eyebrow">Explore changes</span><span>{chartRuns.length} {chartRuns.length === 1 ? "run" : "runs"}</span></div>
-        <p className="simulation-section-copy">Change one input at a time to see how the stock level responds.</p>
-        <div className="simulation-variation-row">
-          <div className="simulation-variation-control">
-            <label htmlFor="simulation-parameter">Variable to test</label>
-            <select id="simulation-parameter" className="simulation-select" value={activeParameterId} onChange={(event) => { setParameterId(event.target.value); const next = parameterChoices.find((parameter) => parameter.id === event.target.value); if (next) setParameterValue(next.equation?.trim() || next.value?.replace(/,/g, "") || ""); }} disabled={!canCompare || !parameterChoices.length}>
-              {parameterChoices.length ? parameterChoices.map((parameter) => <option key={parameter.id} value={parameter.id}>{parameter.label}{parameter.units ? ` · ${parameter.units}` : ""}</option>) : <option value="">No variables available</option>}
-            </select>
-          </div>
-          <div className="simulation-variation-control simulation-variation-control--compact">
-            <label htmlFor="simulation-parameter-value">Test value{activeParameter?.units ? ` (${activeParameter.units})` : ""}</label>
-            <Input id="simulation-parameter-value" inputMode="decimal" value={parameterValue} onChange={(event) => setParameterValue(event.target.value)} aria-label="Parameter value" />
-            <Button type="button" size="sm" variant="dark" onClick={runParameterVariant} disabled={!canCompare || !activeParameterId || !parameterValue.trim()}>Run comparison</Button>
-          </div>
-        </div>
-        {runControls.delays.length ? <>
-        <div className="simulation-variation-row">
-          <div className="simulation-variation-control">
-            <label htmlFor="simulation-delay">Delay to test</label>
-            <select id="simulation-delay" className="simulation-select" value={activeDelayId} onChange={(event) => { setDelayId(event.target.value); const next = runControls.delays.find((delay) => delay.id === event.target.value); if (next) setDelayValue(String(next.value)); }} disabled={!canCompare}>
-              {runControls.delays.map((delay) => <option key={delay.id} value={delay.id}>{delay.label}{delay.units ? ` · ${delay.units}` : ""}</option>)}
-            </select>
-          </div>
-          <div className="simulation-variation-control simulation-variation-control--compact">
-            <label htmlFor="simulation-delay-value">Delay value{activeDelay?.units ? ` (${activeDelay.units})` : ""}</label>
-            <Input id="simulation-delay-value" inputMode="decimal" value={delayValue} onChange={(event) => setDelayValue(event.target.value)} aria-label="Delay value" />
-            <Button type="button" size="sm" variant="dark" onClick={runDelayVariant} disabled={!canCompare || !delayValue.trim()}>Run delay test</Button>
-          </div>
-        </div>
-        <p className="simulation-control-note">Changes the delay time the model uses{activeDelay ? ` (currently ${formatter.format(activeDelay.value)}${activeDelay.units ? ` ${activeDelay.units}` : ""})` : ""}. Try a shorter and a longer value and compare the overlay.</p>
-        </> : <>
-        <div className="simulation-variation-row simulation-variation-row--delay">
-          <div className="simulation-variation-control"><label id="simulation-delay-label">Global flow delay</label><div className="simulation-option-list" role="group" aria-labelledby="simulation-delay-label">{["1", "3", "5"].map((value) => <Button key={value} type="button" size="sm" variant={delayValue === value ? "dark" : "secondary"} aria-pressed={delayValue === value} onClick={() => setDelayValue(value)} disabled={!canCompare}>{value} {value === "1" ? "unit" : "units"}</Button>)}</div></div>
-          <Button type="button" size="sm" variant="dark" onClick={runDelayVariant} disabled={!canCompare}>Run delay test</Button>
-        </div>
-        <p className="simulation-control-note">Postpones all flow effects by the selected time units. Add a delay parameter (for example “Delivery delay” used by DELAY3) to vary a delay inside the model instead.</p>
-        </>}
-          </div></SimulationSection> : null}
-
-          {canCompare ? <SimulationSection title="Sensitivity analysis"><div className="simulation-variation-panel" id="simulation-sensitivity">
+          {canCompare && view === "sensitivity" ? <div className="simulation-variation-panel" id="simulation-sensitivity">
         <div className="simulation-variation-heading"><span className="eyebrow">Sensitivity2All</span><span>{sensitivity && "rows" in sensitivity.result ? `${sensitivity.result.rows.length} constants` : "±10 % on every constant"}</span></div>
-        <p className="simulation-section-copy">Finds the constants with the most impact on one variable: each is nudged −10 % and +10 %, the model is re-run, and the runs are compared with the base run.</p>
         <div className="simulation-variation-row">
           <div className="simulation-variation-control">
             <label htmlFor="simulation-sensitivity-target">Variable of interest</label>
@@ -2358,27 +2214,12 @@ function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, sim
             <SensitivityTornado result={sensitivity.result} display={sensitivityDisplay} hideZeros={sensitivityHideZeros} />
           </> : <p className="simulation-settings-error" role="alert">{sensitivity.result.errors[0]}</p>
         ) : <p className="simulation-control-note">Press the sensitivity button in the header, or Run sensitivity here, to build the tornado graph.</p>}
-          </div></SimulationSection> : null}
+          </div> : null}
 
 
           {canCompare || (isCausalLoop && canAnimate) ? (
         <>
-          {canCompare ? <SimulationSection title="Results and export">
-          <div className="simulation-results-heading"><span className="eyebrow">Results</span><span>Stock level over time{primaryStockSeries?.units ? ` · ${primaryStockSeries.units}` : ""}</span></div>
-          <div className="simulation-stats">
-            <div><span>Starting level{primaryStockSeries?.units ? ` (${primaryStockSeries.units})` : ""}</span><strong>{formatter.format(result.initialUsers)}</strong></div>
-            <div><span>Final level{primaryStockSeries?.units ? ` (${primaryStockSeries.units})` : ""}</span><strong>{formatter.format(result.finalUsers)}</strong></div>
-            <div><span>Change{primaryStockSeries?.units ? ` (${primaryStockSeries.units})` : ""}</span><strong className={result.netChange >= 0 ? "stat-positive" : "stat-negative"}>{result.netChange >= 0 ? "+" : ""}{formatter.format(result.netChange)}</strong></div>
-            {currentRun ? <>
-              <div><span>Lowest · time</span><strong>{formatter.format(currentRun.summaryMetrics.min)} · {formatter.format(currentRun.summaryMetrics.minTime)}</strong></div>
-              <div><span>Highest · time</span><strong>{formatter.format(currentRun.summaryMetrics.max)} · {formatter.format(currentRun.summaryMetrics.peakTime)}</strong></div>
-              <div><span>Peak above final sample</span><strong>{currentRun.summaryMetrics.overshoot > 0 ? formatter.format(currentRun.summaryMetrics.overshoot) : "None"}{currentRun.summaryMetrics.oscillating ? " · oscillation detected" : ""}</strong></div>
-            </> : null}
-          </div>
-          <p className="simulation-control-note">The final sample is not necessarily a settled level. Peaks and oscillation are measured from saved samples.</p>
-          <Button type="button" size="sm" variant="secondary" onClick={() => downloadJson("simulation-runs.json", createSimulationRunExport(runs))} disabled={!runs.length}>Export simulation runs</Button>
-          </SimulationSection> : null}
-          <SimulationSection title={isCausalLoop ? "Replay controls" : "Playback controls"}><div className="simulation-playback" aria-label="Simulation playback">
+          {isCausalLoop ? <SimulationSection title="Replay controls"><div className="simulation-playback" aria-label="Simulation playback">
             <div className="simulation-playback-head">
               <div>
                 <span className="eyebrow">{isCausalLoop ? "Watch the replay" : "Watch the run"}</span>
@@ -2408,14 +2249,44 @@ function SimulationPanel({ result, runs, parameters, modelNodes, modelEdges, sim
               <Button type="button" size="sm" variant="secondary" onClick={() => seekPlayback(activePlaybackIndex + 1)} disabled={activePlaybackIndex === lastPlaybackIndex} aria-label="Next simulation step">→</Button>
             </div>
             <div className="simulation-playback-status"><span>{isCausalLoop ? `Influence: ${activePlaybackEdgeLabel} · ${activePlaybackPoint?.activeNodeIds?.length ?? 0} elements` : activePlaybackValue === undefined ? "No stock value" : `Stock ${formatter.format(activePlaybackValue)}${primaryStockSeries?.units ? ` ${primaryStockSeries.units}` : ""}`}</span><span>{activePlaybackIndex + 1} / {result.points.length} steps</span></div>
-          </div></SimulationSection>
-          {canCompare ? <>
-          <SimulationChart runs={chartRuns} playbackTime={activePlaybackPoint?.time ?? result.points.at(-1)?.time ?? 0} />
-          {result.series.some((series) => series.kind === "flow") ? <div className="simulation-flow-summary"><span className="simulation-flow-summary-label">Rates at end</span>{result.series.filter((series) => series.kind === "flow").map((series) => <span key={series.id}><strong>{series.label}</strong> {formatter.format(series.values.at(-1) ?? 0)}{series.units ? ` ${series.units}` : ""}</span>)}</div> : null}
-          </> : <div className="simulation-cld-replay-card" role="status"><strong>Qualitative causal replay</strong><span>The active link is highlighted on the canvas. Positive links move the target in the same direction as the source; negative links move it in the opposite direction.</span></div>}
+          </div></SimulationSection> : null}
+          {canCompare ? (view === "simulate" ? <>
+          {(() => {
+            // As in Vensim, any variable on the diagram can be graphed after a run; stocks are shown until the learner chooses.
+            const options = chartVariableOptions(modelNodes, modelEdges).filter((option) => chartValues(result, option));
+            const selectedIds = (chartSelection ?? defaultChartSelection(options)).filter((id) => options.some((option) => option.id === id));
+            const toggle = (id: string) => onChartSelectionChange(selectedIds.includes(id) ? selectedIds.filter((selected) => selected !== id) : [...selectedIds, id]);
+            const groups: Array<[ChartVariable["kind"], string]> = [["stock", "Stocks"], ["flow", "Flows"], ["variable", "Variables"]];
+            return <>
+              <fieldset className="chart-variable-picker">
+                <legend>Variables to graph <span>{selectedIds.length} of {options.length}</span></legend>
+                <div className="chart-variable-groups">
+                  {groups.map(([kind, title]) => options.some((option) => option.kind === kind) ? (
+                    <div key={kind} className="chart-variable-group" role="group" aria-label={title}>
+                      <span className="chart-variable-group-title">{title}</span>
+                      {options.filter((option) => option.kind === kind).map((option) => (
+                        <label key={option.id} className="chart-variable-option">
+                          <input type="checkbox" checked={selectedIds.includes(option.id)} onChange={() => toggle(option.id)} />
+                          <span>{option.label}{option.units ? <small> {option.units}</small> : null}</span>
+                        </label>
+                      ))}
+                    </div>
+                  ) : null)}
+                </div>
+                <div className="chart-variable-actions">
+                  <Button type="button" size="sm" variant="ghost" onClick={() => onChartSelectionChange(null)} disabled={chartSelection === null}>Stocks only</Button>
+                  <Button type="button" size="sm" variant="ghost" onClick={() => onChartSelectionChange([])} disabled={!selectedIds.length}>Clear</Button>
+                </div>
+              </fieldset>
+              {selectedIds.length ? (
+                <SimulationChart runs={chartRuns} playbackTime={result.points.at(-1)?.time ?? 0} variables={selectedIds.map((id) => options.find((option) => option.id === id)!)} />
+              ) : <p className="simulation-empty">Choose at least one variable above to draw the graph.</p>}
+            </>;
+          })()}
+          </> : null) : <div className="simulation-cld-replay-card" role="status"><strong>Qualitative causal replay</strong><span>The active link is highlighted on the canvas. Positive links move the target in the same direction as the source; negative links move it in the opposite direction.</span></div>}
           </>
           ) : <p className="simulation-empty">The animation will appear here after the model passes its checks.</p>}
-          <p className="simulation-note">{isCausalLoop ? "CLD replay is qualitative: polarity explains direction of influence, while loop structure suggests possible behaviour rather than forecasting it." : `Each step uses Euler integration (Δt ${formatter.format(result.timeStep)}). A flow into a stock adds; a flow out subtracts.`}</p>
+          {isCausalLoop ? <p className="simulation-note">CLD replay is qualitative: polarity explains direction of influence, while loop structure suggests possible behaviour rather than forecasting it.</p> : null}
         </aside>
       </DialogContent>
     </Dialog>
@@ -2892,9 +2763,10 @@ function IssuesPanel({ diagnostics, onFocus }: { diagnostics: Diagnostic[]; onFo
       </div>
       <div className="issue-list" role="list" aria-label="Model issues">
         {diagnostics.map((diagnostic, index) => (
-          <Button key={`${diagnostic.code}-${index}`} type="button" variant="ghost" size="sm" className={cn("issue-item", diagnostic.severity === "error" ? "issue-item--error" : diagnostic.severity === "info" ? "issue-item--info" : "issue-item--warning")} onClick={() => onFocus(diagnostic)} role="listitem">
+          <Button key={`${diagnostic.code}-${index}`} type="button" variant="ghost" size="sm" className={cn("issue-item", diagnostic.severity === "error" ? "issue-item--error" : diagnostic.severity === "info" ? "issue-item--info" : "issue-item--warning", diagnostic.code === "units_invalid" && "issue-item--units")} onClick={() => onFocus(diagnostic)} role="listitem">
             <span className="issue-severity" aria-hidden="true">{diagnostic.severity === "error" ? "!" : diagnostic.severity === "info" ? "i" : "·"}</span>
-            <span><strong>{diagnostic.severity === "error" ? "Error" : diagnostic.severity === "info" ? "Tip" : "Note"}</strong><small>{diagnostic.message}</small></span>
+            {/* Unit problems are red and say so in words, so colour is never the only cue. */}
+            <span><strong>{diagnostic.code === "units_invalid" ? (diagnostic.severity === "error" ? "Unit error" : "Unit note") : diagnostic.severity === "error" ? "Error" : diagnostic.severity === "info" ? "Tip" : "Note"}</strong><small>{diagnostic.message}</small></span>
           </Button>
         ))}
       </div>

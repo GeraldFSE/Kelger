@@ -131,7 +131,7 @@ describe("regressions", () => {
   });
 });
 
-describe("equation units block every run surface", () => {
+describe("unit mismatches are reported, not blocking, on every run surface (as in Vensim)", () => {
   // Thu Flu with “Probability of meeting infected” declared in People: INFECTED / Total Population is dmnl.
   const people = { units: "people" };
   const nodes: GraphNode[] = [
@@ -145,31 +145,40 @@ describe("equation units block every run surface", () => {
   const settings = { finalTime: 6, timeStep: 0.0625, timeUnit: "month" };
   const message = "Probability: the equation works out to dmnl, but the units are people.";
 
-  it("Simulate stops with the mismatch as an error, and a fixed unit runs", () => {
-    const blocked = simulate(nodes, edges, settings);
-    expect(blocked.points).toEqual([]);
-    expect(blocked.errors).toContain(message);
+  it("Simulate runs and carries the mismatch as a note, like Vensim after its Units Check", () => {
+    const run = simulate(nodes, edges, settings);
+    expect(run.errors).toEqual([]);
+    expect(run.points).toHaveLength(97);
+    expect(run.warnings).toContain(message);
     const fixed = nodes.map((node) => (node.id === "Probability" ? { ...node, units: "dmnl" } : node));
-    expect(simulate(fixed, edges, settings).errors).toEqual([]);
+    expect(simulate(fixed, edges, settings).warnings).not.toContain(message);
   });
 
-  it("slider mode, comparison runs and sensitivity refuse the same model", () => {
-    expect(runSynthesim(nodes, edges, settings, initialOverrides(nodes, edges)).errors).toContain(message);
-    expect(simulate(nodes, edges, settings, { parameterId: "Duration", parameterValue: 0.5 }).errors).toContain(message);
+  it("slider mode, comparison runs and sensitivity run the same model", () => {
+    expect(runSynthesim(nodes, edges, settings, initialOverrides(nodes, edges)).errors).toEqual([]);
+    expect(simulate(nodes, edges, settings, { parameterId: "Duration", parameterValue: 0.5 }).errors).toEqual([]);
     const sensitivity = runSensitivity2All(nodes, edges, settings, "Infected");
-    expect(sensitivity.errors).toContain(message);
+    expect(sensitivity.errors).toEqual([]);
   });
 
-  it("the Issues panel lists the mismatch as a units_invalid error on the element", () => {
+  it("the Issues panel lists the mismatch as a units_invalid note on the element", () => {
     const issue = diagnoseModel(nodes, edges).find((diagnostic) => diagnostic.code === "units_invalid" && diagnostic.message === message);
-    expect(issue).toMatchObject({ severity: "error", nodeIds: ["Probability"] });
+    expect(issue).toMatchObject({ severity: "warning", nodeIds: ["Probability"] });
   });
 
-  it("missing units stay a warning so legacy models still run", () => {
+  it("units Kelger cannot read still stop the run", () => {
+    const unreadable = nodes.map((node) => (node.id === "Total" ? { ...node, units: "people//year" } : node));
+    expect(simulate(unreadable, edges, settings).errors).toContain("Total: Invalid units");
+    expect(diagnoseModel(unreadable, edges).find((diagnostic) => diagnostic.code === "units_invalid")?.severity).toBe("error");
+  });
+
+  it("missing units stay quiet in the Issues panel and the model still runs", () => {
     const legacy = nodes.map(({ units: _units, ...node }) => node);
-    const run = simulate(legacy, edges.map(({ units: _units, ...edge }) => edge), settings);
+    const legacyEdges = edges.map(({ units: _units, ...edge }) => edge);
+    const run = simulate(legacy, legacyEdges, settings);
     expect(run.errors).toEqual([]);
     expect(run.warnings.join()).toContain("units are missing");
+    expect(diagnoseModel(legacy, legacyEdges).some((diagnostic) => diagnostic.code === "units_invalid")).toBe(false);
   });
 });
 

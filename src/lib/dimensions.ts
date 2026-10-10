@@ -2,7 +2,12 @@ import type { GraphEdge, GraphNode } from "@/lib/demo-model";
 import { isStatefulFunction, parseExpression, type Expression } from "@/lib/equation";
 
 type Dimension = Record<string, number>;
-export type UnitIssue = { severity: "error" | "warning"; message: string; nodeIds: string[]; linkIds: string[] };
+/**
+ * `mismatch` and `lookup` are what Vensim's Units Check reports: listed, but the
+ * model still runs. Only units Kelger cannot read (`unreadable`, `time`) block a run.
+ */
+export type UnitIssueKind = "missing" | "unreadable" | "time" | "scaling" | "mismatch" | "lookup";
+export type UnitIssue = { severity: "error" | "warning"; kind: UnitIssueKind; message: string; nodeIds: string[]; linkIds: string[] };
 // Only the project's time-unit setting accepts plurals. Inside unit strings Vensim's Units Check is exact apart from case:
 // "Contacts" is not "Contact" and "Months" is not "Month" (checked in Vensim PLE 10.4.0).
 const aliases: Record<string, string> = { days: "day", weeks: "week", years: "year", months: "month", hours: "hour", minutes: "minute", seconds: "second" };
@@ -114,22 +119,22 @@ export function checkModelDimensions(nodes: GraphNode[], edges: GraphEdge[], tim
   const usedTimes = new Set<string>();
   const target = (id: string) => ({ nodeIds: nodes.some((n) => n.id === id) ? [id] : [], linkIds: edges.some((e) => e.id === id) ? [id] : [] });
   for (const entity of entities) {
-    if (!entity.units?.trim()) { issues.push({ severity: "warning", message: `${entity.label || "Flow"}: units are missing; dimensional checking is incomplete.`, ...target(entity.id) }); continue; }
+    if (!entity.units?.trim()) { issues.push({ severity: "warning", kind: "missing", message: `${entity.label || "Flow"}: units are missing; dimensional checking is incomplete.`, ...target(entity.id) }); continue; }
     try {
       const dim = parseUnits(entity.units);
       units.set(key(entity.id), dim); units.set(key(entity.label ?? entity.id), dim);
       for (const name of Object.keys(dim)) if (times.has(name)) usedTimes.add(name);
-    } catch (error) { issues.push({ severity: "error", message: `${entity.label}: ${String(error instanceof Error ? error.message : error)}`, ...target(entity.id) }); }
+    } catch (error) { issues.push({ severity: "error", kind: "unreadable", message: `${entity.label}: ${String(error instanceof Error ? error.message : error)}`, ...target(entity.id) }); }
   }
   const selectedTime = timeUnit?.trim() ? (aliases[timeUnit.trim().toLowerCase()] ?? timeUnit.trim().toLowerCase()) : [...usedTimes][0] ?? "time";
-  if (!times.has(selectedTime)) issues.push({ severity: "error", message: "Time unit must be second, minute, hour, day, week, month, year or time.", nodeIds: [], linkIds: [] });
+  if (!times.has(selectedTime)) issues.push({ severity: "error", kind: "time", message: "Time unit must be second, minute, hour, day, week, month, year or time.", nodeIds: [], linkIds: [] });
   // Scaling happens in the engine only when the project chose its time unit; an inferred unit cannot scale anything.
   const scalingActive = Boolean(normalizeTimeUnit(timeUnit)) && selectedTime !== "time";
   const offUnits = [...usedTimes].filter((t) => t !== selectedTime);
   if (offUnits.length && scalingActive) {
-    issues.push({ severity: "warning", message: `Some values use ${offUnits.map((unit) => `${unit}s`).join(" and ")}. Kelger converts stock-flow rates and delay times to ${selectedTime}s. Keep time units consistent within each equation.`, nodeIds: [], linkIds: [] });
+    issues.push({ severity: "warning", kind: "scaling", message: `Some values use ${offUnits.map((unit) => `${unit}s`).join(" and ")}. Kelger converts stock-flow rates and delay times to ${selectedTime}s. Keep time units consistent within each equation.`, nodeIds: [], linkIds: [] });
   } else if (offUnits.length) {
-    issues.push({ severity: "error", message: `Mixed time units: use ${selectedTime} consistently, or choose the model's time unit in the project settings so rates can be scaled.`, nodeIds: [], linkIds: [] });
+    issues.push({ severity: "error", kind: "time", message: `Mixed time units: use ${selectedTime} consistently, or choose the model's time unit in the project settings so rates can be scaled.`, nodeIds: [], linkIds: [] });
   }
   const time = { [selectedTime]: 1 };
   for (const name of ["time", "dt", "time_step", "initial_time", "final_time", "saveper"]) units.set(name, time);
@@ -206,11 +211,11 @@ export function checkModelDimensions(nodes: GraphNode[], edges: GraphEdge[], tim
         throw new Error(isStock ? `the flows into ${label} work out to ${formatDimension(actual)}, but ${label} needs ${declaredText}` : `the equation works out to ${formatDimension(actual)}, but the units are ${declaredText}`);
       }
     } catch (error) {
-      // Equation units block the run, as in the hand derivation: multiply the inputs' units and compare with the declared units.
-      issues.push({ severity: "error", message: `${entity.label?.trim() || "Flow"}: ${error instanceof Error ? error.message : "invalid equation units"}.`, ...target(entity.id) });
+      // Checked the way units are derived by hand, and reported like Vensim's Units Check: the model still runs.
+      issues.push({ severity: "warning", kind: "mismatch", message: `${entity.label?.trim() || "Flow"}: ${error instanceof Error ? error.message : "invalid equation units"}.`, ...target(entity.id) });
     }
     for (const input of lookupInputs) {
-      issues.push({ severity: "warning", message: `${entity.label?.trim() || "Flow"}: the lookup reads an input in ${formatDimension(input)}; lookups usually take a dimensionless input (Vensim warns about this too).`, ...target(entity.id) });
+      issues.push({ severity: "warning", kind: "lookup", message: `${entity.label?.trim() || "Flow"}: the lookup reads an input in ${formatDimension(input)}; lookups usually take a dimensionless input (Vensim warns about this too).`, ...target(entity.id) });
     }
   }
   for (const edge of edges) {
@@ -223,7 +228,7 @@ export function checkModelDimensions(nodes: GraphNode[], edges: GraphEdge[], tim
       // A rate declared per month still matches a stock in a yearly model: it is scaled when it changes the stock.
       if (stockDim && rateDim && !same(combine(scalingActive ? retime(rateDim, selectedTime) : rateDim, time), stockDim)) {
         const flowLabel = flow?.label?.trim() || "Flow";
-        issues.push({ severity: "error", message: `${flowLabel}: units “${flow?.units?.trim()}” do not match ${stock!.label} (“${stock!.units?.trim()}”). A flow into or out of ${stock!.label} needs ${stock!.units?.trim()}/${selectedTime}.`, nodeIds: [stock!.id], linkIds: [edge.id] });
+        issues.push({ severity: "warning", kind: "mismatch", message: `${flowLabel}: units “${flow?.units?.trim()}” do not match ${stock!.label} (“${stock!.units?.trim()}”). A flow into or out of ${stock!.label} needs ${stock!.units?.trim()}/${selectedTime}.`, nodeIds: [stock!.id], linkIds: [edge.id] });
       }
     }
   }

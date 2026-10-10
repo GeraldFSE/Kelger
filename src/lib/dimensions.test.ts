@@ -29,8 +29,10 @@ describe("matches Vensim's Units Check", () => {
   const verdicts = (name: string) => {
     const graph = fixture(name);
     const issues = checkModelDimensions(graph.nodes, graph.edges, graph.settings.timeUnit);
-    const labels = (severity: "error" | "warning") => issues.filter((issue) => issue.severity === severity).map((issue) => issue.message.split(":")[0]).sort();
-    return { errors: labels("error"), warnings: labels("warning"), issues };
+    // Vensim's "Error in units" entries are Kelger's mismatches, its warnings are the lookup notes; both are reported without stopping a run.
+    const labels = (kind: "mismatch" | "lookup") => issues.filter((issue) => issue.kind === kind).map((issue) => issue.message.split(":")[0]).sort();
+    expect(issues.filter((issue) => issue.kind === "mismatch" || issue.kind === "lookup").every((issue) => issue.severity === "warning")).toBe(true);
+    return { errors: labels("mismatch"), warnings: labels("lookup"), issues };
   };
 
   it("round 1: bare numbers in products, plurals, mixed sums, stock units and lookups on dimensioned inputs", () => {
@@ -57,21 +59,25 @@ describe("matches Vensim's Units Check", () => {
     const loaded = parseSessionFile(JSON.parse(readFileSync(fileURLToPath(new URL("../../thu-flu-sfd.json", import.meta.url)), "utf8")));
     if (!loaded.ok) throw new Error(loaded.error);
     const issues = checkModelDimensions(loaded.value.nodes, loaded.value.edges, "month");
-    expect(issues.filter((issue) => issue.severity === "error").map((issue) => issue.message)).toEqual([
+    expect(issues.filter((issue) => issue.kind === "mismatch").map((issue) => issue.message)).toEqual([
       "Average contacts: the equation works out to dmnl, but the units are Contacts/Month.",
       "Transmission Co-efficient: the equation works out to dmnl, but the units are 1/Contacts.",
     ]);
-    expect(issues.filter((issue) => issue.severity === "warning").map((issue) => issue.message)).toEqual([
+    expect(issues.filter((issue) => issue.kind === "lookup").map((issue) => issue.message)).toEqual([
       "Policy 2 Effect of mask wearing on transmission coefficient: the lookup reads an input in month; lookups usually take a dimensionless input (Vensim warns about this too).",
     ]);
     const settings = { finalTime: 6, timeStep: 0.0625, timeUnit: "month" };
-    expect(simulate(loaded.value.nodes, loaded.value.edges, settings).errors).toHaveLength(2);
+    // Like Vensim, Thu Flu still simulates; the two mismatches travel with the run as notes.
+    const run = simulate(loaded.value.nodes, loaded.value.edges, settings);
+    expect(run.errors).toEqual([]);
+    expect(run.warnings.filter((warning) => warning.includes("works out to dmnl"))).toHaveLength(2);
   });
 });
 
 describe("checkModelDimensions rules", () => {
   const node = (id: string, units: string | undefined, equation?: string, kind: "variable" | "stock" = "variable") => ({ id, label: id, kind, x: 0, y: 0, detail: "", ...(units ? { units } : {}), ...(equation ? { equation } : {}) });
-  const errorsOf = (nodes: ReturnType<typeof node>[], timeUnit = "year") => checkModelDimensions(nodes, [], timeUnit).filter((issue) => issue.severity === "error").map((issue) => issue.message);
+  // Everything the check reports apart from missing units: mismatches (warnings, as in Vensim) and unreadable units (errors).
+  const errorsOf = (nodes: ReturnType<typeof node>[], timeUnit = "year") => checkModelDimensions(nodes, [], timeUnit).filter((issue) => issue.kind === "mismatch" || issue.severity === "error").map((issue) => issue.message);
   const people = node("Population", "people", "100");
   const rate = node("Fraction", "1/year", "0.1");
 
@@ -81,7 +87,7 @@ describe("checkModelDimensions rules", () => {
     expect(errorsOf([people, rate, node("Births", "people/year", "Population * Fraction")])).toEqual([]);
   });
 
-  it("blocks dmnl = 1/year × people: the right-hand side is people/year", () => {
+  it("reports dmnl = 1/year × people: the right-hand side is people/year", () => {
     expect(errorsOf([people, rate, node("Share", "dmnl", "Fraction * Population")])).toEqual(["Share: the equation works out to people/year, but the units are dmnl."]);
   });
 

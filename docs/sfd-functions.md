@@ -296,13 +296,17 @@ before time bounds existed infer the model time unit from their own units.
   `Infection rate = SUSCEPTIBLE × Average contacts × Probability ×
   Transmission` gives people × contacts/month × dmnl × 1/contacts =
   people/month, and `INFECTED / Total Population` gives dmnl.
-- A unit mismatch blocks the run as a `units_invalid` error (Vensim only
-  reports it; Kelger stops so learners fix it first): an unparseable unit
-  string, a flow whose units do not match its stock (stock units per time),
-  operands that cannot be added or compared (`people + dollar`), or an
-  equation whose derived units differ from the declared units (“the equation
-  works out to dmnl, but the units are People”). Missing units remain
-  warnings so legacy models still run.
+- Unit problems are handled as in Vensim, where Units Check lists errors but
+  the model still simulates. A mismatch is a `units_invalid` warning, shown
+  in the Issues panel, beside the element's units and in the run's model
+  notes, and the run goes ahead: a flow whose units do not match its stock
+  (stock units per time), operands that cannot be added or compared
+  (`people + dollar`), an equation whose derived units differ from the
+  declared units (“the equation works out to dmnl, but the units are
+  People”), and a lookup reading a dimensioned input. Only units Kelger cannot
+  read (`people//year`) or an unknown/mixed time unit block a run, because
+  nothing can be checked or scaled. Missing units are a quiet warning (not
+  listed in the Issues panel) so legacy models stay uncluttered.
 
 ### Time-unit scaling
 

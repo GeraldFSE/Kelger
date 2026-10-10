@@ -1,6 +1,7 @@
 import { canCreateFlowConnection, flowStockIds, isArrowIntoFlow, isPhysicalFlowConnection, type GraphEdge, type GraphNode } from "@/lib/demo-model";
 import { checkExpression, normalizeIdentifier, type SimulationIssue } from "@/lib/simulation";
 import { checkModelDimensions } from "@/lib/dimensions";
+import { missingArrowIssues } from "@/lib/equation-arrows";
 import { resolveShadows, shadowIssues } from "@/lib/shadow-variables";
 
 /**
@@ -43,6 +44,7 @@ export type DiagnosticCode =
   | "shadow_missing_original"
   | "shadow_has_input"
   | "shadow_unused"
+  | "equation_missing_arrow"
   | `task:${string}`;
 
 export type Diagnostic = {
@@ -146,7 +148,7 @@ export function sortDiagnostics(diagnostics: Diagnostic[]) {
  */
 export function diagnoseModel(drawnNodes: GraphNode[], drawnEdges: GraphEdge[]): Diagnostic[] {
   // Shadow problems are judged on the drawing; every other rule sees arrows from a shadow as arrows from its original.
-  const diagnostics: Diagnostic[] = shadowIssues(drawnNodes, drawnEdges);
+  const diagnostics: Diagnostic[] = [...shadowIssues(drawnNodes, drawnEdges), ...missingArrowIssues(drawnNodes, drawnEdges)];
   const { nodes, edges } = resolveShadows(drawnNodes, drawnEdges);
   const nodeMap = new Map(nodes.map((node) => [node.id, node]));
   const stocks = nodes.filter((node) => node.kind === "stock");
@@ -304,7 +306,8 @@ export function diagnoseModel(drawnNodes: GraphNode[], drawnEdges: GraphEdge[]):
     }
   }
 
-  if (isSfd) diagnostics.push(...checkModelDimensions(nodes, edges).filter((issue) => issue.severity === "error").map((issue) => ({ ...issue, code: "units_invalid" as const })));
+  // Unit mismatches are listed as notes, as Vensim's Units Check lists them; only unreadable units are errors. Missing units stay quiet.
+  if (isSfd) diagnostics.push(...checkModelDimensions(nodes, edges).filter((issue) => issue.severity === "error" || issue.kind === "mismatch" || issue.kind === "lookup").map(({ kind: _kind, ...issue }) => ({ ...issue, code: "units_invalid" as const })));
   return sortDiagnostics(diagnostics).slice(0, MAX_DIAGNOSTICS);
 }
 

@@ -2,6 +2,7 @@
 
 import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { chartValues, type ChartVariable } from "@/lib/chart-variables";
 import type { SimulationResult } from "@/lib/simulation";
 
 type Run = SimulationResult & { variantLabel: string; runId?: string };
@@ -11,21 +12,30 @@ const W = 640, H = 260, LEFT = 72, RIGHT = 16, TOP = 16, BOTTOM = 34;
 const PW = W - LEFT - RIGHT, PH = H - TOP - BOTTOM;
 const number = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
 
-export function buildStockChartLines(runs: Run[]) {
-  const stockIds = [...new Set(runs.flatMap((run) => run.series.filter((s) => s.kind === "stock").map((s) => s.id)))];
-  return runs.flatMap((run, runIndex) => run.series.filter((s) => s.kind === "stock").map((series) => ({
-    series, run, key: `${run.runId ?? runIndex}:${series.id}`,
-    color: COLORS[stockIds.indexOf(series.id) % COLORS.length], dash: DASHES[runIndex % DASHES.length],
-  })));
+type ChartSeries = { id: string; label: string; units?: string; values: number[] };
+
+/**
+ * One line per chosen variable per run. Without a choice the graph shows every stock, as it always has;
+ * with one (`variables`) it shows exactly those diagram variables, in that order. A variable keeps its
+ * colour across runs; runs differ by dash.
+ */
+export function buildStockChartLines(runs: Run[], variables?: ChartVariable[]) {
+  const chosen = variables ?? [...new Map(runs.flatMap((run) => run.series.filter((s) => s.kind === "stock")).map((s) => [s.id, { id: s.id, label: s.label, kind: "stock" as const, units: s.units }])).values()];
+  return runs.flatMap((run, runIndex) => chosen.flatMap((variable, variableIndex) => {
+    const values = chartValues(run, variable);
+    if (!values) return [];
+    const series: ChartSeries = { id: variable.id, label: variable.label, ...(variable.units ? { units: variable.units } : {}), values };
+    return [{ series, run, key: `${run.runId ?? runIndex}:${variable.id}`, color: COLORS[variableIndex % COLORS.length], dash: DASHES[runIndex % DASHES.length] }];
+  }));
 }
 
-export function SimulationChart({ runs, playbackTime }: { runs: Run[]; playbackTime: number }) {
+export function SimulationChart({ runs, playbackTime, variables }: { runs: Run[]; playbackTime: number; variables?: ChartVariable[] }) {
   const clipId = useId();
   const [view, setView] = useState({ start: 0, span: 1 });
   const [hidden, setHidden] = useState<string[]>([]);
   const [hover, setHover] = useState<{ key: string; index: number } | null>(null);
   const drag = useRef<{ x: number; start: number } | null>(null);
-  const lines = buildStockChartLines(runs);
+  const lines = buildStockChartLines(runs, variables);
   const visible = lines.filter((line) => !hidden.includes(line.key));
   const times = runs.flatMap((run) => run.points.map((p) => p.time));
   const start = Math.min(...times), end = Math.max(...times), duration = Math.max(end - start, 1);
@@ -62,7 +72,7 @@ export function SimulationChart({ runs, playbackTime }: { runs: Run[]; playbackT
     </div>
     <p className="stock-chart-help">Zoom in, then drag to pan. Hover over the graph for point values. Click a legend item to hide or show it.</p>
     <div className="stock-chart-plot">
-    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Stock levels over time" style={{ width: "100%", display: "block", touchAction: "pan-y", cursor: view.span < 1 ? "grab" : "crosshair" }}
+    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={variables ? `${lines.map((line) => line.series.label).filter((label, index, all) => all.indexOf(label) === index).join(", ") || "No variables"} over time` : "Stock levels over time"} style={{ width: "100%", display: "block", touchAction: "pan-y", cursor: view.span < 1 ? "grab" : "crosshair" }}
       onPointerDown={(event) => { if (event.button !== 0 || view.span === 1) return; drag.current = { x: event.clientX, start: view.start }; event.currentTarget.setPointerCapture(event.pointerId); }}
       onPointerUp={(event) => { drag.current = null; if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); }}
       onPointerCancel={() => { drag.current = null; setHover(null); }}
