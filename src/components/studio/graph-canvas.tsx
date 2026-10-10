@@ -41,7 +41,7 @@ import { getPresenceTextColor, type RemoteCursor } from "@/lib/collaborative-ses
 import { getNodeLayout } from "@/lib/node-layout";
 import { loopArrowGeometry } from "@/lib/loop-marker";
 import { shadowDisplayLabel } from "@/lib/shadow-variables";
-import { getFlowLayout, getValveAdornment } from "@/lib/flow-layout";
+import { flowLanes, getFlowLayout, getValveAdornment } from "@/lib/flow-layout";
 import { arrowWithClearance, curveAfterDrag, polarityAnchor } from "@/lib/arrow-curve";
 import { sparklinePoints, type SliderRange } from "@/lib/synthesim";
 import type { VisibleCanvasBounds } from "@/lib/node-placement";
@@ -393,7 +393,7 @@ function FlowPipeEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, 
   const aligned = Math.abs(sourceX - targetX) < 1 || Math.abs(sourceY - targetY) < 1;
   const [path, labelX, labelY] = data?.layout ? [data.layout.path, data.layout.x, data.layout.y] : aligned ? getStraightPath(params) : getSmoothStepPath({ ...params, borderRadius: 8 });
   const valveHorizontal = data?.layout?.valveHorizontal ?? Math.abs(targetX - sourceX) >= Math.abs(targetY - sourceY);
-  const adornment = getValveAdornment(valveHorizontal);
+  const adornment = getValveAdornment(valveHorizontal, data?.layout?.labelSide);
   const stroke = data?.stroke ?? "#8a8a8a";
   const outer = data?.strokeWidth ?? 2;
   return (
@@ -756,6 +756,8 @@ function GraphCanvasInner({ onFlowLabelSave, onFlowEditStart, synthesim, onEdgeC
     };
   }), [dragPositions, draftLabels, editingNodeId, errorNodeIds, handleDraftLabelChange, handleEditCancel, handleLabelSave, highlightedNodeIds, nodes, onNodeContextMenu, onSelect, selectedIds, simulationNodeIds]);
 
+  // Flows joining the same two stocks run in parallel lanes, as in Vensim, instead of sharing one line.
+  const lanes = useMemo(() => flowLanes(edges), [edges]);
   // One anchor per flow at the rendered valve/label, not the node-centre midpoint.
   const valveNodes = useMemo<ValveFlowNode[]>(() => edges.filter((edge) => edge.kind === "flow").flatMap((edge) => {
     const source = nodeMap.get(edge.from);
@@ -763,7 +765,7 @@ function GraphCanvasInner({ onFlowLabelSave, onFlowEditStart, synthesim, onEdgeC
     if (!source || !target) return [];
     const from = dragPositions.get(source.id) ?? { x: source.x, y: source.y };
     const to = dragPositions.get(target.id) ?? { x: target.x, y: target.y };
-    const layout = getFlowLayout({ ...source, ...from }, { ...target, ...to });
+    const layout = getFlowLayout({ ...source, ...from }, { ...target, ...to }, lanes.get(edge.id));
     // Arrowheads meet the hourglass itself; the label is not a connection target.
     const center = { x: layout.x, y: layout.y };
     const { width, height } = getValveAdornment(layout.valveHorizontal);
@@ -780,7 +782,7 @@ function GraphCanvasInner({ onFlowLabelSave, onFlowEditStart, synthesim, onEdgeC
       focusable: false,
       connectable: true,
     }];
-  }), [dragPositions, edges, nodeMap]);
+  }), [dragPositions, edges, lanes, nodeMap]);
   const canvasNodes = useMemo<CanvasNode[]>(() => [...flowNodes, ...valveNodes], [flowNodes, valveNodes]);
   const valveCenters = useMemo(() => new Map(valveNodes.map((node) => [flowIdFromValve(node.id)!, { x: node.position.x + (node.width ?? 0) / 2, y: node.position.y + (node.height ?? 0) / 2 }])), [valveNodes]);
 
@@ -850,7 +852,7 @@ function GraphCanvasInner({ onFlowLabelSave, onFlowEditStart, synthesim, onEdgeC
       ...(edge.kind === "flow" ? { zIndex: 1 } : {}),
       // Flows use the pipe-and-valve renderer; every other arrow is a straight line with a bendable midpoint.
       type: edge.kind === "flow" ? "flow" : "causal",
-      data: { isEditing: editingFlowId === edge.id, name: edge.label ?? "Flow", onRename: finishFlowRename, onStartRename: startFlowRename, ...(edge.kind === "flow" && nodeMap.has(edge.from) && nodeMap.has(edge.to) ? { layout: getFlowLayout({ ...nodeMap.get(edge.from)!, ...dragPositions.get(edge.from) }, { ...nodeMap.get(edge.to)!, ...dragPositions.get(edge.to) }) } : {}), polarity: showPolarity || edge.kind === "flow" ? edge.polarity : undefined, kind: edge.kind, connectionStyle: edge.connectionStyle, curve: edge.curve, onCurveChange: onEdgeCurveChange, label: visibleLabel, stroke, strokeWidth: errorHighlighted ? 3.2 : simulationActive ? 3 : selected ? 2.8 : highlighted ? 2.9 : 2, errorHighlighted },
+      data: { isEditing: editingFlowId === edge.id, name: edge.label ?? "Flow", onRename: finishFlowRename, onStartRename: startFlowRename, ...(edge.kind === "flow" && nodeMap.has(edge.from) && nodeMap.has(edge.to) ? { layout: getFlowLayout({ ...nodeMap.get(edge.from)!, ...dragPositions.get(edge.from) }, { ...nodeMap.get(edge.to)!, ...dragPositions.get(edge.to) }, lanes.get(edge.id)) } : {}), polarity: showPolarity || edge.kind === "flow" ? edge.polarity : undefined, kind: edge.kind, connectionStyle: edge.connectionStyle, curve: edge.curve, onCurveChange: onEdgeCurveChange, label: visibleLabel, stroke, strokeWidth: errorHighlighted ? 3.2 : simulationActive ? 3 : selected ? 2.8 : highlighted ? 2.9 : 2, errorHighlighted },
       className: [edge.kind === "flow" ? "is-flow-edge" : "", dragPositions.has(edge.from) || dragPositions.has(edge.to) ? "is-dragging" : "", highlightedEdgeIds.includes(edge.id) ? "is-ai-highlighted" : "", simulationActive ? "is-simulation-active" : "", errorHighlighted ? "is-error-highlighted" : ""].filter(Boolean).join(" ") || undefined,
       selected,
       // Keep arrowheads the same size when selection thickens the line.
@@ -859,7 +861,7 @@ function GraphCanvasInner({ onFlowLabelSave, onFlowEditStart, synthesim, onEdgeC
     };
   // Recreate the edge descriptors while nodes are being dragged so React Flow
   // recalculates every connected path for a multi-node drag frame.
-  }), [editingFlowId, finishFlowRename, startFlowRename, dragPositions, edges, errorEdgeIds, flowEdgeIds, highlightedEdgeIds, nodeMap, onEdgeCurveChange, selectedEdgeIds, simulationEdgeIds, valveCenters]);
+  }), [editingFlowId, finishFlowRename, startFlowRename, dragPositions, edges, errorEdgeIds, flowEdgeIds, highlightedEdgeIds, lanes, nodeMap, onEdgeCurveChange, selectedEdgeIds, simulationEdgeIds, valveCenters]);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => setSelectedEdgeIds(new Set(selectedEdgeId ? [selectedEdgeId] : [])));
