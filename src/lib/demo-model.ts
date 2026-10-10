@@ -20,6 +20,8 @@ export type GraphNode = {
    * no equation; arrows leaving it count as arrows from the original.
    */
   shadowOf?: string;
+  /** Loop marker only: which way Vensim's circular arrow turns (absent means clockwise). */
+  loopDirection?: "clockwise" | "counterclockwise";
 };
 
 export type GraphConnectionStyle = "smoothstep" | "bezier" | "straight";

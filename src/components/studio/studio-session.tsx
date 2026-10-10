@@ -52,6 +52,7 @@ import { anchoredPopoverPosition } from "@/lib/popover-position";
 import { DEFAULT_TASK_VERSION, getStudyAssignment, getStudyCondition } from "@/lib/study-environments";
 import { cn } from "@/lib/utils";
 import { placeNodeInViewport, type VisibleCanvasBounds } from "@/lib/node-placement";
+import { LOOP_DIRECTIONS, LOOP_LABEL_PRESETS, loopArrowGeometry, type LoopDirection } from "@/lib/loop-marker";
 import { createShadowNode, dependentShadowIds, equivalentArrows, shadowDisplayLabel, shadowOriginal, shadowTargets, type ShadowTarget } from "@/lib/shadow-variables";
 
 type ContextPanel = "inspector" | "issues" | "assistant";
@@ -192,6 +193,11 @@ function createModelNode(kind: GraphNode["kind"], position: { x: number; y: numb
   if (kind === "flow") {
     node.equation = "10";
     node.value = "10";
+  }
+  // Vensim's loop marker starts as a clockwise "R"; the inspector offers B, R1, B1… and the other direction.
+  if (kind === "loop") {
+    node.label = "R";
+    node.loopDirection = "clockwise";
   }
   return node;
 }
@@ -1011,13 +1017,15 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     Object.assign(node, placeNodeInViewport(node, nodes, bounds));
     addNode(node);
     setSelectedId(node.id);
-    setEditingNodeId(kind === "cloud" ? "" : node.id);
+    setEditingNodeId(kind === "cloud" || kind === "loop" ? "" : node.id);
+    // A new loop opens its panel so the label and turning direction can be chosen straight away.
+    if (kind === "loop") { setContextPanel("inspector"); setPanelOpen(true); }
     setActiveTool("select");
     setPendingLinkId(null);
     setNodeMenu(null);
     setEdgeMenu(null);
     setSelectedEdgeId("");
-    note(`${MODEL_NODE_COPY[kind].label.replace(/^New /, "")} added for everyone in this project`);
+    note(`${kind === "loop" ? "Loop" : MODEL_NODE_COPY[kind].label.replace(/^New /, "")} added for everyone in this project`);
   }, [addNode, nodes, note]);
 
   const handleAddVariable = useCallback(() => handleAddNode("variable"), [handleAddNode]);
@@ -2737,7 +2745,45 @@ function EditableNameHeading({ name, onSave }: { name: string; onSave: (name: st
     }} />;
 }
 
-function InspectorPanel({ node, errors, unitIssues = [], equationIssues = [], unitSuggestion = null, nodes, edges, canOfferGuide, onOpenGuide, onUpdateNode, onRename }: { node: GraphNode; errors: string[]; unitIssues?: string[]; equationIssues?: string[]; unitSuggestion?: { units: string; from: GraphEdge } | null; nodes: GraphNode[]; edges: GraphEdge[]; canOfferGuide: boolean; onOpenGuide: () => void; onUpdateNode: (nodeId: string, patch: Partial<Pick<GraphNode, "units" | "value" | "initialValue" | "equation">>) => void; onRename: (nodeId: string, label: string) => void }) {
+/** Vensim's loop marker settings: the label inside the circle (R, B, R1, B1… or anything) and which way the arrow turns. */
+function LoopMarkerFields({ node, onRename, onDirection }: { node: GraphNode; onRename: (label: string) => void; onDirection: (direction: LoopDirection) => void }) {
+  const [draft, setDraft] = useState(node.label);
+  const direction = node.loopDirection ?? "clockwise";
+  const commit = (label: string) => {
+    const next = label.trim().slice(0, 24);
+    setDraft(next || node.label);
+    if (next && next !== node.label) onRename(next);
+  };
+  return (
+    <div className="loop-marker-fields">
+      <fieldset>
+        <legend>Label</legend>
+        <div className="loop-marker-presets" role="group" aria-label="Common loop labels">
+          {LOOP_LABEL_PRESETS.map((preset) => (
+            <button key={preset} type="button" className="loop-marker-choice" aria-pressed={node.label === preset} onClick={() => commit(preset)}>{preset}</button>
+          ))}
+        </div>
+        <label className="sr-only" htmlFor={`loop-label-${node.id}`}>Custom label</label>
+        <Input id={`loop-label-${node.id}`} value={draft} maxLength={24} placeholder="Custom label, e.g. B3 or Word of mouth" onChange={(event) => setDraft(event.target.value)} onBlur={() => commit(draft)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); commit(draft); } }} />
+        <p className="inspector-field-help">R marks a reinforcing loop, B a balancing one; number them to tell loops apart.</p>
+      </fieldset>
+      <fieldset>
+        <legend>Direction</legend>
+        <div className="loop-marker-directions" role="radiogroup" aria-label="Arrow direction">
+          {LOOP_DIRECTIONS.map((option) => (
+            <button key={option} type="button" role="radio" aria-checked={direction === option} className="loop-marker-choice" onClick={() => onDirection(option)}>
+              <svg viewBox="0 0 28 28" width="20" height="20" aria-hidden="true" focusable="false"><path d={loopArrowGeometry(28, option).arc} fill="none" stroke="currentColor" strokeWidth="1.6" /><path d={loopArrowGeometry(28, option).head} fill="currentColor" /></svg>
+              {option === "clockwise" ? "Clockwise" : "Counter-clockwise"}
+            </button>
+          ))}
+        </div>
+        <p className="inspector-field-help">Turn the arrow the way the loop runs around this part of the diagram.</p>
+      </fieldset>
+    </div>
+  );
+}
+
+function InspectorPanel({ node, errors, unitIssues = [], equationIssues = [], unitSuggestion = null, nodes, edges, canOfferGuide, onOpenGuide, onUpdateNode, onRename }: { node: GraphNode; errors: string[]; unitIssues?: string[]; equationIssues?: string[]; unitSuggestion?: { units: string; from: GraphEdge } | null; nodes: GraphNode[]; edges: GraphEdge[]; canOfferGuide: boolean; onOpenGuide: () => void; onUpdateNode: (nodeId: string, patch: Partial<Pick<GraphNode, "units" | "value" | "initialValue" | "equation" | "loopDirection">>) => void; onRename: (nodeId: string, label: string) => void }) {
   const [initialValueDraft, setInitialValueDraft] = useState(() => node.initialValue !== undefined ? String(node.initialValue) : node.value ?? "");
   const [equationDraft, setEquationDraft] = useState(() => node.equation ?? (node.kind === "stock" ? "" : node.value ?? ""));
   const [unitsDraft, setUnitsDraft] = useState(() => node.units ?? "");
@@ -2769,6 +2815,7 @@ function InspectorPanel({ node, errors, unitIssues = [], equationIssues = [], un
         {node.kind === "variable" || node.kind === "stock" || node.kind === "flow" ? <EditableNameHeading key={node.id} name={node.label} onSave={(name) => onRename(node.id, name)} /> : <div><h2>{node.label}</h2></div>}
       </div>
       {errors.length ? <div className="inspector-error" role="alert"><div className="inspector-error-heading"><span className="inspector-error-icon" aria-hidden="true">!</span><strong>Simulation error</strong></div>{errors.map((error) => <p key={error}>{error}</p>)}</div> : null}
+      {node.kind === "loop" ? <LoopMarkerFields key={node.id} node={node} onRename={(label) => onRename(node.id, label)} onDirection={(loopDirection) => onUpdateNode(node.id, { loopDirection })} /> : null}
       {node.kind === "variable" || node.kind === "stock" || node.kind === "flow" ? (
         <EquationEditor
           idPrefix={`inspector-${node.id}`}

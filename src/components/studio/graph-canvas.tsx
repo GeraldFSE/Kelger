@@ -39,9 +39,10 @@ import { isPhysicalFlowConnection, MAX_ARROW_CURVE, type GraphEdge, type GraphNo
 import { CANVAS_HEIGHT, CANVAS_WIDTH, GRID_SIZE, getCanvasBoundarySides, getPanBoundarySides, snapCanvasPoint, type CanvasBoundarySide } from "@/lib/canvas";
 import { getPresenceTextColor, type RemoteCursor } from "@/lib/collaborative-session";
 import { getNodeLayout } from "@/lib/node-layout";
+import { loopArrowGeometry } from "@/lib/loop-marker";
 import { shadowDisplayLabel } from "@/lib/shadow-variables";
 import { getFlowLayout, getValveAdornment } from "@/lib/flow-layout";
-import { arrowWithClearance, curveAfterDrag } from "@/lib/arrow-curve";
+import { arrowWithClearance, curveAfterDrag, polarityAnchor } from "@/lib/arrow-curve";
 import { sparklinePoints, type SliderRange } from "@/lib/synthesim";
 import type { VisibleCanvasBounds } from "@/lib/node-placement";
 import { horizontalScrollDelta } from "@/lib/canvas-scroll";
@@ -208,7 +209,7 @@ function SystemNode({ data, selected }: NodeProps<FlowNode>) {
       style={{ width, height }}
       role="button"
       tabIndex={0}
-      aria-label={graphNode.kind === "cloud" ? "Select cloud (source or sink)" : graphNode.kind === "shadow" ? `Select hidden variable ${data.displayLabel ?? graphNode.label}` : `Select ${graphNode.label}`}
+      aria-label={graphNode.kind === "cloud" ? "Select cloud (source or sink)" : graphNode.kind === "loop" ? `Select ${graphNode.loopDirection === "counterclockwise" ? "counter-clockwise" : "clockwise"} loop ${graphNode.label}` : graphNode.kind === "shadow" ? `Select hidden variable ${data.displayLabel ?? graphNode.label}` : `Select ${graphNode.label}`}
       onClick={(event) => {
         event.stopPropagation();
         data.onSelect(graphNode.id, { x: event.clientX, y: event.clientY });
@@ -235,6 +236,16 @@ function SystemNode({ data, selected }: NodeProps<FlowNode>) {
           <path d="M0 28C0 18 8 12 18 12C22 12 26 13 29 15C32 6 43 0 56 0C69 0 80 6 83 15C86 13 90 12 94 12C104 12 112 18 112 28C112 39 104 48 93 48H86C82 53 77 56 70 56H42C35 56 30 53 26 48H19C8 48 0 39 0 28Z" />
         </svg>
       ) : null}
+      {graphNode.kind === "loop" ? (() => {
+        // Vensim's loop marker: a circular arrow turning the chosen way, its label inside.
+        const { arc, head } = loopArrowGeometry(width, graphNode.loopDirection ?? "clockwise");
+        return (
+          <svg className="graph-loop-arrow" viewBox={`0 0 ${width} ${height}`} aria-hidden="true" focusable="false">
+            <path d={arc} fill="none" />
+            <path d={head} className="graph-loop-arrow-head" />
+          </svg>
+        );
+      })() : null}
       {data.isErrorHighlighted ? <span className="graph-node-error-tag" aria-hidden="true">Error</span> : null}
       {graphNode.kind === "cloud" ? null : data.isEditing ? (
         <Textarea
@@ -426,7 +437,8 @@ type CausalArrowEdgeData = { label?: string; polarity?: GraphEdge["polarity"]; c
 /**
  * Causal arrow: a straight line between the facing sides of its ends, bent
  * into a quadratic curve by dragging the small circle at its midpoint. The
- * polarity sign sits beside that midpoint.
+ * polarity sign sits beside the arrowhead, as in Vensim; an error tag stays at
+ * the midpoint.
  */
 function CausalArrowEdge({ id, sourceX, sourceY, targetX, targetY, markerEnd, data, selected }: EdgeProps<Edge<CausalArrowEdgeData>>) {
   const { screenToFlowPosition } = useReactFlow();
@@ -445,6 +457,7 @@ function CausalArrowEdge({ id, sourceX, sourceY, targetX, targetY, markerEnd, da
   const controlX = midX + nx * curve;
   const controlY = midY + ny * curve;
   const { path } = arrowWithClearance({ x: sourceX, y: sourceY }, { x: controlX, y: controlY }, { x: targetX, y: targetY });
+  const sign = polarityAnchor({ x: sourceX, y: sourceY }, { x: controlX, y: controlY }, { x: targetX, y: targetY });
   const apexX = midX + nx * curve / 2;
   const apexY = midY + ny * curve / 2;
   const stroke = data?.stroke ?? "#8a8a8a";
@@ -489,8 +502,11 @@ function CausalArrowEdge({ id, sourceX, sourceY, targetX, targetY, markerEnd, da
             if (event.key === "ArrowDown" || event.key === "ArrowLeft") { event.preventDefault(); data?.onCurveChange?.(id, Math.max(-MAX_ARROW_CURVE, curve - step)); }
             if (event.key === "0") { event.preventDefault(); data?.onCurveChange?.(id, 0); }
           }} />
-          {data?.polarity || data?.errorHighlighted ? <span className="causal-arrow-label" style={{ color: data?.errorHighlighted ? "#b42318" : "#111111", transform: `translate(${nx * 16}px, ${ny * 16}px)` }}>{data?.errorHighlighted && !data?.polarity ? "Error" : data?.polarity === "-" ? "−" : "+"}{data?.errorHighlighted && data?.polarity ? " · Error" : ""}</span> : null}
+          {data?.errorHighlighted ? <span className="causal-arrow-label" style={{ color: "#b42318", transform: `translate(${nx * 16}px, ${ny * 16}px)` }}>Error</span> : null}
         </div>
+        {data?.polarity ? (
+          <span className="causal-arrow-polarity" aria-label={data.polarity === "-" ? "negative link" : "positive link"} style={{ color: data?.errorHighlighted ? "#b42318" : stroke, transform: `translate(-50%, -50%) translate(${sign.x}px, ${sign.y}px)` }}>{data.polarity === "-" ? "−" : "+"}</span>
+        ) : null}
       </EdgeLabelRenderer>
     </>
   );
