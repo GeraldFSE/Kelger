@@ -182,7 +182,7 @@ describe("shadow (hidden) variables behave as their originals", () => {
   const policy2 = "policy_2_effect_of_mask_wearing_on_transmission_coefficient";
   // Thu Flu as drawn in Vensim: <Time> sits under Policy 2 with an arrow into it.
   const timeShadow = createShadowNode({ id: SHADOW_TIME_ID, label: "Time", kind: "builtin" }, { x: 658, y: 845 }, "shadow-time");
-  const withTime = { nodes: [...thuFlu.value.nodes, timeShadow], edges: [...thuFlu.value.edges, { id: "a31", from: "shadow-time", to: policy2 }] };
+  const withTime = { nodes: [...thuFlu.value.nodes, timeShadow], edges: [...thuFlu.value.edges, { id: "time-arrow", from: "shadow-time", to: policy2 }] };
   const codes = (nodes: GraphNode[], edges: GraphEdge[]) => diagnoseModel(nodes, edges).map((diagnostic) => `${diagnostic.severity}:${diagnostic.code}`).sort();
 
   it("a <Time> shadow changes neither the run nor the findings", () => {
@@ -223,7 +223,7 @@ describe("shadow (hidden) variables behave as their originals", () => {
   });
 
   it("units and equations ignore shadows: no missing-units warning and no new name for equations", () => {
-    expect(checkModelDimensions([...withUnits.value.nodes, timeShadow], [...withUnits.value.edges, { id: "a31", from: "shadow-time", to: policy2 }], "month")).toEqual(checkModelDimensions(withUnits.value.nodes, withUnits.value.edges, "month"));
+    expect(checkModelDimensions([...withUnits.value.nodes, timeShadow], [...withUnits.value.edges, { id: "time-arrow", from: "shadow-time", to: policy2 }], "month")).toEqual(checkModelDimensions(withUnits.value.nodes, withUnits.value.edges, "month"));
     const shadowNamedLikeVariable = createShadowNode({ id: "infected", label: "INFECTED", kind: "stock" }, { x: 0, y: 0 }, "shadow-infected");
     const run = simulate([...thuFlu.value.nodes, shadowNamedLikeVariable], thuFlu.value.edges, settings);
     expect(run.errors).toEqual([]);

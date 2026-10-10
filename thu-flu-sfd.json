@@ -121,6 +121,15 @@
       "y": 115,
       "detail": "",
       "loopDirection": "counterclockwise"
+    },
+    {
+      "id": "time_shadow",
+      "label": "Time",
+      "kind": "shadow",
+      "x": 658.0,
+      "y": 845.0,
+      "detail": "",
+      "shadowOf": "__time__"
     }
   ],
   "edges": [
@@ -147,28 +156,32 @@
       "from": "susceptible",
       "to": "infection_rate",
       "kind": "causal",
-      "polarity": "+"
+      "polarity": "+",
+      "curve": 289
     },
     {
       "id": "a17",
       "from": "average_contacts",
       "to": "infection_rate",
       "kind": "causal",
-      "polarity": "+"
+      "polarity": "+",
+      "curve": 198
     },
     {
       "id": "a18",
       "from": "transmission_co_efficient",
       "to": "infection_rate",
       "kind": "causal",
-      "polarity": "+"
+      "polarity": "+",
+      "curve": 59
     },
     {
       "id": "a19",
       "from": "proability_of_meeting_infected",
       "to": "infection_rate",
       "kind": "causal",
-      "polarity": "+"
+      "polarity": "+",
+      "curve": -24
     },
     {
       "id": "a20",
@@ -181,7 +194,8 @@
       "from": "infected",
       "to": "proability_of_meeting_infected",
       "kind": "causal",
-      "polarity": "+"
+      "polarity": "+",
+      "curve": -102
     },
     {
       "id": "a22",
@@ -195,18 +209,26 @@
       "from": "infected",
       "to": "recovery_rate",
       "kind": "causal",
-      "polarity": "+"
+      "polarity": "+",
+      "curve": 311
     },
     {
       "id": "a29",
       "from": "policy_2_effect_of_mask_wearing_on_transmission_coefficient",
       "to": "transmission_co_efficient",
-      "kind": "causal"
+      "kind": "causal",
+      "curve": 41
     },
     {
       "id": "a32",
       "from": "policy_1_effect_of_mask_wearing_on_average_contacts",
       "to": "average_contacts",
+      "kind": "causal"
+    },
+    {
+      "id": "a31",
+      "from": "time_shadow",
+      "to": "policy_2_effect_of_mask_wearing_on_transmission_coefficient",
       "kind": "causal"
     }
   ]
