@@ -1406,6 +1406,7 @@ button {
 .studio-app .react-flow__edge:hover .causal-arrow-curve-handle, .studio-app .causal-arrow-mid.is-selected .causal-arrow-curve-handle, .studio-app .causal-arrow-curve-handle:focus-visible { opacity: 1; border-color: var(--ink); transform: scale(1.15); }
 .studio-app .causal-arrow-mid.is-dragging .causal-arrow-curve-handle { cursor: grabbing; opacity: 1; border-color: var(--ink); }
 .studio-app .causal-arrow-curve-handle:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.studio-app .causal-arrow-polarity { position: absolute; left: 0; top: 0; padding: 0 2px; border-radius: 4px; background: rgba(255,255,255,.9); font-family: var(--font-utility), monospace; font-size: 17px; font-weight: 700; line-height: 1; pointer-events: none; }
 .studio-app .causal-arrow-label { position: absolute; padding: 0 5px; border-radius: 5px; background: rgba(255,255,255,.96); font-family: var(--font-utility), monospace; font-size: 20px; font-weight: 700; line-height: 1.2; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .studio-app .causal-arrow-curve-handle { transition: none; } }
 .studio-app .flow-polarity { font-family: var(--font-utility), monospace; font-size: 20px; font-weight: 700; }
@@ -1413,17 +1414,27 @@ button {
 .studio-app .react-flow__edge.is-flow-edge .react-flow__edge-path { stroke-linecap: butt; }
 
 .studio-app .graph-node { position: relative; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .28rem; border: 1.5px solid #878787; background: #f8f8f8; color: var(--ink); outline: none; padding: .65rem 1.35rem; user-select: none; transition: border-color 180ms ease, background 180ms ease, box-shadow 180ms ease; }
-.studio-app .graph-node--variable { border-radius: 50%; }
+.studio-app .graph-node--variable { border-radius: 8px; }
 .studio-app .graph-node--stock { border-radius: 12px; }
 .studio-app .graph-node--cloud { border: 0; border-radius: 0; background: transparent; padding: 0; min-width: 0; min-height: 0; }
-.studio-app .graph-node--loop { border-radius: 50%; border-style: dashed; }
+.studio-app .graph-node--loop { border-radius: 50%; border-color: transparent; background: transparent; padding: 0; }
 .studio-app .graph-node--flow { clip-path: polygon(13% 0, 87% 0, 100% 50%, 87% 100%, 13% 100%, 0 50%); padding-inline: 1.7rem; }
 .studio-app .graph-node:hover { border-color: #626262; background: #fcfcfc; box-shadow: 0 4px 10px rgba(31,31,31,.1); }
 .studio-app .graph-node.is-selected { border-color: var(--signal-deep); background: #f6f6f6; box-shadow: 0 4px 10px rgba(148,148,148,.14); }
 /* Variables are plain names, as in Vensim: no oval at rest. Selection, keyboard focus, errors and guide highlights still draw the rounded outline. */
 .studio-app .graph-node--variable { border-color: transparent; background: transparent; }
 .studio-app .graph-node--variable:hover { border-color: transparent; background: rgba(17,17,17,.04); box-shadow: none; }
-.studio-app .graph-node--variable.is-selected { border-color: var(--signal-deep); background: #f6f6f6; }
+/* Like Vensim, a selected variable is highlighted, not ringed: a soft box behind the name. */
+.studio-app .graph-node--variable.is-selected { border-color: transparent; background: rgba(17,17,17,.08); box-shadow: none; }
+/* Vensim's loop marker: the circular arrow carries the shape, so the node itself draws nothing. */
+.studio-app .graph-node--loop:hover, .studio-app .graph-node--loop.is-selected { border-color: transparent; background: transparent; box-shadow: none; }
+.studio-app .graph-loop-arrow { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.studio-app .graph-loop-arrow path { stroke: var(--ink); stroke-width: 1.6; transition: stroke 120ms ease, fill 120ms ease; }
+.studio-app .graph-loop-arrow .graph-loop-arrow-head { fill: var(--ink); stroke-linejoin: round; }
+.studio-app .graph-node--loop:hover .graph-loop-arrow path { stroke: var(--signal-deep); stroke-width: 2.2; }
+.studio-app .graph-node--loop.is-selected .graph-loop-arrow path { stroke: var(--signal-deep); stroke-width: 2.6; }
+.studio-app .graph-node--loop .graph-node-label { position: relative; font-size: 13px; }
+.studio-app .graph-node--loop:focus-visible { border-color: var(--ink); border-style: dashed; }
 .studio-app .graph-node--variable:focus-visible, .studio-app .graph-node--shadow:focus-visible { border-color: var(--ink); border-style: dashed; }
 .studio-app .graph-node--cloud:hover, .studio-app .graph-node--cloud.is-selected { border: 0; background: transparent; box-shadow: none; }
 .studio-app .graph-cloud-shape { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
@@ -3348,3 +3359,14 @@ button {
 .shadow-variable-option-kind { color: var(--ink-soft); font-size: 12px; }
 .shadow-variable-empty { margin: 0; font-size: 13px; color: var(--ink-soft); }
 @media (prefers-reduced-motion: reduce) { .shadow-variable-option { transition: none; } }
+
+/* Loop marker panel: label presets and the two turning directions. */
+.loop-marker-fields { display: grid; gap: 14px; }
+.loop-marker-fields fieldset { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; }
+.loop-marker-fields legend { margin-bottom: 6px; font-size: 12px; font-weight: 600; color: var(--ink-soft); }
+.loop-marker-presets, .loop-marker-directions { display: flex; flex-wrap: wrap; gap: 6px; }
+.loop-marker-choice { display: inline-flex; align-items: center; gap: 6px; min-width: 36px; justify-content: center; padding: 5px 10px; border: 1px solid var(--mist); border-radius: 8px; background: #fff; color: var(--ink); font-size: 13px; font-weight: 600; cursor: pointer; transition: border-color 120ms ease, background-color 120ms ease; }
+.loop-marker-choice:hover { border-color: #9a9a9a; }
+.loop-marker-choice[aria-pressed="true"], .loop-marker-choice[aria-checked="true"] { border-color: var(--ink); background: var(--ink); color: #fff; }
+.loop-marker-choice:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .loop-marker-choice, .studio-app .graph-loop-arrow path { transition: none; } }

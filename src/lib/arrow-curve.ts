@@ -29,3 +29,27 @@ export function curveAfterDrag(original: number, start: { x: number; y: number }
   const offset = original + 2 * ((point.x - start.x) * normal.x + (point.y - start.y) * normal.y);
   return Math.max(-MAX_ARROW_CURVE, Math.min(MAX_ARROW_CURVE, Math.round(offset)));
 }
+
+/**
+ * Where a causal arrow's polarity sign goes, as Vensim draws it: beside the
+ * arrowhead, `back` canvas px behind the rendered tip along the curve and
+ * `side` px off it — on the outside of the bend for a curved arrow, and on the
+ * left of the direction of travel for a straight one (above a left-to-right
+ * arrow).
+ */
+export function polarityAnchor(source: Point, control: Point, target: Point, options: { gap?: number; back?: number; side?: number } = {}) {
+  const { gap = 12, back = 10, side = 13 } = options;
+  const { end } = arrowWithClearance(source, control, target, gap);
+  // Direction of travel at the tip: the tangent of the quadratic at its end, i.e. from the control point to the target.
+  let tx = target.x - control.x, ty = target.y - control.y;
+  if (Math.hypot(tx, ty) < 1e-9) { tx = target.x - source.x; ty = target.y - source.y; }
+  const length = Math.hypot(tx, ty) || 1;
+  const dx = tx / length, dy = ty / length;
+  // Left of travel in screen coordinates (y down): east-bound arrows get their sign above.
+  let nx = dy, ny = -dx;
+  // A curved arrow bulges toward its control point; put the sign on that, outer, side.
+  const midX = (source.x + target.x) / 2, midY = (source.y + target.y) / 2;
+  const bulgeX = control.x - midX, bulgeY = control.y - midY;
+  if (Math.hypot(bulgeX, bulgeY) > 1 && nx * bulgeX + ny * bulgeY < 0) { nx = -nx; ny = -ny; }
+  return { x: end.x - dx * back + nx * side, y: end.y - dy * back + ny * side };
+}

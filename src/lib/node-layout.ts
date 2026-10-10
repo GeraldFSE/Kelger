@@ -1,4 +1,5 @@
 import type { GraphNode } from "@/lib/demo-model";
+import { loopMarkerSize } from "@/lib/loop-marker";
 
 export const LABEL_LINE_HEIGHT = 17;
 
@@ -7,6 +8,8 @@ export const CLOUD_SIZE = { width: 112, height: 56 } as const;
 
 export function getNodeLayout(node: GraphNode) {
   if (node.kind === "cloud") return { ...CLOUD_SIZE };
+  // A loop marker is Vensim's circular arrow, sized to its label.
+  if (node.kind === "loop") { const size = loopMarkerSize(node.label); return { width: size, height: size }; }
   // A shadow is just its grey `<Name>`, as in Vensim: no shape to fill, so it hugs the text.
   if (node.kind === "shadow") {
     // `<Name>` in the 14px display face is about 8.4px a character; wrap at 330px like other names.
@@ -17,8 +20,8 @@ export function getNodeLayout(node: GraphNode) {
   }
   const labelLines = node.label.split(/\r?\n/);
   const longestLine = Math.max(...labelLines.map((line) => line.trim().length), 1);
-  const baseWidth = node.kind === "stock" ? 158 : node.kind === "flow" ? 142 : node.kind === "loop" ? 144 : 144;
-  const baseHeight = node.kind === "stock" ? 76 : node.kind === "flow" ? 54 : node.kind === "loop" ? 64 : 64;
+  const baseWidth = node.kind === "stock" ? 158 : node.kind === "flow" ? 142 : 144;
+  const baseHeight = node.kind === "stock" ? 76 : node.kind === "flow" ? 54 : 64;
   const contentWidth = longestLine * 7.4;
   const width = Math.min(330, Math.max(baseWidth, Math.round(contentWidth + 46)));
   const labelBlockHeight = labelLines.length * LABEL_LINE_HEIGHT;

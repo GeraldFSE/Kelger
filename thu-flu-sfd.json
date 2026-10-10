@@ -101,7 +101,8 @@
       "kind": "loop",
       "x": 1180,
       "y": 350,
-      "detail": ""
+      "detail": "",
+      "loopDirection": "clockwise"
     },
     {
       "id": "loop_b1",
@@ -109,7 +110,8 @@
       "kind": "loop",
       "x": 914,
       "y": 328,
-      "detail": ""
+      "detail": "",
+      "loopDirection": "counterclockwise"
     },
     {
       "id": "loop_b2",
@@ -117,7 +119,8 @@
       "kind": "loop",
       "x": 1166,
       "y": 115,
-      "detail": ""
+      "detail": "",
+      "loopDirection": "counterclockwise"
     }
   ],
   "edges": [
