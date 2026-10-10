@@ -3364,9 +3364,13 @@ button {
 .loop-marker-fields { display: grid; gap: 14px; }
 .loop-marker-fields fieldset { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; }
 .loop-marker-fields legend { margin-bottom: 6px; font-size: 12px; font-weight: 600; color: var(--ink-soft); }
-.loop-marker-presets, .loop-marker-directions { display: flex; flex-wrap: wrap; gap: 6px; }
+.loop-marker-directions { display: flex; flex-wrap: wrap; gap: 6px; }
 .loop-marker-choice { display: inline-flex; align-items: center; gap: 6px; min-width: 36px; justify-content: center; padding: 5px 10px; border: 1px solid var(--mist); border-radius: 8px; background: #fff; color: var(--ink); font-size: 13px; font-weight: 600; cursor: pointer; transition: border-color 120ms ease, background-color 120ms ease; }
 .loop-marker-choice:hover { border-color: #9a9a9a; }
-.loop-marker-choice[aria-pressed="true"], .loop-marker-choice[aria-checked="true"] { border-color: var(--ink); background: var(--ink); color: #fff; }
+.loop-marker-choice[aria-checked="true"] { border-color: var(--ink); background: var(--ink); color: #fff; }
 .loop-marker-choice:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .loop-marker-choice, .studio-app .graph-loop-arrow path { transition: none; } }
+
+/* The one handle on a selected loop marker: drag it to resize the circle. */
+.studio-app .graph-loop-resize { position: absolute; z-index: 2; width: 12px; height: 12px; padding: 0; border: 2px solid #fff; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 1px var(--ink); transform: translate(-50%, -50%); cursor: nwse-resize; touch-action: none; }
+.studio-app .graph-loop-resize:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }

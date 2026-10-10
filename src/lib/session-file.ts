@@ -1,5 +1,5 @@
 import { MAX_ARROW_CURVE } from "@/lib/demo-model";
-import { isLoopDirection } from "@/lib/loop-marker";
+import { clampLoopSize, isLoopDirection } from "@/lib/loop-marker";
 import type { GraphConnectionStyle, GraphEdge, GraphEdgeKind, GraphNode, GraphNodeKind } from "@/lib/demo-model";
 
 export const SESSION_FILE_FORMAT = "utc2704-session";
@@ -58,7 +58,7 @@ export function parseSessionFile(input: unknown): { ok: true; value: ParsedSessi
   const nodes: GraphNode[] = [];
   for (const [index, rawNode] of input.nodes.entries()) {
     if (!isRecord(rawNode)) return invalid(`node ${index + 1} is not valid.`);
-    const { id, label, kind, x, y, detail, units, value, initialValue, equation, shadowOf, loopDirection } = rawNode;
+    const { id, label, kind, x, y, detail, units, value, initialValue, equation, shadowOf, loopDirection, loopSize } = rawNode;
     if (typeof id !== "string" || !id.trim()) return invalid(`node ${index + 1} needs an ID.`);
     if (nodeIds.has(id)) return invalid(`node ID "${id}" is repeated.`);
     if (typeof label !== "string" || !label.trim()) return invalid(`node "${id}" needs a name.`);
@@ -71,6 +71,7 @@ export function parseSessionFile(input: unknown): { ok: true; value: ParsedSessi
     if (equation !== undefined && typeof equation !== "string") return invalid(`node "${id}" has an invalid equation.`);
     if (kind === "shadow" && (typeof shadowOf !== "string" || !shadowOf.trim())) return invalid(`hidden variable "${id}" must name the variable it shows.`);
     if (loopDirection !== undefined && !isLoopDirection(loopDirection)) return invalid(`loop "${id}" must turn clockwise or counterclockwise.`);
+    if (loopSize !== undefined && (typeof loopSize !== "number" || !Number.isFinite(loopSize))) return invalid(`loop "${id}" has an invalid size.`);
 
     nodeIds.add(id);
     nodes.push({
@@ -86,6 +87,7 @@ export function parseSessionFile(input: unknown): { ok: true; value: ParsedSessi
       ...(equation !== undefined ? { equation } : {}),
       ...(kind === "shadow" ? { shadowOf: shadowOf as string } : {}),
       ...(kind === "loop" && isLoopDirection(loopDirection) ? { loopDirection } : {}),
+      ...(kind === "loop" && typeof loopSize === "number" ? { loopSize: clampLoopSize(loopSize) } : {}),
     });
   }
 

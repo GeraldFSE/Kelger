@@ -9,7 +9,7 @@ export const CLOUD_SIZE = { width: 112, height: 56 } as const;
 export function getNodeLayout(node: GraphNode) {
   if (node.kind === "cloud") return { ...CLOUD_SIZE };
   // A loop marker is Vensim's circular arrow, sized to its label.
-  if (node.kind === "loop") { const size = loopMarkerSize(node.label); return { width: size, height: size }; }
+  if (node.kind === "loop") { const size = loopMarkerSize(node.label, node.loopSize); return { width: size, height: size }; }
   // A shadow is just its grey `<Name>`, as in Vensim: no shape to fill, so it hugs the text.
   if (node.kind === "shadow") {
     // `<Name>` in the 14px display face is about 8.4px a character; wrap at 330px like other names.

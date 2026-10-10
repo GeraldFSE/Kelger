@@ -102,7 +102,8 @@
       "x": 1180,
       "y": 350,
       "detail": "",
-      "loopDirection": "clockwise"
+      "loopDirection": "clockwise",
+      "loopSize": 62
     },
     {
       "id": "loop_b1",
@@ -111,7 +112,8 @@
       "x": 914,
       "y": 328,
       "detail": "",
-      "loopDirection": "counterclockwise"
+      "loopDirection": "counterclockwise",
+      "loopSize": 64
     },
     {
       "id": "loop_b2",
@@ -120,7 +122,8 @@
       "x": 1166,
       "y": 115,
       "detail": "",
-      "loopDirection": "counterclockwise"
+      "loopDirection": "counterclockwise",
+      "loopSize": 68
     },
     {
       "id": "time_shadow",

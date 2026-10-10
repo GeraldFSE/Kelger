@@ -39,7 +39,7 @@ import { isPhysicalFlowConnection, MAX_ARROW_CURVE, type GraphEdge, type GraphNo
 import { CANVAS_HEIGHT, CANVAS_WIDTH, GRID_SIZE, getCanvasBoundarySides, getPanBoundarySides, snapCanvasPoint, type CanvasBoundarySide } from "@/lib/canvas";
 import { getPresenceTextColor, type RemoteCursor } from "@/lib/collaborative-session";
 import { getNodeLayout } from "@/lib/node-layout";
-import { loopArrowGeometry } from "@/lib/loop-marker";
+import { clampLoopSize, loopArrowGeometry, loopSizeFromDrag } from "@/lib/loop-marker";
 import { shadowDisplayLabel } from "@/lib/shadow-variables";
 import { flowLanes, getFlowLayout, getValveAdornment } from "@/lib/flow-layout";
 import { arrowWithClearance, curveAfterDrag, polarityAnchor } from "@/lib/arrow-curve";
@@ -59,6 +59,7 @@ type GraphCanvasProps = {
   editingNodeId?: string;
   onNodeEditCancel?: (id: string) => void;
   onNodeLabelSave?: (id: string, label: string) => void;
+  onLoopResize?: (id: string, size: number) => void;
   onNodeLabelDraftChange?: (id: string, label: string) => void;
   onCanvasClick?: (point: { x: number; y: number }) => void;
   onNodesMove?: (moves: Array<{ nodeId: string; position: { x: number; y: number } }>) => void;
@@ -99,6 +100,8 @@ type SystemNodeData = {
   isErrorHighlighted: boolean;
   /** What the node shows when it is not its own label: a shadow's `<Original>`. */
   displayLabel?: string;
+  /** Loop markers: save a new diameter after the resize dot is dragged. */
+  onLoopResize?: (id: string, size: number) => void;
 };
 
 type FlowNode = Node<SystemNodeData, "system">;
@@ -169,6 +172,10 @@ function intervalOverlap(startA: number, endA: number, startB: number, endB: num
 
 function SystemNode({ data, selected }: NodeProps<FlowNode>) {
   const { graphNode } = data;
+  const { screenToFlowPosition } = useReactFlow();
+  // Loop markers resize from one dot; the preview grows about the centre and the size is saved on release.
+  const [loopDragSize, setLoopDragSize] = useState<number | null>(null);
+  const loopDrag = useRef<{ pointerId: number; latest: number } | null>(null);
   const [draftLabel, setDraftLabel] = useState(graphNode.label);
   const layoutNode = data.isEditing ? { ...graphNode, label: draftLabel } : graphNode;
   const { width, height } = getNodeLayout(layoutNode);
@@ -221,29 +228,75 @@ function SystemNode({ data, selected }: NodeProps<FlowNode>) {
       }}
       onKeyDown={handleKeyDown}
     >
-      {graphNode.kind === "shadow" ? null : <Handle type="target" position={Position.Top} id="target-top" className="system-node-handle" />}
-      {graphNode.kind === "shadow" ? null : <Handle type="target" position={Position.Left} id="target-left" className="system-node-handle" />}
+      {graphNode.kind === "shadow" || graphNode.kind === "loop" ? null : <Handle type="target" position={Position.Top} id="target-top" className="system-node-handle" />}
+      {graphNode.kind === "shadow" || graphNode.kind === "loop" ? null : <Handle type="target" position={Position.Left} id="target-left" className="system-node-handle" />}
       {/* A shadow only gives, as in Vensim: it has no target handle, so no arrow can end on it. */}
-      <Handle type="source" position={Position.Bottom} id="source-bottom" className="system-node-handle" />
-      <Handle type="source" position={Position.Right} id="source-right" className="system-node-handle" />
+      {graphNode.kind === "loop" ? null : <Handle type="source" position={Position.Bottom} id="source-bottom" className="system-node-handle" />}
+      {graphNode.kind === "loop" ? null : <Handle type="source" position={Position.Right} id="source-right" className="system-node-handle" />}
       {/* Hidden handles so a flow pipe can leave or enter on any side; learners still drag from the four visible ones. */}
-      <Handle type="source" position={Position.Top} id="source-top" className="system-node-handle system-node-handle--auto" />
-      <Handle type="source" position={Position.Left} id="source-left" className="system-node-handle system-node-handle--auto" />
-      {graphNode.kind === "shadow" ? null : <Handle type="target" position={Position.Right} id="target-right" className="system-node-handle system-node-handle--auto" />}
-      {graphNode.kind === "shadow" ? null : <Handle type="target" position={Position.Bottom} id="target-bottom" className="system-node-handle system-node-handle--auto" />}
+      {graphNode.kind === "loop" ? null : <Handle type="source" position={Position.Top} id="source-top" className="system-node-handle system-node-handle--auto" />}
+      {graphNode.kind === "loop" ? null : <Handle type="source" position={Position.Left} id="source-left" className="system-node-handle system-node-handle--auto" />}
+      {graphNode.kind === "shadow" || graphNode.kind === "loop" ? null : <Handle type="target" position={Position.Right} id="target-right" className="system-node-handle system-node-handle--auto" />}
+      {graphNode.kind === "shadow" || graphNode.kind === "loop" ? null : <Handle type="target" position={Position.Bottom} id="target-bottom" className="system-node-handle system-node-handle--auto" />}
       {graphNode.kind === "cloud" ? (
         <svg className="graph-cloud-shape" viewBox="0 0 112 56" aria-hidden="true" focusable="false">
           <path d="M0 28C0 18 8 12 18 12C22 12 26 13 29 15C32 6 43 0 56 0C69 0 80 6 83 15C86 13 90 12 94 12C104 12 112 18 112 28C112 39 104 48 93 48H86C82 53 77 56 70 56H42C35 56 30 53 26 48H19C8 48 0 39 0 28Z" />
         </svg>
       ) : null}
       {graphNode.kind === "loop" ? (() => {
-        // Vensim's loop marker: a circular arrow turning the chosen way, its label inside.
-        const { arc, head } = loopArrowGeometry(width, graphNode.loopDirection ?? "clockwise");
+        // Vensim's loop marker: a circular arrow turning the chosen way, its label inside. Loops take no arrows, so they have no connection dots.
+        const size = loopDragSize ?? width;
+        const inset = (width - size) / 2;
+        const { arc, head } = loopArrowGeometry(size, graphNode.loopDirection ?? "clockwise");
+        const dot = size / 2 + (size / 2 - 5) * Math.SQRT1_2;
+        const resize = (next: number) => data.onLoopResize?.(graphNode.id, clampLoopSize(next));
         return (
-          <svg className="graph-loop-arrow" viewBox={`0 0 ${width} ${height}`} aria-hidden="true" focusable="false">
-            <path d={arc} fill="none" />
-            <path d={head} className="graph-loop-arrow-head" />
-          </svg>
+          <>
+            <svg className="graph-loop-arrow" viewBox={`0 0 ${size} ${size}`} style={{ left: inset, top: inset, width: size, height: size }} aria-hidden="true" focusable="false">
+              <path d={arc} fill="none" />
+              <path d={head} className="graph-loop-arrow-head" />
+            </svg>
+            {selected ? (
+              <button
+                type="button"
+                className="graph-loop-resize nodrag nopan"
+                style={{ left: inset + dot, top: inset + dot }}
+                aria-label={`Resize loop ${graphNode.label}`}
+                title="Drag to resize · arrow keys to adjust"
+                onPointerDown={(event) => {
+                  if (event.button !== 0) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                  loopDrag.current = { pointerId: event.pointerId, latest: width };
+                  setLoopDragSize(width);
+                }}
+                onPointerMove={(event) => {
+                  const drag = loopDrag.current;
+                  if (!drag || drag.pointerId !== event.pointerId) return;
+                  event.stopPropagation();
+                  drag.latest = loopSizeFromDrag({ x: graphNode.x, y: graphNode.y }, screenToFlowPosition({ x: event.clientX, y: event.clientY }));
+                  setLoopDragSize(drag.latest);
+                }}
+                onPointerUp={(event) => {
+                  const drag = loopDrag.current;
+                  if (!drag || drag.pointerId !== event.pointerId) return;
+                  event.stopPropagation();
+                  loopDrag.current = null;
+                  setLoopDragSize(null);
+                  if (drag.latest !== width) resize(drag.latest);
+                }}
+                onPointerCancel={() => { loopDrag.current = null; setLoopDragSize(null); }}
+                onClick={(event) => event.stopPropagation()}
+                onKeyDown={(event) => {
+                  event.stopPropagation();
+                  const step = event.shiftKey ? 16 : 4;
+                  if (event.key === "ArrowUp" || event.key === "ArrowRight") { event.preventDefault(); resize(width + step); }
+                  if (event.key === "ArrowDown" || event.key === "ArrowLeft") { event.preventDefault(); resize(width - step); }
+                }}
+              />
+            ) : null}
+          </>
         );
       })() : null}
       {data.isErrorHighlighted ? <span className="graph-node-error-tag" aria-hidden="true">Error</span> : null}
@@ -531,7 +584,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
   );
 }
 
-function GraphCanvasInner({ onFlowLabelSave, onFlowEditStart, synthesim, onEdgeCurveChange, viewportBoundsRef, nodes, edges, selectedId, onNodeDoubleClick, editingNodeId = "", onSelect, onNodeEditCancel, onNodeLabelSave, onNodeLabelDraftChange, onCanvasClick, onNodesMove, onNodeContextMenu, onConnect, selectedEdgeId, onEdgeSelect, onEdgeContextMenu, onNodesDelete, onEdgesDelete, cursors = {}, onCursorMove, highlightedNodeIds = [], highlightedEdgeIds = [], simulationNodeIds = [], simulationEdgeIds = [], errorNodeIds = [], errorEdgeIds = [], focusRequest = null, onSelectedNodePositionChange }: GraphCanvasProps) {
+function GraphCanvasInner({ onFlowLabelSave, onFlowEditStart, synthesim, onEdgeCurveChange, viewportBoundsRef, nodes, edges, selectedId, onNodeDoubleClick, editingNodeId = "", onSelect, onNodeEditCancel, onNodeLabelSave, onLoopResize, onNodeLabelDraftChange, onCanvasClick, onNodesMove, onNodeContextMenu, onConnect, selectedEdgeId, onEdgeSelect, onEdgeContextMenu, onNodesDelete, onEdgesDelete, cursors = {}, onCursorMove, highlightedNodeIds = [], highlightedEdgeIds = [], simulationNodeIds = [], simulationEdgeIds = [], errorNodeIds = [], errorEdgeIds = [], focusRequest = null, onSelectedNodePositionChange }: GraphCanvasProps) {
   const { fitView, getZoom, getViewport, screenToFlowPosition, zoomIn, zoomOut } = useReactFlow();
   const canvasRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -749,12 +802,12 @@ function GraphCanvasInner({ onFlowLabelSave, onFlowEditStart, synthesim, onEdgeC
       width,
       height,
       measured: { width, height },
-      data: { graphNode: node, onSelect, isEditing: editingNodeId === node.id, onEditCancel: handleEditCancel, onLabelSave: handleLabelSave, onDraftLabelChange: handleDraftLabelChange, onContextMenu: onNodeContextMenu, isHighlighted: highlightedNodeIds.includes(node.id), isSimulationActive: simulationNodeIds.includes(node.id), isErrorHighlighted: errorNodeIds.includes(node.id), ...(node.kind === "shadow" ? { displayLabel: shadowDisplayLabel(node, nodes) } : {}) },
+      data: { graphNode: node, onSelect, isEditing: editingNodeId === node.id, onEditCancel: handleEditCancel, onLabelSave: handleLabelSave, onDraftLabelChange: handleDraftLabelChange, onContextMenu: onNodeContextMenu, isHighlighted: highlightedNodeIds.includes(node.id), isSimulationActive: simulationNodeIds.includes(node.id), isErrorHighlighted: errorNodeIds.includes(node.id), ...(node.kind === "shadow" ? { displayLabel: shadowDisplayLabel(node, nodes) } : {}), ...(node.kind === "loop" ? { onLoopResize } : {}) },
       selected: selectedIds.has(node.id),
       draggable: true,
       selectable: true,
     };
-  }), [dragPositions, draftLabels, editingNodeId, errorNodeIds, handleDraftLabelChange, handleEditCancel, handleLabelSave, highlightedNodeIds, nodes, onNodeContextMenu, onSelect, selectedIds, simulationNodeIds]);
+  }), [dragPositions, draftLabels, editingNodeId, errorNodeIds, handleDraftLabelChange, handleEditCancel, handleLabelSave, highlightedNodeIds, nodes, onLoopResize, onNodeContextMenu, onSelect, selectedIds, simulationNodeIds]);
 
   // Flows joining the same two stocks run in parallel lanes, as in Vensim, instead of sharing one line.
   const lanes = useMemo(() => flowLanes(edges), [edges]);

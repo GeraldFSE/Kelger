@@ -64,7 +64,7 @@ type SessionSnapshot = {
 
 type HistorySnapshot = Pick<SessionSnapshot, "title" | "nodes" | "edges">;
 
-type NodePatch = Partial<Pick<GraphNode, "label" | "detail" | "units" | "value" | "initialValue" | "equation" | "shadowOf" | "loopDirection">>;
+type NodePatch = Partial<Pick<GraphNode, "label" | "detail" | "units" | "value" | "initialValue" | "equation" | "shadowOf" | "loopDirection" | "loopSize">>;
 type EdgePatch = Partial<Pick<GraphEdge, "kind" | "polarity" | "label" | "units" | "equation" | "connectionStyle" | "curve">>;
 
 type SessionOperation = {
@@ -153,6 +153,7 @@ function isGraphNode(value: unknown): value is GraphNode {
     && ["variable", "stock", "flow", "cloud", "loop", "shadow"].includes(value.kind as string)
     && (value.kind === "shadow" ? typeof value.shadowOf === "string" && value.shadowOf.trim().length > 0 : value.shadowOf === undefined)
     && (value.loopDirection === undefined || value.loopDirection === "clockwise" || value.loopDirection === "counterclockwise")
+    && (value.loopSize === undefined || (typeof value.loopSize === "number" && Number.isFinite(value.loopSize)))
     && typeof value.x === "number" && Number.isFinite(value.x)
     && typeof value.y === "number" && Number.isFinite(value.y)
     && (value.detail === undefined || typeof value.detail === "string")

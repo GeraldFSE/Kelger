@@ -8,7 +8,6 @@
 export type LoopDirection = "clockwise" | "counterclockwise";
 
 export const LOOP_DIRECTIONS: LoopDirection[] = ["clockwise", "counterclockwise"];
-export const LOOP_LABEL_PRESETS = ["R", "B", "R1", "R2", "B1", "B2"] as const;
 
 export const isLoopDirection = (value: unknown): value is LoopDirection => value === "clockwise" || value === "counterclockwise";
 
@@ -44,8 +43,24 @@ export function loopArrowGeometry(size: number, direction: LoopDirection = "cloc
   };
 }
 
-/** A circle just large enough for its label, like Vensim's (about 62 px for "B1"). */
-export function loopMarkerSize(label: string) {
+/** Smallest and largest loop marker diameters, in canvas px. */
+export const LOOP_SIZE_MIN = 40;
+export const LOOP_SIZE_MAX = 200;
+
+export const clampLoopSize = (size: number) => Math.round(Math.max(LOOP_SIZE_MIN, Math.min(LOOP_SIZE_MAX, size)));
+
+/**
+ * The marker's diameter: the size the learner dragged it to (Vensim stores one
+ * per loop, 62–68 px in Thu Flu), otherwise a circle just large enough for its
+ * label.
+ */
+export function loopMarkerSize(label: string, size?: number) {
+  if (typeof size === "number" && Number.isFinite(size)) return clampLoopSize(size);
   const longest = Math.max(1, ...label.split(/\r?\n/).map((line) => line.trim().length));
   return Math.min(140, Math.max(64, Math.round(longest * 9 + 34)));
+}
+
+/** Diameter after dragging the resize dot to `point`: twice its distance from the centre. */
+export function loopSizeFromDrag(centre: { x: number; y: number }, point: { x: number; y: number }) {
+  return clampLoopSize(2 * Math.hypot(point.x - centre.x, point.y - centre.y));
 }

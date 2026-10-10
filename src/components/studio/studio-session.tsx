@@ -52,7 +52,7 @@ import { anchoredPopoverPosition } from "@/lib/popover-position";
 import { DEFAULT_TASK_VERSION, getStudyAssignment, getStudyCondition } from "@/lib/study-environments";
 import { cn } from "@/lib/utils";
 import { placeNodeInViewport, type VisibleCanvasBounds } from "@/lib/node-placement";
-import { LOOP_DIRECTIONS, LOOP_LABEL_PRESETS, loopArrowGeometry, type LoopDirection } from "@/lib/loop-marker";
+import { LOOP_DIRECTIONS, loopArrowGeometry, type LoopDirection } from "@/lib/loop-marker";
 import { createShadowNode, dependentShadowIds, equivalentArrows, shadowDisplayLabel, shadowOriginal, shadowTargets, type ShadowTarget } from "@/lib/shadow-variables";
 
 type ContextPanel = "inspector" | "issues" | "assistant";
@@ -1689,7 +1689,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
         </aside>
 
         <section className="studio-canvas-shell" aria-label="Model editor">
-          <GraphCanvas onFlowEditStart={() => { setEdgeMenu(null); setPanelOpen(false); }} onFlowLabelSave={(id, label) => updateEdge(id, { label })} onEdgeCurveChange={handleEdgeCurveChange} synthesim={synthesim ? { overrides: synthesim.overrides, series: synthesim.result.series, onSlide: handleSlide, ranges: synthesim.ranges } : undefined} viewportBoundsRef={viewportBoundsRef} nodes={nodes} edges={edges} selectedId={selectedId} editingNodeId={editingNodeId} selectedEdgeId={selectedEdgeId} onSelect={handleNodeSelect} onNodeDoubleClick={startInlineNodeEdit} onNodeEditCancel={cancelInlineNodeEdit} onNodeLabelSave={saveNodeLabel} onCanvasClick={handleCanvasClick} onNodesMove={moveNodes} onNodeContextMenu={handleNodeContextMenu} onConnect={handleConnect} onEdgeSelect={openEdgeEditor} onEdgeContextMenu={(edgeId, position) => openEdgeEditor(edgeId, position, "context")} onNodesDelete={handleDeleteNodes} onEdgesDelete={handleDeleteEdges} cursors={cursors} onCursorMove={updateCursor} highlightedNodeIds={highlightedNodeIds} highlightedEdgeIds={highlightedEdgeIds} simulationNodeIds={simulationPlaybackFrame.nodeIds} simulationEdgeIds={simulationPlaybackFrame.edgeIds} errorNodeIds={assistantErrorNodeIds} errorEdgeIds={assistantErrorEdgeIds} focusRequest={focusRequest} onSelectedNodePositionChange={handleSelectedNodePositionChange} />
+          <GraphCanvas onFlowEditStart={() => { setEdgeMenu(null); setPanelOpen(false); }} onFlowLabelSave={(id, label) => updateEdge(id, { label })} onEdgeCurveChange={handleEdgeCurveChange} synthesim={synthesim ? { overrides: synthesim.overrides, series: synthesim.result.series, onSlide: handleSlide, ranges: synthesim.ranges } : undefined} viewportBoundsRef={viewportBoundsRef} nodes={nodes} edges={edges} selectedId={selectedId} editingNodeId={editingNodeId} selectedEdgeId={selectedEdgeId} onSelect={handleNodeSelect} onNodeDoubleClick={startInlineNodeEdit} onNodeEditCancel={cancelInlineNodeEdit} onNodeLabelSave={saveNodeLabel} onLoopResize={(id, loopSize) => updateNode(id, { loopSize })} onCanvasClick={handleCanvasClick} onNodesMove={moveNodes} onNodeContextMenu={handleNodeContextMenu} onConnect={handleConnect} onEdgeSelect={openEdgeEditor} onEdgeContextMenu={(edgeId, position) => openEdgeEditor(edgeId, position, "context")} onNodesDelete={handleDeleteNodes} onEdgesDelete={handleDeleteEdges} cursors={cursors} onCursorMove={updateCursor} highlightedNodeIds={highlightedNodeIds} highlightedEdgeIds={highlightedEdgeIds} simulationNodeIds={simulationPlaybackFrame.nodeIds} simulationEdgeIds={simulationPlaybackFrame.edgeIds} errorNodeIds={assistantErrorNodeIds} errorEdgeIds={assistantErrorEdgeIds} focusRequest={focusRequest} onSelectedNodePositionChange={handleSelectedNodePositionChange} />
           <div className="canvas-helper">{activeTool === "flow" ? "Flow mode: select a stock or cloud, then another stock or cloud." : activeTool === "link" ? "Causal link mode: select a source and target, then choose its polarity." : "Tip: drag the background to select an area; hold Space and drag to pan."}</div>
         </section>
 
@@ -2720,7 +2720,7 @@ function EquationEditor({ idPrefix, name, nameLabel = "Variable name", hideName 
   );
 }
 
-function EditableNameHeading({ name, onSave }: { name: string; onSave: (name: string) => void }) {
+function EditableNameHeading({ name, onSave, ariaLabel = "Variable name", maxLength = 80 }: { name: string; onSave: (name: string) => void; ariaLabel?: string; maxLength?: number }) {
   const [draft, setDraft] = useState<string | null>(null);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const cancelled = useRef(false);
@@ -2730,7 +2730,7 @@ function EditableNameHeading({ name, onSave }: { name: string; onSave: (name: st
     field.style.height = "auto";
     field.style.height = `${field.scrollHeight}px`;
   }, [draft, name]);
-  return <Textarea ref={fieldRef} className="inspector-name-input" aria-label="Variable name" rows={1} maxLength={80} value={draft ?? name}
+  return <Textarea ref={fieldRef} className="inspector-name-input" aria-label={ariaLabel} rows={1} maxLength={maxLength} value={draft ?? name}
     onFocus={() => { cancelled.current = false; setDraft(name); }}
     onChange={(event) => setDraft(event.target.value)}
     onBlur={(event) => {
@@ -2745,28 +2745,12 @@ function EditableNameHeading({ name, onSave }: { name: string; onSave: (name: st
     }} />;
 }
 
-/** Vensim's loop marker settings: the label inside the circle (R, B, R1, B1… or anything) and which way the arrow turns. */
-function LoopMarkerFields({ node, onRename, onDirection }: { node: GraphNode; onRename: (label: string) => void; onDirection: (direction: LoopDirection) => void }) {
-  const [draft, setDraft] = useState(node.label);
+/** Vensim's loop marker settings below the editable title: which way the arrow turns. */
+function LoopMarkerFields({ node, onDirection }: { node: GraphNode; onDirection: (direction: LoopDirection) => void }) {
   const direction = node.loopDirection ?? "clockwise";
-  const commit = (label: string) => {
-    const next = label.trim().slice(0, 24);
-    setDraft(next || node.label);
-    if (next && next !== node.label) onRename(next);
-  };
   return (
     <div className="loop-marker-fields">
-      <fieldset>
-        <legend>Label</legend>
-        <div className="loop-marker-presets" role="group" aria-label="Common loop labels">
-          {LOOP_LABEL_PRESETS.map((preset) => (
-            <button key={preset} type="button" className="loop-marker-choice" aria-pressed={node.label === preset} onClick={() => commit(preset)}>{preset}</button>
-          ))}
-        </div>
-        <label className="sr-only" htmlFor={`loop-label-${node.id}`}>Custom label</label>
-        <Input id={`loop-label-${node.id}`} value={draft} maxLength={24} placeholder="Custom label, e.g. B3 or Word of mouth" onChange={(event) => setDraft(event.target.value)} onBlur={() => commit(draft)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); commit(draft); } }} />
-        <p className="inspector-field-help">R marks a reinforcing loop, B a balancing one; number them to tell loops apart.</p>
-      </fieldset>
+      <p className="inspector-field-help">Edit the label in the title: R marks a reinforcing loop, B a balancing one; number them to tell loops apart. Drag the dot on the selected marker to resize it.</p>
       <fieldset>
         <legend>Direction</legend>
         <div className="loop-marker-directions" role="radiogroup" aria-label="Arrow direction">
@@ -2812,10 +2796,12 @@ function InspectorPanel({ node, errors, unitIssues = [], equationIssues = [], un
   return (
     <div className="inspector-panel">
       <div className="inspector-head">
-        {node.kind === "variable" || node.kind === "stock" || node.kind === "flow" ? <EditableNameHeading key={node.id} name={node.label} onSave={(name) => onRename(node.id, name)} /> : <div><h2>{node.label}</h2></div>}
+        {node.kind === "variable" || node.kind === "stock" || node.kind === "flow" ? <EditableNameHeading key={node.id} name={node.label} onSave={(name) => onRename(node.id, name)} />
+          : node.kind === "loop" ? <EditableNameHeading key={node.id} name={node.label} ariaLabel="Loop label" maxLength={24} onSave={(name) => onRename(node.id, name)} />
+          : <div><h2>{node.label}</h2></div>}
       </div>
       {errors.length ? <div className="inspector-error" role="alert"><div className="inspector-error-heading"><span className="inspector-error-icon" aria-hidden="true">!</span><strong>Simulation error</strong></div>{errors.map((error) => <p key={error}>{error}</p>)}</div> : null}
-      {node.kind === "loop" ? <LoopMarkerFields key={node.id} node={node} onRename={(label) => onRename(node.id, label)} onDirection={(loopDirection) => onUpdateNode(node.id, { loopDirection })} /> : null}
+      {node.kind === "loop" ? <LoopMarkerFields key={node.id} node={node} onDirection={(loopDirection) => onUpdateNode(node.id, { loopDirection })} /> : null}
       {node.kind === "variable" || node.kind === "stock" || node.kind === "flow" ? (
         <EquationEditor
           idPrefix={`inspector-${node.id}`}

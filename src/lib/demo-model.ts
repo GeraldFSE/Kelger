@@ -22,6 +22,8 @@ export type GraphNode = {
   shadowOf?: string;
   /** Loop marker only: which way Vensim's circular arrow turns (absent means clockwise). */
   loopDirection?: "clockwise" | "counterclockwise";
+  /** Loop marker only: the circle's diameter in canvas px, set by dragging its resize dot. */
+  loopSize?: number;
 };
 
 export type GraphConnectionStyle = "smoothstep" | "bezier" | "straight";
