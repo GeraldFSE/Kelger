@@ -3,7 +3,8 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { loadMdl } from "./vensim-mdl-fixture";
 import { simulate } from "./simulation";
-import { initialOverrides, runSynthesim } from "./synthesim";
+import { runSensitivity2All } from "./sensitivity";
+import { initialOverrides, runSynthesim, sliderRange } from "./synthesim";
 import { normalizeIdentifier } from "./sim-model";
 
 /**
@@ -83,6 +84,37 @@ describe("Vensim PLE reference runs of the course models", () => {
     ["effect of tree supply on consumption", [[400, 1.0], [401, 1.0], [600, 1.0], [800, 1.0], [1000, 1.0], [1147, 1.0], [1200, 1.0], [1400, 1.0], [1600, 0.104536], [1800, 2.38745e-05], [2000, 5.72785e-09]]],
     ["trees", [[400, 40000.0], [401, 39999.4], [600, 39793.9], [800, 39233.6], [1000, 37710.9], [1147, 35096.4], [1200, 33572.3], [1400, 22324.3], [1600, 351.739], [1800, 0.0157208], [2000, 7.02636e-07]]],
     ], 1e-4);
+  });
+
+  it("thu flu: Simulate, a SyntheSim slider and Sensitivity2All match Vensim PLE (STEP run in Vensim as an on-grid lookup)", () => {
+    // Vensim ran thu-flu.mdl with STEP(0.2, 2.5) replaced by WITH LOOKUP(Time, ((0,0),(2.49,0),(2.5,0.2),(6,0.2))), identical on the 1/16 grid.
+    const { nodes, edges, settings, result } = runFixture("thu-flu");
+    expect(result.points).toHaveLength(97);
+    expectSeries(result, [["INFECTED", [[0.0625, 1.19614], [0.5, 3.98134], [1, 14.1755], [2, 98.317], [2.4375, 149.935], [2.5, 155.7], [3, 135.446], [4, 83.8176], [5, 41.7881], [6, 22.3824]]]], 1e-5);
+
+    // SyntheSim: the same two sliders and ranges; Recovery duration dragged to 0.82609 (19/23).
+    const overrides = initialOverrides(nodes, edges);
+    expect(overrides).toEqual({ recovery_duration: 0.3, total_population: 600 });
+    expect([sliderRange(0.3), sliderRange(600)].map(({ min, max }) => [min, max])).toEqual([[-1, 2], [-1000, 2000]]);
+    const live = runSynthesim(nodes, edges, settings, { ...overrides, recovery_duration: 19 / 23 });
+    for (const [time, vensim] of [[0.0625, 1.32881], [0.5, 9.23737], [1, 71.6851], [2, 450.544], [2.5, 462.912], [3, 427.287], [4, 388.751], [6, 348.41]] as Array<[number, number]>) {
+      expect(Math.abs(live.series.infected[live.times.indexOf(time)] - vensim) / vensim, `slider INFECTED at t=${time}`).toBeLessThan(1e-5);
+    }
+
+    // Sensitivity2All on INFECTED, Vensim's tornado values (−10 %, +10 %).
+    const tornado = runSensitivity2All(nodes, edges, settings, "infected");
+    if (!("rows" in tornado)) throw new Error(tornado.errors.join());
+    const vensim: Record<string, Record<"mad" | "sse" | "variance" | "payoffIntegrated" | "payoffFinal", [number, number]>> = {
+      total_population: { mad: [37.9792, 30.7918], sse: [209477, 141761], variance: [2823.65, -1702.18], payoffIntegrated: [58.666, -47.5637], payoffFinal: [95.8353, -58.9635] },
+      recovery_duration: { mad: [26.9223, 27.2694], sse: [101590, 97105.9], variance: [-1425.04, 1619.43], payoffIntegrated: [-41.5865, 42.1226], payoffFinal: [-66.9235, 100.333] },
+    };
+    for (const row of tornado.rows) {
+      for (const [display, [minus, plus]] of Object.entries(vensim[row.id])) {
+        const key = display as keyof (typeof vensim)[string];
+        expect(Math.abs(row.minus.metrics[key] - minus) / Math.abs(minus), `${row.id} −10% ${display}`).toBeLessThan(1e-5);
+        expect(Math.abs(row.plus.metrics[key] - plus) / Math.abs(plus), `${row.id} +10% ${display}`).toBeLessThan(1e-5);
+      }
+    }
   });
 
   it("a slider change reproduces Vensim's run of the edited constant (deer, birth fraction 0.6)", () => {

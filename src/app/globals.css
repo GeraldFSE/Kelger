@@ -1420,6 +1420,11 @@ button {
 .studio-app .graph-node--flow { clip-path: polygon(13% 0, 87% 0, 100% 50%, 87% 100%, 13% 100%, 0 50%); padding-inline: 1.7rem; }
 .studio-app .graph-node:hover { border-color: #626262; background: #fcfcfc; box-shadow: 0 4px 10px rgba(31,31,31,.1); }
 .studio-app .graph-node.is-selected { border-color: var(--signal-deep); background: #f6f6f6; box-shadow: 0 4px 10px rgba(148,148,148,.14); }
+/* Variables are plain names, as in Vensim: no oval at rest. Selection, keyboard focus, errors and guide highlights still draw the rounded outline. */
+.studio-app .graph-node--variable { border-color: transparent; background: transparent; }
+.studio-app .graph-node--variable:hover { border-color: transparent; background: rgba(17,17,17,.04); box-shadow: none; }
+.studio-app .graph-node--variable.is-selected { border-color: var(--signal-deep); background: #f6f6f6; }
+.studio-app .graph-node--variable:focus-visible, .studio-app .graph-node--shadow:focus-visible { border-color: var(--ink); border-style: dashed; }
 .studio-app .graph-node--cloud:hover, .studio-app .graph-node--cloud.is-selected { border: 0; background: transparent; box-shadow: none; }
 .studio-app .graph-cloud-shape { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .studio-app .graph-cloud-shape path { fill: #ffffff; stroke: #878787; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; transition: fill 180ms ease, stroke 180ms ease, stroke-width 180ms ease; }
@@ -3328,3 +3333,18 @@ button {
   .studio-context--assistant { border-radius: 12px 12px 0 0; }
   .studio-context--assistant .context-body[data-panel="assistant"] { height: auto; }
 }
+
+/* Shadow (hidden) variable: Vensim's grey `<Name>`, text only, so it reads as a reference rather than a new element. */
+.studio-app .graph-node--shadow { border-color: transparent; background: transparent; box-shadow: none; min-height: 0; padding: .2rem .5rem; }
+.studio-app .graph-node--shadow .graph-node-label { overflow-wrap: normal; word-break: normal; }
+.studio-app .graph-node--shadow .graph-node-label { color: var(--ink-soft); font-weight: 400; }
+.studio-app .graph-node--shadow:hover { border-color: var(--mist); background: transparent; }
+.studio-app .graph-node--shadow.is-selected { border-style: dashed; border-color: var(--ink-soft); background: transparent; }
+.shadow-variable-list { max-height: 18rem; overflow-y: auto; margin: 0; padding: 0; list-style: none; border: 1px solid var(--mist); border-radius: 8px; }
+.shadow-variable-option { display: flex; width: 100%; align-items: baseline; justify-content: space-between; gap: 12px; padding: 8px 12px; border: 0; background: transparent; text-align: left; cursor: pointer; transition: background-color 120ms ease; }
+.shadow-variable-option:hover, .shadow-variable-option:focus-visible { background: #f2f2f2; }
+.shadow-variable-option:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.shadow-variable-option-name { color: var(--ink-soft); font-family: var(--font-utility), monospace; font-size: 13px; }
+.shadow-variable-option-kind { color: var(--ink-soft); font-size: 12px; }
+.shadow-variable-empty { margin: 0; font-size: 13px; color: var(--ink-soft); }
+@media (prefers-reduced-motion: reduce) { .shadow-variable-option { transition: none; } }

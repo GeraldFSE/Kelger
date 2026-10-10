@@ -7,23 +7,22 @@ import { simulate } from "./simulation";
 
 /**
  * Vensim PLE 10.4 Sensitivity2All on the deer model (variable of interest:
- * deer, ±10 % on every constant), as printed in its Tornado graph. Vensim's
- * "difference in variance" bars are var(run) − var(base) − mean(base); the
- * expected values below are var(run) − var(base), i.e. Vensim's numbers plus
- * the base mean (1153.99).
+ * deer, ±10 % on every constant), as printed in its Tornado graph. The
+ * "difference in variance" values are Vensim's own: var(run) − var(base) −
+ * mean(base), with a base mean of 1153.99.
  */
 const VENSIM = {
   "birth_fraction": {
-    minus: { mad: 184.62, sse: 1.31937e6, variance: -108309 + 1153.99, payoffIntegrated: -15.9984, payoffFinal: -5.00001 },
-    plus: { mad: 356.238, sse: 4.71665e6, variance: 493285 + 1153.99, payoffIntegrated: 30.8701, payoffFinal: 54.8633 },
+    minus: { mad: 184.62, sse: 1.31937e6, variance: -108309, payoffIntegrated: -15.9984, payoffFinal: -5.00001 },
+    plus: { mad: 356.238, sse: 4.71665e6, variance: 493285, payoffIntegrated: 30.8701, payoffFinal: 54.8633 },
   },
   "normal_death_fraction": {
-    minus: { mad: 247.502, sse: 2.85253e6, variance: 402945 + 1153.99, payoffIntegrated: 21.4476, payoffFinal: 47.4094 },
-    plus: { mad: 92.8487, sse: 298892, variance: -71594.4 + 1153.99, payoffIntegrated: -8.0459, payoffFinal: -4.54546 },
+    minus: { mad: 247.502, sse: 2.85253e6, variance: 402945, payoffIntegrated: 21.4476, payoffFinal: 47.4094 },
+    plus: { mad: 92.8487, sse: 298892, variance: -71594.4, payoffIntegrated: -8.0459, payoffFinal: -4.54546 },
   },
   "carrying_capacity": {
-    minus: { mad: 81.769, sse: 308933, variance: -120653 + 1153.99, payoffIntegrated: -7.08577, payoffFinal: -10 },
-    plus: { mad: 78.6897, sse: 297280, variance: 131211 + 1153.99, payoffIntegrated: 6.81894, payoffFinal: 10 },
+    minus: { mad: 81.769, sse: 308933, variance: -120653, payoffIntegrated: -7.08577, payoffFinal: -10 },
+    plus: { mad: 78.6897, sse: 297280, variance: 131211, payoffIntegrated: 6.81894, payoffFinal: 10 },
   },
 };
 

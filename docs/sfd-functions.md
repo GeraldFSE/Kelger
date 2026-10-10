@@ -204,15 +204,16 @@ depend on:
 | --- | --- |
 | Mean absolute deviation | mean of \|run − base\| |
 | Sum of squares error | Σ (run − base)² |
-| Difference in variance | var(run) − var(base), population variance |
+| Difference in variance | var(run) − var(base) − mean(base), population variance (Vensim's definition) |
 | Payoff percentage (integrated) | (Σ run / Σ base − 1) × 100 |
 | Payoff percentage (calculated at FINAL TIME) | (run(FINAL) / base(FINAL) − 1) × 100 |
 
 `src/lib/sensitivity.test.ts` pins all five against Vensim PLE 10.4's Tornado
 graph for the deer course model (variable of interest `deer`), which they
-match to Vensim's printed digits — except that Vensim's "difference in
-variance" bars equal var(run) − var(base) − mean(base); the extra term has no
-statistical meaning, so the Studio reports var(run) − var(base). A constant
+match to Vensim's printed digits, and `src/lib/vensim-reference.test.ts` does
+the same for Thu Flu (`INFECTED`). "Difference in variance" follows Vensim
+exactly, including its − mean(base) term, so a constant with no effect shows a
+bar of −mean(base) in that display rather than zero. A constant
 whose value is 0 cannot be nudged by a percentage and appears with unchanged
 runs; a perturbed run that fails shows its error in place of the bar. The
 tornado is marked stale when the model or time bounds change after it was
@@ -277,13 +278,31 @@ before time bounds existed infer the model time unit from their own units.
 - Kilograms and grams are never converted. Time units are scaled only at two
   places (see below); inside one equation all operands must share a time unit.
 - Missing units produce incomplete-check warnings, preserving legacy models.
-- Bare numeric literals take contextual units. For stronger auditing, declare
-  named parameters with units; a passing check cannot validate unlabelled data.
-- Only two unit problems block a run: a unit string that cannot be parsed,
-  and a flow whose units do not match the stock it changes (stock units per
-  time). Units inside equations (a variable adding `people` to `dollars`, or
-  a variable whose units differ from the stocks and flows around it) are
-  reported as warnings and never stop a simulation.
+- The check follows Vensim PLE 10.4.0's Model > Units Check, pinned by
+  `src/lib/dimensions.test.ts` against `__fixtures__/vensim/units-check-{1,2}.mdl`
+  and Thu Flu:
+  - A bare number takes its context's units in a sum or comparison
+    (`Population + 5` is people) but is dimensionless in a product or quotient:
+    `10 * (1 - Effect)` is dmnl, `Stock / 0.3` keeps the stock's units. Declare
+    a named constant with units (`Normal contacts = 10`, contacts/month).
+  - Unit names are exact apart from case: `Contact` is not `Contacts`, `Month`
+    is not `Months`, `People` equals `people`. `1`, `dmnl` and `dimensionless`
+    are dimensionless. Units may use `*`, `/`, integer `^` powers and
+    parentheses (`people/(month*contact)`).
+  - A lookup that reads a dimensioned input (`WITH LOOKUP(Time, …)`) is a
+    warning, as in Vensim; it does not stop the run.
+- Every equation is checked the way units are derived by hand: multiply and
+  divide the inputs' units, then compare with the declared units. For Thu Flu,
+  `Infection rate = SUSCEPTIBLE × Average contacts × Probability ×
+  Transmission` gives people × contacts/month × dmnl × 1/contacts =
+  people/month, and `INFECTED / Total Population` gives dmnl.
+- A unit mismatch blocks the run as a `units_invalid` error (Vensim only
+  reports it; Kelger stops so learners fix it first): an unparseable unit
+  string, a flow whose units do not match its stock (stock units per time),
+  operands that cannot be added or compared (`people + dollar`), or an
+  equation whose derived units differ from the declared units (“the equation
+  works out to dmnl, but the units are People”). Missing units remain
+  warnings so legacy models still run.
 
 ### Time-unit scaling
 
@@ -385,7 +404,10 @@ single precision, so short runs agree to about 5e-6 relative and the
 change (deer, `birth fraction` 0.6) reproduces Vensim's run of the edited
 constant. The Vensim installation used had no builtin function library, so
 `MIN` and `STEP` were run in Vensim as on-grid-equivalent lookups; the engine
-runs the original equations. `bank balance.mdl` (undefined `spending`) and
+runs the original equations. `thu-flu.mdl` (STEP, WITH LOOKUP on Time, two opposing flows between the same stocks) is
+pinned against Vensim PLE for Simulate, a SyntheSim slider run (Recovery duration 0.82609)
+and all Sensitivity2All displays on INFECTED; Vensim ran it with the STEP written as an
+on-grid-equivalent lookup. `bank balance.mdl` (undefined `spending`) and
 `test.mdl` (no equations) cannot run in either tool.
 
 References: https://github.com/SDXorg/test-models,

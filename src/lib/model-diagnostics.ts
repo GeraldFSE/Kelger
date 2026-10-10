@@ -1,6 +1,7 @@
 import { canCreateFlowConnection, flowStockIds, isArrowIntoFlow, isPhysicalFlowConnection, type GraphEdge, type GraphNode } from "@/lib/demo-model";
 import { checkExpression, normalizeIdentifier, type SimulationIssue } from "@/lib/simulation";
 import { checkModelDimensions } from "@/lib/dimensions";
+import { resolveShadows, shadowIssues } from "@/lib/shadow-variables";
 
 /**
  * Structured, ID-bearing diagnostics for a model. These feed three surfaces:
@@ -39,6 +40,9 @@ export type DiagnosticCode =
   | "loop_without_cycle"
   | "simulation_error"
   | "units_invalid"
+  | "shadow_missing_original"
+  | "shadow_has_input"
+  | "shadow_unused"
   | `task:${string}`;
 
 export type Diagnostic = {
@@ -117,7 +121,7 @@ export function severityRank(severity: DiagnosticSeverity) {
 }
 
 /** Findings that only say "this is unattached" or "this is unused" are the vaguest starting points for guidance. */
-const VAGUE_CODES = new Set<DiagnosticCode>(["node_disconnected", "delay_unused", "loop_without_cycle", "flow_node_disconnected"]);
+const VAGUE_CODES = new Set<DiagnosticCode>(["node_disconnected", "delay_unused", "loop_without_cycle", "flow_node_disconnected", "shadow_unused"]);
 
 /**
  * Within one severity, task-key findings come first (they describe the piece
@@ -140,8 +144,10 @@ export function sortDiagnostics(diagnostics: Diagnostic[]) {
  * runnable stock-and-flow model are gated on the presence of a stock so a
  * pure causal loop diagram is not flooded with simulation warnings.
  */
-export function diagnoseModel(nodes: GraphNode[], edges: GraphEdge[]): Diagnostic[] {
-  const diagnostics: Diagnostic[] = [];
+export function diagnoseModel(drawnNodes: GraphNode[], drawnEdges: GraphEdge[]): Diagnostic[] {
+  // Shadow problems are judged on the drawing; every other rule sees arrows from a shadow as arrows from its original.
+  const diagnostics: Diagnostic[] = shadowIssues(drawnNodes, drawnEdges);
+  const { nodes, edges } = resolveShadows(drawnNodes, drawnEdges);
   const nodeMap = new Map(nodes.map((node) => [node.id, node]));
   const stocks = nodes.filter((node) => node.kind === "stock");
   const isSfd = stocks.length > 0;

@@ -126,7 +126,7 @@ export function modelSummary(nodes: GraphNode[], edges: GraphEdge[]) {
 export function guideContext(request: GuideRequest, diagnostics: Diagnostic[]) {
   const contextNodeIds = (request.contextNodeIds ?? []).filter((id) => request.nodes.some((node) => node.id === id)).slice(0, 8);
   const prioritizedNodes = [...request.nodes.filter((node) => contextNodeIds.includes(node.id)), ...request.nodes.filter((node) => !contextNodeIds.includes(node.id))];
-  const nodes = prioritizedNodes.slice(0, 80).map((node) => compact({ id: node.id, label: node.label, kind: node.kind, equation: node.equation, initialValue: node.initialValue, value: node.value, units: node.units, note: nodeDetail(node.detail) }));
+  const nodes = prioritizedNodes.slice(0, 80).map((node) => compact({ id: node.id, label: node.label, kind: node.kind, equation: node.equation, initialValue: node.initialValue, value: node.value, units: node.units, shadowOf: node.shadowOf, note: nodeDetail(node.detail) }));
   const links = request.edges.slice(0, 160).map((edge) => compact({ id: edge.id, from: edge.from, to: edge.to, kind: edge.kind, polarity: edge.polarity, label: edge.label, equation: edge.equation, units: edge.units }));
   return {
     diagramMode: inferDiagramMode(request.nodes, request.edges),
