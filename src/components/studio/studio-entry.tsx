@@ -20,6 +20,7 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, Di
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import type { GraphNode } from "@/lib/demo-model";
+import { seedLocalSampleProjects } from "@/lib/sample-projects";
 import { deleteLocalSession, listLocalSessions, rememberLocalSession, setLocalSessionPrivacy, writeLocalModelSettings, type LocalSession } from "@/lib/session-registry";
 
 function createProjectId() {
@@ -192,9 +193,13 @@ export function StudioEntry() {
   }
 
   useEffect(() => {
-    const frame = window.requestAnimationFrame(() => setSessions(listLocalSessions()));
+    const frame = window.requestAnimationFrame(() => {
+      // Local-only mode opens with Thu Flu, the Vensim reference model, the first time on this browser.
+      if (!backendEnabled) seedLocalSampleProjects(undefined, user ? { id: user.id, name: user.name, email: user.email, avatar: user.avatar, color: user.color } : undefined);
+      setSessions(listLocalSessions());
+    });
     return () => window.cancelAnimationFrame(frame);
-  }, []);
+  }, [backendEnabled, user]);
 
   function openCreateProject() {
     setProjectTitle("");
