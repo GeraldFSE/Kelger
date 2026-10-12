@@ -25,4 +25,20 @@ describe("centring a model on the canvas", () => {
     const nodes = [{ x: CANVAS_CENTER.x - 100, y: CANVAS_CENTER.y }, { x: CANVAS_CENTER.x + 100, y: CANVAS_CENTER.y }];
     expect(centerModelOnCanvas(nodes)).toBe(nodes);
   });
+
+  it("centres a single node on the nearest grid point", () => {
+    expect(centerModelOnCanvas([{ x: 13, y: 7 }])).toEqual([{ x: 13 + Math.round((CANVAS_CENTER.x - 13) / GRID_SIZE) * GRID_SIZE, y: 7 + Math.round((CANVAS_CENTER.y - 7) / GRID_SIZE) * GRID_SIZE }]);
+  });
+
+  it("keeps every other node field and never mutates the input", () => {
+    const nodes = [{ id: "loop", kind: "loop", x: 100, y: 100, loopSize: 64, label: "R1" }, { id: "s", kind: "stock", x: 300, y: 260, label: "S" }];
+    const before = JSON.parse(JSON.stringify(nodes));
+    const centred = centerModelOnCanvas(nodes);
+    expect(nodes).toEqual(before);
+    expect(centred.map(({ x: _x, y: _y, ...rest }) => rest)).toEqual(before.map(({ x: _x, y: _y, ...rest }: Record<string, unknown>) => rest));
+  });
+
+  it("uses the box around the nodes, not their average", () => {
+    expect(getModelCenter([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 0 }, { x: 100, y: 40 }])).toEqual({ x: 50, y: 20 });
+  });
 });

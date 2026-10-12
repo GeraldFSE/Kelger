@@ -34,7 +34,7 @@ function publishPresenceProfile(user: AuthUser | null) {
 /** Shown wherever an account action is attempted without the InsForge variables. */
 export const BACKEND_MISSING_ERROR = "Accounts are unavailable: this deployment has no backend configured.";
 
-function AuthProvider({ children }: { children: React.ReactNode }) {
+export function AuthProvider({ children }: { children: React.ReactNode }) {
   const backendEnabled = hasInsForgeConfig();
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);

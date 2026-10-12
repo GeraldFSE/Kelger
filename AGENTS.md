@@ -95,7 +95,7 @@ The existing `client/` and `server/` tree is migration reference material until 
 - Make the smallest coherent change and keep domain behavior separate from visual refactors.
 - Use `apply_patch` for local edits.
 - Prefer focused tests for graph operations, collaboration reconciliation, validation, and simulation. Add a regression test for every corrected bug.
-- Tests use Vitest (`vitest.config.ts`, Node environment, `@/` alias). Place them beside the module as `src/**/*.test.ts` and keep them framework-free: test `src/lib` domain logic directly rather than rendering components.
+- Tests use Vitest (`vitest.config.ts`, Node environment, `@/` alias). Place them beside the module. Unit tests are `src/**/*.test.ts` and stay framework-free: test `src/lib` domain logic directly. Integration tests that need React (hooks, components, the auth provider) are `src/**/*.test.tsx`, start with `// @vitest-environment jsdom`, and use Testing Library; stub only the network edge (`@/lib/cloud-projects`, `@/app/actions/auth`, `@/lib/insforge`) so the real save buffer, encoding and validation run.
 - The toolchain is pnpm via Corepack (`corepack enable && pnpm install`). `pnpm-workspace.yaml` allowlists the only postinstall scripts permitted to run (`esbuild` for Vitest); add to it deliberately rather than approving builds ad hoc.
 - Run the relevant checks before handoff. The target scripts are:
 

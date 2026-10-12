@@ -79,7 +79,7 @@ pnpm test
 pnpm build
 ```
 
-`pnpm test` runs Vitest over `src/**/*.test.ts`; domain modules in `src/lib` (simulation, diagnostics, guide contract, prompt builder, leak check, trace) are tested directly without a browser, and the guide route is covered end to end with a mocked provider.
+`pnpm test` runs Vitest over `src/**/*.test.ts` and `src/**/*.test.tsx`. Domain modules in `src/lib` (simulation, diagnostics, guide contract, prompt builder, leak check, trace, canvas centring, model files) are unit-tested directly without a browser; the guide route is covered end to end with a mocked provider. Integration tests in jsdom with Testing Library cover the cloud sync hook, the InsForge-only auth provider and sign-in page, the project loader, the TIME STEP field and the fixed-scale minimap, with only the InsForge network calls stubbed.
 
 ## Documentation
 
