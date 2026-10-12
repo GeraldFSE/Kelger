@@ -158,3 +158,16 @@ saves containing a `<Time>`-style shadow node failed with
 migrations are applied to the linked Kelger backend.
 `insforge config apply` was also run so the live auth settings match
 `insforge.toml` (email verification off).
+
+## Production deployment (2026-10-12)
+
+Deployed to InsForge hosting (Vercel-backed) with
+`npx -y @insforge/cli deployments deploy .` from the repo root:
+**https://f6xawdxq.insforge.site** (deployment `a6d317e3`, commit `f7cc2d8`).
+Persistent deployment env vars are `NEXT_PUBLIC_INSFORGE_URL` and
+`NEXT_PUBLIC_INSFORGE_ANON_KEY` (project `kelger`); no AI provider keys are
+set, so the guide route has no provider until `ASSISTANT_FEATURE_ENABLED` is
+released and a key is added with `deployments env set`. Checked live: `/`
+renders, `/studio` redirects to `/sign-in`, and the sign-in form is backed by
+InsForge (no "backend not configured" notice). Signed-in flows were not
+exercised against production.
