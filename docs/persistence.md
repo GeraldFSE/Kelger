@@ -1,6 +1,6 @@
 # Scalable model persistence
 
-The Studio's model is a bounded graph, but its persistence contract must not depend on rewriting a whole graph for every edit. Cloud projects use normalized InsForge rows and small, idempotent operations. A versioned `localStorage` draft and `BroadcastChannel` remain the local fallback.
+The Studio's model is a bounded graph, but its persistence contract must not depend on rewriting a whole graph for every edit. Cloud projects use normalized InsForge rows and small, idempotent operations. A versioned `localStorage` copy is kept per project as a recovery draft (export it if a save fails); there is no local-only project mode.
 
 ## Cloud save scheduling
 

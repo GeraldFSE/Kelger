@@ -27,5 +27,5 @@ export function useAssistanceStatus() {
     const stop = watchCloud("nodal:assistance", "assistance_changed", () => void read(), setLive);
     return () => { active = false; stop(); };
   }, [backendEnabled, user?.id, refreshKey, user]);
-  return { enabled: !backendEnabled || (!!user && !error && status?.enabled === true), paused: status?.enabled === false, checking: backendEnabled && !status && !error, status, error, live, refresh };
+  return { enabled: backendEnabled && !!user && !error && status?.enabled === true, paused: status?.enabled === false, checking: backendEnabled && !status && !error, status, error, live, refresh };
 }

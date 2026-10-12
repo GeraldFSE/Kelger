@@ -19,7 +19,7 @@ flowchart LR
     Merge --> Canvas[All clients render the same graph]
 ```
 
-The local transport makes the feature testable without backend credentials, but the product UI still requires a signed-in identity. Without InsForge, the sign-in screen creates a lightweight email/password local account, stores only a browser-side password hash in `localStorage`, and keeps the account available after logout; this is only a prototype access gate, not production authentication. It works across tabs on the same origin and keeps the latest snapshot in `localStorage` under the project ID. A new tab asks its peers for the latest snapshot before it begins editing. Cross-device participants open the shared project link directly.
+Every project is an InsForge cloud project and every participant signs in with an InsForge account; the browser-local account (and with it the no-backend mode) was removed on 2026-10-12. Old `morrow:*` account keys may remain in a browser's `localStorage` but are no longer read. The same-origin `BroadcastChannel` still carries presence between tabs, and the latest snapshot is still cached in `localStorage` under the project ID as a recovery copy. Cross-device participants open the shared project link directly.
 
 Display name, Fluent avatar, and cursor color are profile properties. They are loaded into the presence payload when a project opens and can only be changed from `/profile`; the editor avatar stack is informational and has no edit action. The current collaborator is labelled `(you)` in the hover name tag.
 

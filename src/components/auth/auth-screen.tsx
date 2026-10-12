@@ -4,7 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
-import { useAuth } from "@/app/providers";
+import { BACKEND_MISSING_ERROR, useAuth } from "@/app/providers";
 import { BrandMark } from "@/components/brand-mark";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -96,10 +96,15 @@ export function AuthScreen() {
 
       <section className="auth-main" id="main-content">
         <div className="auth-card">
-          <p className="eyebrow">{backendEnabled ? "Account access" : "Local access"}</p>
+          <p className="eyebrow">Account access</p>
           <h1>{mode === "sign-in" ? "Sign in" : "Create an account"}</h1>
           <p className="auth-copy">{mode === "sign-in" ? "Sign in to continue to your projects." : "Create an account to start modelling."}</p>
 
+          {!backendEnabled ? (
+            <Alert variant="destructive" className="border-destructive/40" role="alert">
+              <AlertDescription className="text-red-600">{BACKEND_MISSING_ERROR} Set NEXT_PUBLIC_INSFORGE_URL and NEXT_PUBLIC_INSFORGE_ANON_KEY, then restart the app.</AlertDescription>
+            </Alert>
+          ) : <>
           <div className="auth-mode" role="group" aria-label="Account access mode">
             <Button type="button" size="sm" variant={mode === "sign-in" ? "dark" : "secondary"} disabled={submitting} onClick={() => { setMode("sign-in"); setError(null); setMessage(null); setInvalidField(null); }} aria-pressed={mode === "sign-in"}>Sign in</Button>
             <Button type="button" size="sm" variant={mode === "sign-up" ? "dark" : "secondary"} disabled={submitting} onClick={() => { setMode("sign-up"); setError(null); setMessage(null); setInvalidField(null); }} aria-pressed={mode === "sign-up"}>Create account</Button>
@@ -129,6 +134,7 @@ export function AuthScreen() {
               {submitting ? "Working…" : mode === "sign-in" ? "Sign in" : "Create account"}
             </Button>
           </form>
+          </>}
         </div>
       </section>
     </main>

@@ -10,8 +10,6 @@ import { PresenceAvatarGlyph } from "@/components/presence-avatar";
 import { UserMenu } from "@/components/site-nav";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { getPasswordValidationError, PASSWORD_REQUIREMENTS } from "@/lib/auth-validation";
-import { hashLocalPassword, readLocalCredential, writeLocalCredential } from "@/lib/auth";
 import { getPresenceTextColor, presenceAvatars, presenceColors, type PresenceAvatarId } from "@/lib/presence";
 
 function CursorPreview({ name, color }: { name: string; color: string }) {
@@ -33,10 +31,7 @@ function CursorPreview({ name, color }: { name: string; color: string }) {
 }
 
 export function AccountSettings() {
-  const { user, backendEnabled, signOut, updateProfile } = useAuth();
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
+  const { user, signOut, updateProfile } = useAuth();
   const [name, setName] = useState(user?.name ?? "");
   const [avatar, setAvatar] = useState<PresenceAvatarId>(user?.avatar ?? "person");
   const [color, setColor] = useState(user?.color ?? presenceColors[0]);
@@ -54,47 +49,6 @@ export function AccountSettings() {
   const hasPresenceChanges = name.trim() !== accountUser.name.trim()
     || avatar !== (accountUser.avatar ?? "person")
     || color.toLowerCase() !== (accountUser.color ?? presenceColors[0]).toLowerCase();
-
-  async function handleLocalPasswordChange(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setMessage(null);
-    setError(null);
-
-    if (!currentPassword) {
-      setError("Enter your current password.");
-      return;
-    }
-    const passwordError = getPasswordValidationError(newPassword);
-    if (passwordError) {
-      setError(passwordError);
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      setError("The new passwords do not match.");
-      return;
-    }
-
-    setSaving(true);
-    const credential = readLocalCredential();
-    const currentHash = await hashLocalPassword(currentPassword);
-    const nextHash = await hashLocalPassword(newPassword);
-    if (!credential || credential.userId !== accountUser!.id || !currentHash || credential.passwordHash !== currentHash) {
-      setSaving(false);
-      setError("Your current password is incorrect.");
-      return;
-    }
-    if (!nextHash) {
-      setSaving(false);
-      setError("This browser cannot securely update the local password.");
-      return;
-    }
-    writeLocalCredential({ userId: accountUser!.id, email: accountUser!.email, passwordHash: nextHash });
-    setCurrentPassword("");
-    setNewPassword("");
-    setConfirmPassword("");
-    setSaving(false);
-    setMessage("Password updated on this device.");
-  }
 
   async function handleResetEmail() {
     setMessage(null);
@@ -173,7 +127,7 @@ export function AccountSettings() {
                 <h2>Sign-in details</h2>
                 <p>Your email is used to access your account.</p>
               </div>
-              <span className="account-mode-label">{backendEnabled ? "InsForge" : "This device"}</span>
+              <span className="account-mode-label">InsForge</span>
             </div>
             <div className="account-detail-row">
               <span>Email</span>
@@ -181,7 +135,7 @@ export function AccountSettings() {
             </div>
             <div className="account-detail-row">
               <span>Account type</span>
-              <strong>{backendEnabled ? "Online account" : "Offline account"}</strong>
+              <strong>Online account</strong>
             </div>
           </div>
 
@@ -247,34 +201,13 @@ export function AccountSettings() {
             <div className="account-section-heading">
               <div>
                 <h2>Password</h2>
-                <p>{backendEnabled ? "Request a secure reset link by email." : "Change the password stored on this device."}</p>
+                <p>Request a secure reset link by email.</p>
               </div>
             </div>
 
-            {backendEnabled ? (
-              <Button type="button" variant="secondary" onClick={() => void handleResetEmail()} disabled={saving}>
-                {saving ? "Sending…" : "Email me a reset link"}
-              </Button>
-            ) : (
-              <form className="account-password-form" onSubmit={(event) => void handleLocalPasswordChange(event)}>
-                <div className="account-field">
-                  <label htmlFor="current-password">Current password</label>
-                  <Input id="current-password" type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} required />
-                </div>
-                <div className="account-field">
-                  <label htmlFor="new-password">New password</label>
-                  <Input id="new-password" type="password" autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} minLength={8} required aria-describedby="account-password-requirements" />
-                  <ul className="password-requirements" id="account-password-requirements">
-                    {PASSWORD_REQUIREMENTS.map((requirement) => <li className={requirement.test(newPassword) ? "is-valid" : ""} key={requirement.id}><span aria-hidden="true" />{requirement.label}</li>)}
-                  </ul>
-                </div>
-                <div className="account-field">
-                  <label htmlFor="confirm-password">Confirm new password</label>
-                  <Input id="confirm-password" type="password" autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} minLength={8} required />
-                </div>
-                <Button type="submit" variant="dark" disabled={saving}>{saving ? "Saving…" : "Update password"}</Button>
-              </form>
-            )}
+            <Button type="button" variant="secondary" onClick={() => void handleResetEmail()} disabled={saving}>
+              {saving ? "Sending…" : "Email me a reset link"}
+            </Button>
           </div>
 
           {error ? <p className="account-message account-message--error" role="alert">{error}</p> : null}

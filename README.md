@@ -34,7 +34,7 @@ pnpm install
 pnpm dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000), sign in, and create a project. Without InsForge, the prototype uses a browser-local email/password account and same-origin collaboration. This is a development access gate, not production authentication.
+Set `NEXT_PUBLIC_INSFORGE_URL` and `NEXT_PUBLIC_INSFORGE_ANON_KEY` in `.env.local` (see `.env.example`), then open [http://localhost:3000](http://localhost:3000), sign in, and create a project. InsForge is required: accounts and projects live there, and without those variables the sign-in page explains that no backend is configured. There is no browser-local account.
 
 ### Integrated AI provider
 

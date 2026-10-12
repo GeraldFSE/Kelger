@@ -39,8 +39,8 @@ registers and verifies the requested email. Platform login is not an app account
 
 ## Try it
 
-1. Open `/studio` and create/verify an app account. Existing device-only logins
-   are not migrated. The verified allowlisted account is provisioned as admin
+1. Open `/studio` and create/verify an app account. Device-only logins were
+   removed on 2026-10-12 and are not migrated. The verified allowlisted account is provisioned as admin
    when the app checks `studio_identity`; no manual role edit is needed.
 2. Create a private project, add nodes/flows, wait for Saved, then reload.
    Equations and units must survive. Clear a unit/equation and reload again.

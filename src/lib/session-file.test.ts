@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import thuFluFile from "../../thu-flu-sfd.json";
-import { THU_FLU_SETTINGS } from "@/lib/sample-projects";
 import { createSessionFile, modelImportContent, parseSessionFile } from "@/lib/session-file";
 
 describe("model imports into an existing project", () => {
@@ -50,9 +49,9 @@ describe("model settings in model files", () => {
     expect(modelImportContent("My project", parsed.value)).not.toHaveProperty("modelSettings");
   });
 
-  it("ships the Thu Flu sample file with the sample's time bounds", () => {
+  it("ships the Thu Flu sample file with Vensim's time bounds for it", () => {
     const parsed = parseSessionFile(thuFluFile);
     if (!parsed.ok) throw new Error(parsed.error);
-    expect(parsed.value.modelSettings).toEqual(THU_FLU_SETTINGS);
+    expect(parsed.value.modelSettings).toEqual(settings);
   });
 });
