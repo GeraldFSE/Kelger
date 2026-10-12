@@ -100,3 +100,20 @@ id). It replaces the node foreign key on `studio_edges.to_node_id` with a
 validation trigger (node or flow edge in the same project) and a cascade that
 deletes arrows into a deleted flow. Until it is applied, such arrows are
 rejected by the backend on save. Not yet applied to the hosted `nodal` project.
+
+## Replacement instance `kelger` (2026-10-12)
+
+A fresh InsForge project, `kelger` (ap-southeast,
+`https://f6xawdxq.ap-southeast.insforge.app`), was created in a separate
+account and linked to this directory; `.insforge/` and `.env.local` stay
+untracked. All eight migrations through `20261010120000_shadow-variables.sql`
+were applied in order with `insforge db migrations up --all`. Verified: ten
+`studio_*` tables with RLS enabled, nineteen `studio_*` functions, realtime
+channels `studio:%`, `nodal:admin` and `nodal:assistance`, `authenticated`
+holds only SELECT on the tables, and `anon` cannot execute
+`studio_is_admin` or `studio_create_project`.
+
+It starts empty: no accounts, projects or outcomes were copied from `nodal`.
+The admin allowlist in `20260914171358_nodal-backend.sql` is unchanged, so only
+that verified email is provisioned as admin on this instance. Signed-in
+end-to-end checks have not been run against it yet.
