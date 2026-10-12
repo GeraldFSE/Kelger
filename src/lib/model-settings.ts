@@ -11,7 +11,7 @@ import { MAX_SAVED_POINTS, type SimulationSettings } from "@/lib/sim-model";
 export const TIME_UNITS = ["second", "minute", "hour", "day", "week", "month", "year"] as const;
 export type TimeUnit = (typeof TIME_UNITS)[number];
 
-/** Vensim offers TIME STEP as powers of two so every step lands on the grid exactly. */
+/** Suggested TIME STEP values: Vensim's powers of two land on the time grid exactly. Any positive step is accepted. */
 export const TIME_STEP_OPTIONS = [1, 0.5, 0.25, 0.125, 0.0625, 0.03125] as const;
 
 export type ModelSettings = {

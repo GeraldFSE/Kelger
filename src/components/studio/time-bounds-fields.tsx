@@ -5,8 +5,9 @@ import { TIME_STEP_OPTIONS, TIME_UNITS, type ModelSettingsDraft, type ModelSetti
 
 /**
  * Vensim-style "Time bounds": Units for Time, INITIAL TIME, FINAL TIME and a
- * power-of-two TIME STEP. Results are always saved every TIME STEP. Shared by
- * the Create project dialog and the Model settings dialog in the editor.
+ * typed TIME STEP (any positive number; Vensim's powers of two are offered as
+ * suggestions). Results are always saved every TIME STEP. Shared by the Create
+ * project dialog and the Model settings dialog in the editor.
  */
 export function TimeBoundsFields({ draft, errors, onChange }: { draft: ModelSettingsDraft; errors: Partial<Record<ModelSettingsField, string>>; onChange: (field: ModelSettingsField, value: string) => void }) {
   const updateSetting = onChange;
@@ -33,10 +34,11 @@ export function TimeBoundsFields({ draft, errors, onChange }: { draft: ModelSett
         </div>
         <div className="dialog-field">
           <label htmlFor="project-time-step">TIME STEP</label>
-          <select id="project-time-step" className="dialog-select" value={draft.timeStep} onChange={(event) => updateSetting("timeStep", event.target.value)} aria-invalid={Boolean(errors.timeStep)} aria-describedby={errors.timeStep ? "project-time-step-error" : undefined}>
-            {TIME_STEP_OPTIONS.map((option) => <option key={option} value={String(option)}>{option}</option>)}
-          </select>
-          {errors.timeStep ? <p className="dialog-field-error" id="project-time-step-error" role="alert">{errors.timeStep}</p> : null}
+          <Input id="project-time-step" type="number" inputMode="decimal" min="0" step="any" list="project-time-step-suggestions" value={draft.timeStep} onChange={(event) => updateSetting("timeStep", event.target.value)} aria-invalid={Boolean(errors.timeStep)} aria-describedby={errors.timeStep ? "project-time-step-error" : "project-time-step-help"} />
+          <datalist id="project-time-step-suggestions">
+            {TIME_STEP_OPTIONS.map((option) => <option key={option} value={String(option)} />)}
+          </datalist>
+          {errors.timeStep ? <p className="dialog-field-error" id="project-time-step-error" role="alert">{errors.timeStep}</p> : <span className="dialog-field-help" id="project-time-step-help">Any positive number. Powers of two (1, 0.5, 0.25…) land exactly on the time grid.</span>}
         </div>
       </div>
       <label className="dialog-checkbox">

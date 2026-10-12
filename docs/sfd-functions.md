@@ -54,7 +54,8 @@ are omitted use defaults. Settings never silently change to make a run valid.
 
 A project's time bounds are chosen when it is created — **Units for Time**
 (second … year), **INITIAL TIME**, **FINAL TIME** and **TIME STEP** (a
-power-of-two dropdown, 1 … 1/32, as in Vensim) — and can be changed later from
+typed positive number; Vensim's powers of two, 1 … 1/32, are offered as
+suggestions because they land exactly on the time grid) — and can be changed later from
 the studio menu (**Model settings…**, the same fields) or the Simulate panel. `src/lib/model-settings.ts` validates them (finite,
 `FINAL > INITIAL`, window a whole multiple of the step, at most 50 000
 steps) and converts them to `SimulationSettings` with `savePer = timeStep`.

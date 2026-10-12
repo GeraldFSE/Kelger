@@ -23,6 +23,16 @@ describe("model settings (time bounds)", () => {
     expect(!long.ok && long.errors.timeStep).toContain("Use a larger TIME STEP");
   });
 
+  it("accepts any typed positive TIME STEP that divides the window, despite floating-point rounding", () => {
+    for (const [finalTime, timeStep] of [["100", "0.1"], ["7", "0.7"], ["1", "0.2"], ["30", "3"], ["12", "0.3"]]) {
+      const result = validateModelSettings({ timeUnit: "day", initialTime: "0", finalTime, timeStep });
+      expect(result).toEqual({ ok: true, settings: { timeUnit: "day", initialTime: 0, finalTime: Number(finalTime), timeStep: Number(timeStep) } });
+    }
+    const uneven = validateModelSettings({ timeUnit: "day", initialTime: "0", finalTime: "10", timeStep: "0.3" });
+    expect(!uneven.ok && uneven.errors.finalTime).toContain("whole multiple of TIME STEP (0.3)");
+    for (const timeStep of ["-0.5", "", "0.1.2"]) expect(validateModelSettings({ timeUnit: "day", initialTime: "0", finalTime: "10", timeStep }).ok).toBe(false);
+  });
+
   it("parses stored JSON strictly and round-trips simulation settings", () => {
     expect(parseModelSettings({ timeUnit: "week", initialTime: 0, finalTime: 60, timeStep: 0.25 })).toEqual({ timeUnit: "week", initialTime: 0, finalTime: 60, timeStep: 0.25 });
     expect(parseModelSettings({ timeUnit: "week", initialTime: "0", finalTime: 60, timeStep: 0.25 })).toBeNull();
