@@ -117,3 +117,12 @@ It starts empty: no accounts, projects or outcomes were copied from `nodal`.
 The admin allowlist in `20260914171358_nodal-backend.sql` is unchanged, so only
 that verified email is provisioned as admin on this instance. Signed-in
 end-to-end checks have not been run against it yet.
+
+Fix (2026-10-12): on a fresh database the original node check is auto-named
+`studio_nodes_check`, so the shadow-variables migration left it in place and
+saves containing a `<Time>`-style shadow node failed with
+`violates check constraint "studio_nodes_check"`.
+`20261012120000_drop-legacy-node-check.sql` drops it when the replacement
+`studio_nodes_data_check` exists; it is a no-op on `nodal`. Applied to `kelger`.
+`insforge config apply` was also run so the live auth settings match
+`insforge.toml` (email verification off).
