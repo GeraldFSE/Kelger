@@ -28,7 +28,7 @@ import { Input } from "@/components/ui/input";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { CANVAS_HEIGHT, CANVAS_PADDING, CANVAS_WIDTH, snapCanvasPoint } from "@/lib/canvas";
+import { CANVAS_HEIGHT, CANVAS_PADDING, CANVAS_WIDTH, centerModelOnCanvas, snapCanvasPoint } from "@/lib/canvas";
 import { readAssistantHistory, writeAssistantHistory } from "@/lib/assistant-history";
 import { prepareGuideContextWithStatus, type ConversationMemory } from "@/lib/assistant-context";
 import { canCreateFlowConnection, isFlowConnectionEndpoint, isPhysicalFlowConnection, type GraphEdge, type GraphNode } from "@/lib/demo-model";
@@ -342,6 +342,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   const [interventionError, setInterventionError] = useState("");
   const [highlight, setHighlight] = useState<CanvasHighlight | null>(null);
   const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null);
+  const [centerRequest, setCenterRequest] = useState(0);
   const modelRef = useRef<{ nodes: GraphNode[]; edges: GraphEdge[] }>({ nodes: emptyNodes, edges: emptyEdges });
   const simulationTimerRef = useRef<number | null>(null);
   const interventionAbortRef = useRef<AbortController | null>(null);
@@ -748,7 +749,9 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
       }
       const hasCurrentModel = nodes.length > 0 || edges.length > 0;
       if (hasCurrentModel && !window.confirm(`Replace the current model with ${parsed.value.nodes.length} ${parsed.value.nodes.length === 1 ? "node" : "nodes"}?`)) return;
-      importSnapshot(parsed.value);
+      // Imported models open in the middle of the canvas, whatever corner they were drawn in.
+      importSnapshot({ ...parsed.value, nodes: centerModelOnCanvas(parsed.value.nodes) });
+      setCenterRequest((current) => current + 1);
       const importedSettings = parsed.value.modelSettings;
       if (importedSettings) {
         const settings = toSimulationSettings(importedSettings);
@@ -1701,7 +1704,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
         </aside>
 
         <section className="studio-canvas-shell" aria-label="Model editor">
-          <GraphCanvas onFlowEditStart={() => { setEdgeMenu(null); setPanelOpen(false); }} onFlowLabelSave={(id, label) => updateEdge(id, { label })} onEdgeCurveChange={handleEdgeCurveChange} synthesim={synthesim ? { overrides: synthesim.overrides, series: synthesim.result.series, onSlide: handleSlide, ranges: synthesim.ranges } : undefined} viewportBoundsRef={viewportBoundsRef} nodes={nodes} edges={edges} selectedId={selectedId} editingNodeId={editingNodeId} selectedEdgeId={selectedEdgeId} onSelect={handleNodeSelect} onNodeDoubleClick={startInlineNodeEdit} onNodeEditCancel={cancelInlineNodeEdit} onNodeLabelSave={saveNodeLabel} onLoopResize={(id, loopSize) => updateNode(id, { loopSize })} onCanvasClick={handleCanvasClick} onNodesMove={moveNodes} onNodeContextMenu={handleNodeContextMenu} onConnect={handleConnect} onEdgeSelect={openEdgeEditor} onEdgeContextMenu={(edgeId, position) => openEdgeEditor(edgeId, position, "context")} onNodesDelete={handleDeleteNodes} onEdgesDelete={handleDeleteEdges} cursors={cursors} onCursorMove={updateCursor} highlightedNodeIds={highlightedNodeIds} highlightedEdgeIds={highlightedEdgeIds} simulationNodeIds={simulationPlaybackFrame.nodeIds} simulationEdgeIds={simulationPlaybackFrame.edgeIds} errorNodeIds={assistantErrorNodeIds} errorEdgeIds={assistantErrorEdgeIds} focusRequest={focusRequest} onSelectedNodePositionChange={handleSelectedNodePositionChange} />
+          <GraphCanvas onFlowEditStart={() => { setEdgeMenu(null); setPanelOpen(false); }} onFlowLabelSave={(id, label) => updateEdge(id, { label })} onEdgeCurveChange={handleEdgeCurveChange} synthesim={synthesim ? { overrides: synthesim.overrides, series: synthesim.result.series, onSlide: handleSlide, ranges: synthesim.ranges } : undefined} viewportBoundsRef={viewportBoundsRef} nodes={nodes} edges={edges} selectedId={selectedId} editingNodeId={editingNodeId} selectedEdgeId={selectedEdgeId} onSelect={handleNodeSelect} onNodeDoubleClick={startInlineNodeEdit} onNodeEditCancel={cancelInlineNodeEdit} onNodeLabelSave={saveNodeLabel} onLoopResize={(id, loopSize) => updateNode(id, { loopSize })} onCanvasClick={handleCanvasClick} onNodesMove={moveNodes} onNodeContextMenu={handleNodeContextMenu} onConnect={handleConnect} onEdgeSelect={openEdgeEditor} onEdgeContextMenu={(edgeId, position) => openEdgeEditor(edgeId, position, "context")} onNodesDelete={handleDeleteNodes} onEdgesDelete={handleDeleteEdges} cursors={cursors} onCursorMove={updateCursor} highlightedNodeIds={highlightedNodeIds} highlightedEdgeIds={highlightedEdgeIds} simulationNodeIds={simulationPlaybackFrame.nodeIds} simulationEdgeIds={simulationPlaybackFrame.edgeIds} errorNodeIds={assistantErrorNodeIds} errorEdgeIds={assistantErrorEdgeIds} focusRequest={focusRequest} centerRequest={centerRequest} onSelectedNodePositionChange={handleSelectedNodePositionChange} />
           <div className="canvas-helper">{activeTool === "flow" ? "Flow mode: select a stock or cloud, then another stock or cloud." : activeTool === "link" ? "Causal link mode: select a source and target, then choose its polarity." : "Tip: drag the background to select an area; hold Space and drag to pan."}</div>
         </section>
 

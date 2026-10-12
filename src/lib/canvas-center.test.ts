@@ -1,0 +1,28 @@
+import { describe, expect, it } from "vitest";
+import thuFluFile from "../../thu-flu-sfd.json";
+import { CANVAS_CENTER, GRID_SIZE, centerModelOnCanvas, getModelCenter } from "./canvas";
+
+describe("centring a model on the canvas", () => {
+  it("uses the canvas centre for an empty model", () => {
+    expect(getModelCenter([])).toEqual(CANVAS_CENTER);
+    expect(centerModelOnCanvas([])).toEqual([]);
+  });
+
+  it("moves an imported top-left model to the middle without changing its layout", () => {
+    const nodes = thuFluFile.nodes.map(({ id, x, y }) => ({ id, x, y }));
+    const centred = centerModelOnCanvas(nodes);
+    const center = getModelCenter(centred);
+    expect(Math.abs(center.x - CANVAS_CENTER.x)).toBeLessThanOrEqual(GRID_SIZE / 2);
+    expect(Math.abs(center.y - CANVAS_CENTER.y)).toBeLessThanOrEqual(GRID_SIZE / 2);
+    const dx = centred[0].x - nodes[0].x;
+    const dy = centred[0].y - nodes[0].y;
+    expect(dx % GRID_SIZE).toBe(0);
+    expect(dy % GRID_SIZE).toBe(0);
+    centred.forEach((node, index) => expect({ x: node.x - nodes[index].x, y: node.y - nodes[index].y }).toEqual({ x: dx, y: dy }));
+  });
+
+  it("leaves a model that is already centred untouched", () => {
+    const nodes = [{ x: CANVAS_CENTER.x - 100, y: CANVAS_CENTER.y }, { x: CANVAS_CENTER.x + 100, y: CANVAS_CENTER.y }];
+    expect(centerModelOnCanvas(nodes)).toBe(nodes);
+  });
+});

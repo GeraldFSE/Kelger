@@ -75,7 +75,7 @@ copy always, and `studio_configure_project` for an editable cloud project, with
 a warning toast if the backend cannot store it. Files without `modelSettings`
 keep the destination's current time bounds. Settings never enter the
 `import_snapshot` graph operation. `thu-flu-sfd.json` carries the Thu Flu
-sample's bounds (`THU_FLU_SETTINGS`).
+sample's bounds (`THU_FLU_SETTINGS`). Import also moves the whole model to the middle of the canvas (`centerModelOnCanvas` in `src/lib/canvas.ts`: one grid-aligned offset, so loop sizes and arrow curves are unchanged) before the `import_snapshot`, and recentres the view.
 
 ## Enter equations
 

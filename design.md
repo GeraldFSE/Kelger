@@ -161,7 +161,8 @@ Canvas:
 - Snap node centers to the 24px grid.
 - Add new variables, stocks, clouds, and loops near the center of the current visible canvas, using nearby free space where available. Preserve the user's pan and zoom when adding an element.
 - Show thin dashed alignment and between-node measurement guides only while moving a node. Detect horizontal and vertical alignment across multiple nodes.
-- Show the minimap at bottom-right while the canvas is active or moving. It is a 3:2 box (150×100, 120×80 on small screens); pass that size to React Flow's `MiniMap` `style` so the map is scaled to the box, never cropped by CSS.
+- Show the minimap at bottom-right while the canvas is active or moving. It is a fixed-scale overview of the whole 5200×3400 canvas (`canvas-minimap.tsx`), not React Flow's auto-fitting `MiniMap`: shapes never move or resize as you pan or zoom, only the outlined view frame does. The box is 3:2 (150×100, 120×80 on small screens) and the SVG scales to it rather than being cropped.
+- A project opens centred on its model, or on the middle of the canvas when it is empty, so new nodes start there. Imports move the whole model (one grid-aligned offset) to the canvas centre and the view follows; exports save those centred positions.
 - Keep the zoom controls at bottom-left with four neutral icon buttons: plus, minus, center, fullscreen.
 
 ## Graph language

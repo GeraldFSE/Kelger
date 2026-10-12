@@ -58,3 +58,25 @@ export function getCanvasBoundarySides(point: { x: number; y: number }, size?: N
   if (point.x - halfWidth <= threshold) sides.push("left");
   return sides;
 }
+
+export const CANVAS_CENTER = { x: CANVAS_WIDTH / 2, y: CANVAS_HEIGHT / 2 };
+
+/** Middle of the box around the nodes' centres; the canvas centre for an empty model. */
+export function getModelCenter(nodes: ReadonlyArray<{ x: number; y: number }>) {
+  if (!nodes.length) return { ...CANVAS_CENTER };
+  const xs = nodes.map((node) => node.x);
+  const ys = nodes.map((node) => node.y);
+  return { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 };
+}
+
+/**
+ * Moves a whole model by one grid-aligned offset so it sits in the middle of the
+ * canvas. Relative layout (and so loop sizes and arrow curves) is unchanged.
+ */
+export function centerModelOnCanvas<T extends { x: number; y: number }>(nodes: T[]): T[] {
+  const center = getModelCenter(nodes);
+  const dx = Math.round((CANVAS_CENTER.x - center.x) / GRID_SIZE) * GRID_SIZE;
+  const dy = Math.round((CANVAS_CENTER.y - center.y) / GRID_SIZE) * GRID_SIZE;
+  if (!dx && !dy) return nodes;
+  return nodes.map((node) => ({ ...node, x: node.x + dx, y: node.y + dy }));
+}

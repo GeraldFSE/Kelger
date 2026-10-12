@@ -15,7 +15,6 @@ import {
   getStraightPath,
   Handle,
   MarkerType,
-  MiniMap,
   Position,
   ReactFlow,
   ReactFlowProvider,
@@ -36,7 +35,7 @@ import "@xyflow/react/dist/style.css";
 import { Focus, Maximize2, Minimize2, Minus, Plus } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 import { isPhysicalFlowConnection, MAX_ARROW_CURVE, type GraphEdge, type GraphNode } from "@/lib/demo-model";
-import { CANVAS_HEIGHT, CANVAS_WIDTH, GRID_SIZE, getCanvasBoundarySides, getPanBoundarySides, snapCanvasPoint, type CanvasBoundarySide } from "@/lib/canvas";
+import { CANVAS_HEIGHT, CANVAS_WIDTH, GRID_SIZE, getModelCenter, getCanvasBoundarySides, getPanBoundarySides, snapCanvasPoint, type CanvasBoundarySide } from "@/lib/canvas";
 import { getPresenceTextColor, type RemoteCursor } from "@/lib/collaborative-session";
 import { getNodeLayout } from "@/lib/node-layout";
 import { clampLoopSize, loopArrowGeometry, loopSizeFromDrag } from "@/lib/loop-marker";
@@ -46,6 +45,7 @@ import { arrowWithClearance, curveAfterDrag, polarityAnchor } from "@/lib/arrow-
 import { sparklinePoints, type SliderRange } from "@/lib/synthesim";
 import type { VisibleCanvasBounds } from "@/lib/node-placement";
 import { horizontalScrollDelta } from "@/lib/canvas-scroll";
+import { CanvasMiniMap } from "@/components/studio/canvas-minimap";
 
 type GraphCanvasProps = {
   viewportBoundsRef?: RefObject<(() => VisibleCanvasBounds | null) | null>;
@@ -80,6 +80,8 @@ type GraphCanvasProps = {
   errorEdgeIds?: string[];
   /** Changing `token` pans/zooms the viewport to fit the listed nodes. */
   focusRequest?: { nodeIds: string[]; token: number } | null;
+  /** Bumped to centre the view on the whole model (the canvas centre when empty), e.g. after an import. */
+  centerRequest?: number;
   onSelectedNodePositionChange?: (position: { x: number; y: number; width: number; height: number } | null) => void;
   /** A causal arrow's curvature handle was dragged. */
   onEdgeCurveChange?: (id: string, curve: number) => void;
@@ -408,8 +410,6 @@ function ValveNode({ width, height }: NodeProps<ValveFlowNode>) {
 }
 
 const nodeTypes = { system: SystemNode, valve: ValveNode };
-/** Matches the 3:2 minimap box in globals.css (150×100, 120×80 on small screens). */
-const MINIMAP_SIZE = { width: 150, height: 100 };
 
 type FlowPipeEdgeData = { isEditing?: boolean; name?: string; onRename?: (id: string, label?: string) => void; onStartRename?: (id: string) => void; layout?: ReturnType<typeof getFlowLayout>; connectionStyle?: GraphEdge["connectionStyle"]; label?: string; polarity?: GraphEdge["polarity"]; stroke?: string; strokeWidth?: number; errorHighlighted?: boolean };
 
@@ -586,8 +586,8 @@ export function GraphCanvas(props: GraphCanvasProps) {
   );
 }
 
-function GraphCanvasInner({ onFlowLabelSave, onFlowEditStart, synthesim, onEdgeCurveChange, viewportBoundsRef, nodes, edges, selectedId, onNodeDoubleClick, editingNodeId = "", onSelect, onNodeEditCancel, onNodeLabelSave, onLoopResize, onNodeLabelDraftChange, onCanvasClick, onNodesMove, onNodeContextMenu, onConnect, selectedEdgeId, onEdgeSelect, onEdgeContextMenu, onNodesDelete, onEdgesDelete, cursors = {}, onCursorMove, highlightedNodeIds = [], highlightedEdgeIds = [], simulationNodeIds = [], simulationEdgeIds = [], errorNodeIds = [], errorEdgeIds = [], focusRequest = null, onSelectedNodePositionChange }: GraphCanvasProps) {
-  const { fitView, getZoom, getViewport, screenToFlowPosition, zoomIn, zoomOut } = useReactFlow();
+function GraphCanvasInner({ onFlowLabelSave, onFlowEditStart, synthesim, onEdgeCurveChange, viewportBoundsRef, nodes, edges, selectedId, onNodeDoubleClick, editingNodeId = "", onSelect, onNodeEditCancel, onNodeLabelSave, onLoopResize, onNodeLabelDraftChange, onCanvasClick, onNodesMove, onNodeContextMenu, onConnect, selectedEdgeId, onEdgeSelect, onEdgeContextMenu, onNodesDelete, onEdgesDelete, cursors = {}, onCursorMove, highlightedNodeIds = [], highlightedEdgeIds = [], simulationNodeIds = [], simulationEdgeIds = [], errorNodeIds = [], errorEdgeIds = [], focusRequest = null, centerRequest = 0, onSelectedNodePositionChange }: GraphCanvasProps) {
+  const { fitView, getZoom, getViewport, screenToFlowPosition, setCenter, zoomIn, zoomOut } = useReactFlow();
   const canvasRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -652,6 +652,29 @@ function GraphCanvasInner({ onFlowLabelSave, onFlowEditStart, synthesim, onEdgeC
     if (zoomNoticeCheckTimerRef.current !== null) window.clearTimeout(zoomNoticeCheckTimerRef.current);
     if (selectedNodePositionTimerRef.current !== null) window.clearTimeout(selectedNodePositionTimerRef.current);
   }, []);
+
+  // Open on the model (or the middle of an empty canvas) instead of the top-left corner. The saved
+  // model lands a microtask after mount, so wait two frames and read the latest nodes then.
+  const latestNodesRef = useRef(nodes);
+  useEffect(() => { latestNodesRef.current = nodes; }, [nodes]);
+  useEffect(() => {
+    let second = 0;
+    const first = window.requestAnimationFrame(() => {
+      second = window.requestAnimationFrame(() => {
+        const center = getModelCenter(latestNodesRef.current);
+        void setCenter(center.x, center.y, { zoom: getZoom() });
+      });
+    });
+    return () => { window.cancelAnimationFrame(first); window.cancelAnimationFrame(second); };
+    // Once per mounted canvas; later centring goes through centerRequest.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (!centerRequest) return;
+    const center = getModelCenter(latestNodesRef.current);
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    void setCenter(center.x, center.y, { zoom: getZoom(), duration: reduceMotion ? 0 : 300 });
+  }, [centerRequest, getZoom, setCenter]);
 
   useEffect(() => {
     if (!focusRequest?.nodeIds.length) return;
@@ -1142,8 +1165,7 @@ function GraphCanvasInner({ onFlowLabelSave, onFlowEditStart, synthesim, onEdgeC
             {isFullscreen ? <Minimize2 aria-hidden="true" size={14} strokeWidth={1.65} /> : <Maximize2 aria-hidden="true" size={14} strokeWidth={1.65} />}
           </ControlButton>
         </Controls>
-        {/* React Flow scales the map from style width/height; CSS alone would crop its 200×150 default. */}
-        <MiniMap position="bottom-right" style={MINIMAP_SIZE} nodeColor="#777777" maskColor="rgba(245, 245, 245, .78)" />
+        <CanvasMiniMap nodes={nodes} edges={edges} />
         <ViewportPortal>
           {dragBoundaryHit ? <CanvasBoundary sides={dragBoundarySides} /> : null}
           {dragPreview ? <DragPreview nodes={nodes} nodeId={dragPreview.nodeId} position={{ x: dragPreview.x, y: dragPreview.y }} /> : null}

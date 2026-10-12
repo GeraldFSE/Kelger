@@ -1865,7 +1865,7 @@ button {
   width: 150px !important;
   height: 100px !important;
 }
-/* The map is drawn at MINIMAP_SIZE; scale it to the box so a smaller screen shrinks rather than crops it. */
+/* The overview's viewBox is the whole canvas; it scales to the box, so a smaller screen shrinks rather than crops it. */
 .studio-app .react-flow__minimap-svg {
   display: block;
   width: 100%;
@@ -1873,7 +1873,22 @@ button {
 }
 .studio-app .react-flow__minimap-node {
   fill: #878787;
-  stroke: #fff;
+  stroke: none;
+}
+/* Fixed-scale overview (canvas-minimap.tsx): lines and the view frame keep a 1px screen width. */
+.studio-app .canvas-minimap-flow,
+.studio-app .canvas-minimap-link {
+  stroke: #a6a6a6;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.studio-app .canvas-minimap-flow {
+  stroke: #878787;
+  stroke-width: 2;
+}
+.studio-app .canvas-minimap-view {
+  fill: none;
+  stroke: #1f1f1f;
   stroke-width: 1;
 }
 .studio-app .canvas-limit-notice {
