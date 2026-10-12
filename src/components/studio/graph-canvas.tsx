@@ -408,6 +408,8 @@ function ValveNode({ width, height }: NodeProps<ValveFlowNode>) {
 }
 
 const nodeTypes = { system: SystemNode, valve: ValveNode };
+/** Matches the 3:2 minimap box in globals.css (150×100, 120×80 on small screens). */
+const MINIMAP_SIZE = { width: 150, height: 100 };
 
 type FlowPipeEdgeData = { isEditing?: boolean; name?: string; onRename?: (id: string, label?: string) => void; onStartRename?: (id: string) => void; layout?: ReturnType<typeof getFlowLayout>; connectionStyle?: GraphEdge["connectionStyle"]; label?: string; polarity?: GraphEdge["polarity"]; stroke?: string; strokeWidth?: number; errorHighlighted?: boolean };
 
@@ -1140,7 +1142,8 @@ function GraphCanvasInner({ onFlowLabelSave, onFlowEditStart, synthesim, onEdgeC
             {isFullscreen ? <Minimize2 aria-hidden="true" size={14} strokeWidth={1.65} /> : <Maximize2 aria-hidden="true" size={14} strokeWidth={1.65} />}
           </ControlButton>
         </Controls>
-        <MiniMap position="bottom-right" nodeColor="#777777" maskColor="rgba(245, 245, 245, .78)" />
+        {/* React Flow scales the map from style width/height; CSS alone would crop its 200×150 default. */}
+        <MiniMap position="bottom-right" style={MINIMAP_SIZE} nodeColor="#777777" maskColor="rgba(245, 245, 245, .78)" />
         <ViewportPortal>
           {dragBoundaryHit ? <CanvasBoundary sides={dragBoundarySides} /> : null}
           {dragPreview ? <DragPreview nodes={nodes} nodeId={dragPreview.nodeId} position={{ x: dragPreview.x, y: dragPreview.y }} /> : null}
