@@ -609,7 +609,6 @@ button {
 .studio-session-library { margin-top: 3.25rem; }
 .studio-session-library-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; }
 .studio-session-library-heading h2 { margin-top: 0; font-family: var(--font-display), sans-serif; font-size: 1.75rem; font-weight: 580; letter-spacing: -.055em; }
-.studio-session-library-note { color: #949494; font-family: var(--font-utility), monospace; font-size: .58rem; letter-spacing: .08em; text-transform: uppercase; }
 .session-card-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; margin-top: 1.25rem; }
 .session-card { overflow: hidden; border: 1px solid var(--mist); border-radius: 16px; background: var(--panel); box-shadow: 0 5px 16px rgba(31,31,31,.045); transition: border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease; }
 .session-card:hover { border-color: rgba(148,148,148,.45); box-shadow: 0 13px 28px rgba(31,31,31,.09); transform: translateY(-2px); }
@@ -621,37 +620,15 @@ button {
 .session-preview-node { fill: #ffffff; stroke: #8e8e8e; stroke-width: 1.8; }
 .session-preview-node--stock { fill: #f7f7f7; stroke: #707070; stroke-width: 2.2; }
 .session-preview-node--flow { fill: #fafafa; stroke: #8e8e8e; }
-.session-preview-node--silhouette { fill: #ededed; stroke: #d3d3d3; stroke-width: 1.2; opacity: .9; }
 .session-preview text { fill: #353535; font-family: var(--font-interface), sans-serif; font-size: 13px; font-weight: 650; }
-.session-preview .session-preview-node-type { fill: #8e8e8e; font-family: var(--font-utility), monospace; font-size: 7px; font-weight: 500; letter-spacing: .12em; }
-.session-preview-overflow { position: absolute; right: .65rem; bottom: .55rem; display: grid; min-width: 1.55rem; height: 1.55rem; place-items: center; border: 1px solid #e0e0e0; border-radius: 50%; background: rgba(255,255,255,.9); color: #818181; font-family: var(--font-utility), monospace; font-size: .56rem; }
 .session-preview--empty { display: grid; place-items: center; padding: 24px; }
 .session-preview-empty-label { padding: 8px 12px; background: #fdfdfd; color: var(--ink-soft); font-family: var(--font-interface), sans-serif; font-size: .75rem; line-height: 1.5; text-align: center; }
 .session-card-body { padding: 1rem 1rem .9rem; }
 .session-card-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: .7rem; }
-.session-card-heading-actions { display: flex; align-items: center; gap: .3rem; }
 .session-card-title-wrap { min-width: 0; }
 .session-card-title-wrap h3 { overflow: hidden; color: var(--ink); font-family: var(--font-display), sans-serif; font-size: 1.05rem; font-weight: 620; letter-spacing: -.045em; text-overflow: ellipsis; white-space: nowrap; }
-.session-card-id { display: block; margin-top: .3rem; color: #969696; font-family: var(--font-utility), monospace; font-size: .55rem; letter-spacing: .1em; }
 .session-card-creator { margin: 12px 0 0; color: var(--ink-soft); font-family: var(--font-interface), sans-serif; font-size: .75rem; line-height: 1.5; overflow-wrap: anywhere; }
 .session-card-creator span { color: var(--ink); font-weight: 500; }
-.session-card-privacy { flex: 0 0 auto; padding: .28rem .48rem; font-size: .5rem; }
-.session-card-more { width: 2rem; height: 2rem; border: 1px solid #dedede; background: #fff; color: #777; }
-.session-card-more:hover, .session-card-more:focus-visible { border-color: #bdbdbd; background: #f7f7f7; color: var(--ink); }
-.session-card-meta { display: flex; align-items: center; gap: .42rem; margin-top: .9rem; color: #8d8d8d; font-family: var(--font-utility), monospace; font-size: .58rem; }
-.session-card-meta-dot { width: 3px; height: 3px; border-radius: 50%; background: #bbbbbb; }
-.session-card-meta-updated { margin-left: auto; color: #a4a4a4; }
-.session-card-actions { display: flex; align-items: center; gap: .3rem; margin-top: .95rem; }
-.session-card-actions .button { height: 2rem; font-size: .66rem; }
-.studio-session-empty { display: grid; min-height: 250px; place-items: center; align-content: center; border: 1px dashed #d5d5d5; border-radius: 16px; background: rgba(255,255,255,.42); padding: 2rem; text-align: center; }
-.studio-session-empty-art { position: relative; width: 135px; height: 65px; margin-bottom: 1.1rem; }
-.studio-session-empty-art span { position: absolute; display: block; width: 62px; height: 28px; border: 1px solid #aaaaaa; border-radius: 50%; background: rgba(255,255,255,.76); }
-.studio-session-empty-art span::after { position: absolute; top: 50%; right: -48px; width: 46px; border-top: 1px dashed #b5b5b5; content: ""; }
-.studio-session-empty-art span:nth-child(1) { top: 7px; left: 0; }
-.studio-session-empty-art span:nth-child(2) { top: 30px; left: 37px; }
-.studio-session-empty-art span:nth-child(3) { top: 0; right: 0; }
-.studio-session-empty h3 { font-family: var(--font-display), sans-serif; font-size: 1.15rem; font-weight: 600; letter-spacing: -.045em; }
-.studio-session-empty p { max-width: 360px; margin-top: .45rem; color: #888888; font-size: .75rem; line-height: 1.6; }
 .studio-dashboard-footer { margin-top: 0; }
 .studio-dashboard-footer-links { display: inline-flex; align-items: center; gap: 1rem; }
 .studio-dashboard-footer-links a { color: var(--ink-soft); text-decoration: underline; text-decoration-color: rgba(96,96,96,.28); text-underline-offset: 3px; }
@@ -699,7 +676,6 @@ button {
   .studio-dashboard-hero { align-items: flex-start; }
   .session-card-grid { grid-template-columns: 1fr; }
   .studio-session-library-heading { align-items: flex-start; flex-direction: column; }
-  .studio-session-library-note { margin-top: -.55rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1250,7 +1226,6 @@ button {
 .studio-app .graph-align-value { fill: #717171; font-family: var(--font-utility), monospace; font-size: 9px; font-weight: 600; letter-spacing: .02em; }
 .studio-app .graph-measure-line { stroke: #898989; stroke-dasharray: 4 4; stroke-width: 1.15; }
 .studio-app .graph-measure-value { fill: #717171; font-family: var(--font-utility), monospace; font-size: 9px; font-weight: 600; letter-spacing: .02em; }
-
 
 .node-dropdown-anchor { position: fixed; z-index: 89; width: 1px; height: 1px; border: 0; padding: 0; pointer-events: none; opacity: 0; }
 .dropdown-menu-content { z-index: 90; min-width: 214px; overflow: hidden; border: 1px solid #e4e4e4; border-radius: 10px; background: rgba(255,255,255,.98); padding: .28rem; color: var(--ink); box-shadow: 0 12px 28px rgba(31,31,31,.14); transform-origin: var(--radix-dropdown-menu-content-transform-origin); }
@@ -2001,7 +1976,6 @@ button {
   height: 1.35rem;
   pointer-events: none;
 }
-
 
 .studio-app .react-flow__controls-button svg.lucide {
   stroke-linecap: round;
@@ -2946,15 +2920,13 @@ button {
 }
 .studio-dashboard-shell .studio-nav .button,
 .studio-dashboard-shell .studio-join-strip,
-.studio-dashboard-shell .session-card,
-.studio-dashboard-shell .studio-session-empty {
+.studio-dashboard-shell .session-card {
   border-color: #d2d2d2;
 }
 .studio-dashboard-shell .studio-nav .button,
 .studio-dashboard-shell .studio-join-strip,
 .studio-dashboard-shell .session-card,
-.studio-dashboard-shell .session-preview,
-.studio-dashboard-shell .studio-session-empty {
+.studio-dashboard-shell .session-preview {
   background-color: #ffffff;
 }
 .studio-dashboard-shell .brand-kicker,
@@ -2965,10 +2937,6 @@ button {
 .studio-dashboard-shell .eyebrow-dot {
   background: #111111;
   box-shadow: none;
-}
-.studio-dashboard-shell .project-badge {
-  background: #e8e8e8 !important;
-  color: #222222 !important;
 }
 .studio-dashboard-shell .session-card:hover {
   border-color: #111111;
@@ -2989,41 +2957,9 @@ button {
   fill: #ffffff;
   stroke: #555555;
 }
-.studio-dashboard-shell .session-preview-overflow {
-  border-color: #bdbdbd;
-  color: #333333;
-}
-.studio-dashboard-shell .session-card-id,
 .studio-dashboard-shell .studio-dashboard-count span,
-.studio-dashboard-shell .studio-session-library-note,
 .studio-dashboard-shell .studio-join-help {
   color: #666666;
-}
-.studio-dashboard-shell .session-card-actions .button:last-child {
-  background: #111111;
-  color: #ffffff;
-}
-.studio-dashboard-shell .session-card-actions .button:last-child:hover,
-.studio-dashboard-shell .session-card-actions .button:last-child:focus-visible {
-  background: #2b2b2b;
-  color: #ffffff;
-}
-.studio-dashboard-shell .session-card-actions .button:last-child:disabled {
-  background: #111111;
-  color: #ffffff;
-}
-.studio-dashboard-shell .studio-session-empty {
-  border-color: #a9a9a9;
-}
-.studio-dashboard-shell .studio-session-empty-art span {
-  border-color: #777777;
-  background: #ffffff;
-}
-.studio-dashboard-shell .studio-session-empty-art span::after {
-  border-color: #777777;
-}
-.studio-dashboard-shell .studio-session-empty p {
-  color: #555555;
 }
 
 /* Shared 404/500 states: editorial, monochrome, and useful without the app shell. */

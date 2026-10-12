@@ -7,13 +7,12 @@ Studio collaboration is operation-based. Each client can add, move, update, or d
 ```mermaid
 flowchart LR
     Edit[Add, move, rename, or link] --> Local[Apply locally]
-    Local --> Save[Save project snapshot]
-    Local --> Browser[BroadcastChannel]
-    Local --> Realtime{InsForge configured?}
-    Browser --> Peer[Other same-origin Studio tabs]
-    Realtime -->|yes| Cloud[studio:* realtime channel]
-    Realtime -->|no| LocalOnly[Local tab sync remains active]
-    Cloud --> Remote[Other connected devices]
+    Local --> Buffer[Cloud save buffer]
+    Buffer --> RPC[studio_apply_operation]
+    RPC --> Notify[project_changed on studio:* channel]
+    Notify --> Remote[Other devices reload the saved model]
+    Local --> Draft[Recovery draft in localStorage]
+    Local --> Presence[Presence and cursors: realtime + BroadcastChannel]
     Peer --> Merge[Idempotent operation merge]
     Remote --> Merge
     Merge --> Canvas[All clients render the same graph]
@@ -29,10 +28,9 @@ Collaboration is a product capability held constant across the three conditions.
 
 For cross-device collaboration, configure the InsForge project with a realtime channel pattern matching `studio:*`. The app publishes these event names:
 
-- `operation` — a graph operation to add, move, update, or delete a node or arrow.
-- `snapshot` — a current project snapshot sent in response to a state request.
-- `import_snapshot` — a validated JSON model replacement, including its title, nodes, and edges.
+- `project_changed` — sent by the database after an accepted operation; clients reload the authoritative model rather than trusting a peer's graph.
+- `presence_profile` — a participant's display name, avatar and colour.
 - `cursor_move` — an ephemeral canvas position rendered as a colored pointer with the collaborator name.
 - `presence:join` and `presence:leave` — ephemeral participant state emitted by InsForge realtime. Same-origin tabs use the local presence request/join/leave messages handled by the browser channel.
 
-The client uses the public anon key and authenticated browser session, then gracefully falls back to same-origin sync if the channel is not configured or unavailable. Durable cross-device history should be added through an InsForge database table and RLS policy in a separate backend migration; the current adapter deliberately does not pretend that a realtime-only channel is durable storage.
+The client uses the public anon key and authenticated browser session. Graph changes always go through the database; if the realtime channel is unavailable the Studio shows the offline state and other devices catch up when they reload or reconnect. Same-origin tabs still exchange presence and cursors over `BroadcastChannel`, but never graph operations (removed with local mode on 2026-10-12). Durable cross-device history should be added through an InsForge database table and RLS policy in a separate backend migration; the current adapter deliberately does not pretend that a realtime-only channel is durable storage.

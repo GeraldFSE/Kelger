@@ -5,7 +5,7 @@ import { cloudRpc, loadCloudProject, loadCloudRevision, watchCloud, type CloudPr
 import { cloudOperation } from "@/lib/cloud-operation";
 import { saveCloudOperation } from "@/lib/cloud-sync";
 import { createCloudSaveBuffer } from "@/lib/cloud-save-buffer";
-import { applyRemoteEdgeDeletion, applyRemoteNodeDeletion, canApplyRemoteEdge } from "@/lib/collaboration-operations";
+import { applyRemoteEdgeDeletion, applyRemoteNodeDeletion } from "@/lib/collaboration-operations";
 import { changedFields, changedNodePositions } from "@/lib/model-editing";
 import { isOwnPresence } from "@/lib/presence-identity";
 import { modelImportContent } from "@/lib/session-file";
@@ -17,12 +17,11 @@ import { acquireRealtimeChannel } from "@/lib/realtime-channel";
 import { getNodeLayout } from "@/lib/node-layout";
 import { MODEL_SCHEMA_VERSION, operationTypeForKind, type ModelOperationKind, type ModelOperationType } from "@/lib/model-persistence";
 import { getPresenceTextColor, presenceAvatars, presenceColors, type PresenceAvatarId } from "@/lib/presence";
-import { updateLocalSessionSnapshot, readLocalSessionTitle } from "@/lib/session-registry";
 
 export { getPresenceTextColor, presenceAvatars, presenceColors } from "@/lib/presence";
 export type { PresenceAvatarId } from "@/lib/presence";
 
-export type CollaborationStatus = "connecting" | "local" | "connected" | "offline";
+export type CollaborationStatus = "connecting" | "connected" | "offline";
 export type SessionPrivacy = "private" | "shared";
 
 export type Collaborator = {
@@ -92,9 +91,6 @@ type SessionOperation = {
 };
 
 type CollaborationEnvelope =
-  | { type: "state_request"; senderId: string }
-  | { type: "snapshot"; senderId: string; snapshot: SessionSnapshot }
-  | { type: "operation"; senderId: string; operation: SessionOperation }
   | { type: "presence_request"; senderId: string }
   | { type: "presence_join"; senderId: string; member: Collaborator }
   | { type: "presence_profile"; senderId: string; member: Collaborator }
@@ -221,17 +217,6 @@ function normalizeSnapshot(input: unknown, fallback: SessionSnapshot): SessionSn
   return { sessionId: fallback.sessionId, title, nodes, edges, revision, updatedAt };
 }
 
-function readSnapshot(storageKey: string, fallback: SessionSnapshot) {
-  try {
-    const raw = window.localStorage.getItem(storageKey);
-    // A freshly created project has no snapshot yet; the name chosen in Create project lives in the local index until the first save.
-    if (!raw) return { ...fallback, title: readLocalSessionTitle(fallback.sessionId) ?? fallback.title };
-    return normalizeSnapshot(JSON.parse(raw) as unknown, fallback) ?? fallback;
-  } catch {
-    return fallback;
-  }
-}
-
 function saveSnapshot(storageKey: string, snapshot: SessionSnapshot) {
   try {
     window.localStorage.setItem(storageKey, JSON.stringify(snapshot));
@@ -272,7 +257,6 @@ function summarizeOperation(operation: SessionOperation, bySelf: boolean): Recen
     bySelf,
   };
 }
-const SAVE_FEEDBACK_MS = 220;
 const MAX_HISTORY_ENTRIES = 100;
 
 export function getDefaultSessionTitle(sessionId: string) {
@@ -292,16 +276,17 @@ function memberFromPresence(member: { presenceId?: string; type?: string }): Col
   };
 }
 
-export function useCollaborativeSession(sessionId: string, initialNodes: GraphNode[], initialEdges: GraphEdge[], privacy: SessionPrivacy = "private", cloudProject?: CloudProject, accountId?: string) {
+export function useCollaborativeSession(sessionId: string, cloudProject: CloudProject, accountId?: string) {
+  // The browser copy under this key is a recovery draft only; the cloud project is authoritative.
   const storageKey = `utc2704:session:${encodeURIComponent(sessionId)}`;
   const fallbackSnapshot = useMemo<SessionSnapshot>(() => ({
     sessionId,
-    title: getDefaultSessionTitle(sessionId),
-    nodes: initialNodes,
-    edges: initialEdges,
-    revision: 0,
-    updatedAt: new Date(0).toISOString(),
-  }), [initialEdges, initialNodes, sessionId]);
+    title: cloudProject.title || getDefaultSessionTitle(sessionId),
+    nodes: cloudProject.nodes,
+    edges: cloudProject.edges,
+    revision: cloudProject.revision,
+    updatedAt: cloudProject.updatedAt,
+  }), [cloudProject, sessionId]);
   const clientIdRef = useRef("");
   const selfRef = useRef<Collaborator | null>(null);
   const revisionRef = useRef(fallbackSnapshot.revision);
@@ -309,18 +294,16 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
   const transportRef = useRef<{ publish: (envelope: CollaborationEnvelope) => Promise<void>; close: () => void } | null>(null);
   const cursorPublishTimerRef = useRef<number | null>(null);
   const saveStatusTimerRef = useRef<number | null>(null);
-  const saveFeedbackTimerRef = useRef<number | null>(null);
   const pendingSnapshotRef = useRef<SessionSnapshot | null>(null);
   const pendingCursorRef = useRef<{ x: number; y: number } | null>(null);
   const seenOperationsRef = useRef(new Set<string>());
   const undoStackRef = useRef<HistorySnapshot[]>([]);
   const redoStackRef = useRef<HistorySnapshot[]>([]);
-  const [nodes, setNodes] = useState(initialNodes);
-  const [edges, setEdges] = useState(initialEdges);
+  const [nodes, setNodes] = useState(fallbackSnapshot.nodes);
+  const [edges, setEdges] = useState(fallbackSnapshot.edges);
   const [members, setMembers] = useState<Collaborator[]>([]);
   const [cursors, setCursors] = useState<Record<string, RemoteCursor>>({});
   const [status, setStatus] = useState<CollaborationStatus>("connecting");
-  const [saveState, setSaveState] = useState<"saving" | "saved">("saved");
   const [revision, setRevision] = useState(fallbackSnapshot.revision);
   const [title, setTitle] = useState(fallbackSnapshot.title);
   const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
@@ -329,7 +312,7 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
   const [cloudError, setCloudError] = useState("");
   const [cloudSaving, setCloudSaving] = useState(false);
   const cloudFailed = useRef(false);
-  const acknowledgedRevision = useRef(cloudProject?.revision ?? 0);
+  const acknowledgedRevision = useRef(cloudProject.revision);
   const needsCloudReconcile = useRef(false);
   const refreshCloudRef = useRef<(() => void) | null>(null);
   const remoteConflict = useRef(false);
@@ -365,14 +348,9 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
   }, [setRecentChanges]);
 
   const publishOperation = useCallback((operation: SessionOperation) => {
-    if (cloudProject) {
-      if (!cloudProject.canEdit || cloudFailed.current) return;
-      noteOperation(operation, true);
-      saveBuffer.enqueue(operation);
-      return;
-    }
+    if (!cloudProject.canEdit || cloudFailed.current) return;
     noteOperation(operation, true);
-    void transportRef.current?.publish({ type: "operation", senderId: clientIdRef.current, operation });
+    saveBuffer.enqueue(operation);
   }, [cloudProject, noteOperation, saveBuffer]);
 
   const flushCloud = useCallback(async () => {
@@ -380,15 +358,11 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
     if (cloudFailed.current) return null;
     // Explicit run/navigation boundaries need the server-authoritative revision.
     // A fresh authorised load also includes any edits accepted from another device.
-    if (cloudProject) {
-      try { return await loadCloudProject(sessionId); }
-      catch { setCloudError("Could not confirm the cloud save. Your local draft is retained."); return null; }
-    }
-    return snapshotRef.current;
-  }, [cloudProject, saveBuffer, sessionId]);
+    try { return await loadCloudProject(sessionId); }
+    catch { setCloudError("Could not confirm the cloud save. Your local draft is retained."); return null; }
+  }, [saveBuffer, sessionId, setCloudError]);
 
   useEffect(() => {
-    if (!cloudProject) return;
     const preserveDraft = () => {
       const snapshot = pendingSnapshotRef.current;
       if (snapshot) saveSnapshot(storageKey, snapshot);
@@ -410,7 +384,7 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
       document.removeEventListener("visibilitychange", hidden);
       window.removeEventListener("beforeunload", leaving);
     };
-  }, [cloudProject, saveBuffer, storageKey]);
+  }, [saveBuffer, storageKey]);
 
   const snapshotForHistory = useCallback((snapshot: SessionSnapshot): HistorySnapshot => ({
     title: snapshot.title,
@@ -427,7 +401,7 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
   }, [snapshotForHistory]);
 
   const commitSnapshot = useCallback((nextNodes: GraphNode[], nextEdges: GraphEdge[], revision: number, updatedAt = new Date().toISOString(), nextTitle = snapshotRef.current?.title ?? getDefaultSessionTitle(sessionId), options: { scheduleSave?: boolean } = {}) => {
-    if (cloudProject && options.scheduleSave !== false && (!cloudProject.canEdit || cloudFailed.current)) return;
+    if (options.scheduleSave !== false && (!cloudProject.canEdit || cloudFailed.current)) return;
     const snapshot = { sessionId, title: nextTitle, nodes: nextNodes, edges: nextEdges, revision, updatedAt };
     snapshotRef.current = snapshot;
     revisionRef.current = revision;
@@ -435,30 +409,21 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
     setTitle(nextTitle);
     setNodes(nextNodes);
     setEdges(nextEdges);
-    updateLocalSessionSnapshot({ sessionId, title: nextTitle, revision, updatedAt, nodeCount: nextNodes.length, edgeCount: nextEdges.length }, privacy);
     if (saveStatusTimerRef.current !== null) window.clearTimeout(saveStatusTimerRef.current);
-    if (saveFeedbackTimerRef.current !== null) window.clearTimeout(saveFeedbackTimerRef.current);
     saveStatusTimerRef.current = null;
-    saveFeedbackTimerRef.current = null;
     pendingSnapshotRef.current = options.scheduleSave === false ? null : snapshot;
+    // Keep the device recovery draft current; the cloud save itself runs through the save buffer.
     if (options.scheduleSave !== false) {
       saveStatusTimerRef.current = window.setTimeout(() => {
         saveStatusTimerRef.current = null;
         const pendingSnapshot = pendingSnapshotRef.current;
         if (!pendingSnapshot) return;
-        setSaveState("saving");
         saveSnapshot(storageKey, pendingSnapshot);
         pendingSnapshotRef.current = null;
-        saveFeedbackTimerRef.current = window.setTimeout(() => {
-          saveFeedbackTimerRef.current = null;
-          setSaveState("saved");
-        }, SAVE_FEEDBACK_MS);
       }, SAVE_DEBOUNCE_MS);
-    } else {
-      setSaveState("saved");
     }
     setLastSyncedAt(new Date(updatedAt));
-  }, [cloudProject, privacy, storageKey, sessionId]);
+  }, [cloudProject, storageKey, sessionId]);
 
   const addNode = useCallback((node: GraphNode) => {
     const { nodes, edges } = snapshotRef.current ?? fallbackSnapshot;
@@ -777,7 +742,7 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
       setMembers([self]);
       setCursors({});
     });
-    const stored = cloudProject ?? readSnapshot(storageKey, fallbackSnapshot);
+    const stored = fallbackSnapshot;
     snapshotRef.current = stored;
     revisionRef.current = stored.revision;
     queueMicrotask(() => {
@@ -785,95 +750,6 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
       commitSnapshot(stored.nodes, stored.edges, stored.revision, stored.updatedAt, stored.title, { scheduleSave: false });
     });
     queueMicrotask(() => setMembers((current) => current.some((member) => member.id === self.id) ? current : [self, ...current]));
-
-    const applySnapshot = (incoming: SessionSnapshot) => {
-      if (!isRecord(incoming) || incoming.sessionId !== sessionId) return;
-      const normalized = normalizeSnapshot(incoming, fallbackSnapshot);
-      if (!normalized) return;
-      const current = snapshotRef.current;
-      if (current && normalized.revision < current.revision) return;
-      if (current && normalized.revision === current.revision && normalized.updatedAt <= current.updatedAt) return;
-      commitSnapshot(normalized.nodes, normalized.edges, normalized.revision, normalized.updatedAt, normalized.title);
-    };
-
-    const applyOperation = (operation: SessionOperation) => {
-      if (!isRecord(operation) || operation.sessionId !== sessionId || typeof operation.id !== "string" || !operation.id || !Number.isFinite(operation.revision) || typeof operation.timestamp !== "string" || seenOperationsRef.current.has(operation.id)) return;
-      seenOperationsRef.current.add(operation.id);
-      noteOperation(operation, false);
-      revisionRef.current = Math.max(revisionRef.current, operation.revision);
-      const current = snapshotRef.current;
-      if (!current) return;
-      const nextRevision = Math.max(current.revision, operation.revision);
-      const nextUpdatedAt = operation.timestamp > current.updatedAt ? operation.timestamp : current.updatedAt;
-      if (operation.kind === "add_node" && operation.node && isGraphNode(operation.node) && !current.nodes.some((node) => node.id === operation.node?.id)) {
-        commitSnapshot([...current.nodes, normalizeNode(operation.node)], current.edges, nextRevision, nextUpdatedAt);
-      }
-      if (operation.kind === "move_node" && operation.nodeId && operation.position && current.nodes.some((node) => node.id === operation.nodeId)) {
-        const nextNodes = current.nodes.map((node) => node.id === operation.nodeId
-          ? { ...node, ...clampCanvasPoint(operation.position!, getNodeLayout(node)) }
-          : node);
-        commitSnapshot(nextNodes, current.edges, nextRevision, nextUpdatedAt);
-      }
-      if (operation.kind === "move_nodes" && operation.nodePositions?.length) {
-        const positionMap = new Map(operation.nodePositions.flatMap(({ nodeId, position }) => {
-          const node = current.nodes.find((item) => item.id === nodeId);
-          return node && Number.isFinite(position.x) && Number.isFinite(position.y)
-            ? [[nodeId, clampCanvasPoint(position, getNodeLayout(node))] as const]
-            : [];
-        }));
-        const nextNodes = current.nodes.map((node) => {
-          const position = positionMap.get(node.id);
-          return position ? { ...node, ...position } : node;
-        });
-        if (nextNodes.some((node, index) => node.x !== current.nodes[index]?.x || node.y !== current.nodes[index]?.y)) {
-          commitSnapshot(nextNodes, current.edges, nextRevision, nextUpdatedAt);
-        }
-      }
-      if (operation.kind === "format_nodes" && operation.nodePositions?.length) {
-        const positionMap = new Map(operation.nodePositions.flatMap(({ nodeId, position }) => {
-          const node = current.nodes.find((item) => item.id === nodeId);
-          return node && Number.isFinite(position.x) && Number.isFinite(position.y)
-            ? [[nodeId, clampCanvasPoint(position, getNodeLayout(node))] as const]
-            : [];
-        }));
-        const nextNodes = current.nodes.map((node) => {
-          const position = positionMap.get(node.id);
-          return position ? { ...node, ...position } : node;
-        });
-        if (nextNodes.some((node, index) => node.x !== current.nodes[index]?.x || node.y !== current.nodes[index]?.y)) {
-          commitSnapshot(nextNodes, current.edges, nextRevision, nextUpdatedAt);
-        }
-      }
-      if (operation.kind === "update_node" && operation.nodeId && operation.nodePatch && current.nodes.some((node) => node.id === operation.nodeId)) {
-        const nextNodes = current.nodes.map((node) => node.id === operation.nodeId ? { ...node, ...operation.nodePatch } : node);
-        commitSnapshot(nextNodes, current.edges, nextRevision, nextUpdatedAt);
-      }
-      if (operation.kind === "add_edge" && operation.edge && isGraphEdge(operation.edge)
-        && canApplyRemoteEdge(operation.edge, current.nodes, current.edges)) {
-        commitSnapshot(current.nodes, [...current.edges, operation.edge], nextRevision, nextUpdatedAt);
-      }
-      if (operation.kind === "update_edge" && operation.edgeId && operation.edgePatch && current.edges.some((edge) => edge.id === operation.edgeId)) {
-        const nextEdges = current.edges.map((edge) => edge.id === operation.edgeId ? { ...edge, ...operation.edgePatch } : edge);
-        commitSnapshot(current.nodes, nextEdges, nextRevision, nextUpdatedAt);
-      }
-      if (operation.kind === "update_title" && operation.title) {
-        commitSnapshot(current.nodes, current.edges, nextRevision, nextUpdatedAt, operation.title);
-      }
-      if (operation.kind === "import_snapshot" && operation.snapshot) {
-        const imported = normalizeSnapshot({ ...operation.snapshot, sessionId }, current);
-        if (imported) commitSnapshot(imported.nodes, imported.edges, nextRevision, nextUpdatedAt, imported.title);
-      }
-      if (operation.kind === "delete_nodes" && operation.nodeIds?.length) {
-        const { nodes: nextNodes, edges: nextEdges } = applyRemoteNodeDeletion(current.nodes, current.edges, operation.nodeIds);
-        if (nextNodes.length !== current.nodes.length || nextEdges.length !== current.edges.length) {
-          commitSnapshot(nextNodes, nextEdges, nextRevision, nextUpdatedAt);
-        }
-      }
-      if (operation.kind === "delete_edges" && operation.edgeIds?.length) {
-        const nextEdges = applyRemoteEdgeDeletion(current.edges, operation.edgeIds);
-        if (nextEdges.length !== current.edges.length) commitSnapshot(current.nodes, nextEdges, nextRevision, nextUpdatedAt);
-      }
-    };
 
     const addMember = (member: Collaborator) => {
       if (isOwnPresence(member.id, clientId, accountId)) return;
@@ -923,28 +799,20 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
     let realtimeLease: ReturnType<typeof acquireRealtimeChannel> | null = null;
     let hasSentPresenceLeave = false;
     const publish = async (envelope: CollaborationEnvelope) => {
-      if (cloudProject && ["operation", "snapshot", "state_request"].includes(envelope.type)) return;
       broadcastChannel?.postMessage(envelope);
       const localPresenceEvent = envelope.type === "presence_request" || envelope.type === "presence_join" || envelope.type === "presence_leave";
       if (!localPresenceEvent && realtimeClient && realtimeClient.realtime.isConnected) {
         try {
           await realtimeClient.realtime.publish(`studio:${sessionId}`, envelope.type, envelope);
         } catch {
-          // The local channel remains usable if an InsForge channel is not configured yet.
+          // Same-browser tabs still get presence and cursors over the BroadcastChannel.
         }
       }
     };
 
     const localHandler = (event: MessageEvent<CollaborationEnvelope>) => {
       const message = event.data;
-      if (cloudProject && ["operation", "snapshot", "state_request"].includes(message?.type)) return;
       if (!message || message.senderId === clientId) return;
-      if (message.type === "state_request") {
-        const current = snapshotRef.current;
-        if (current) void publish({ type: "snapshot", senderId: clientId, snapshot: current });
-      }
-      if (message.type === "snapshot") applySnapshot(message.snapshot);
-      if (message.type === "operation") applyOperation(message.operation);
       if (message.type === "presence_request") void publish({ type: "presence_join", senderId: clientId, member: selfRef.current ?? self });
       if (message.type === "presence_join") addMember(message.member);
       if (message.type === "presence_profile") addMember(message.member);
@@ -980,7 +848,6 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
     transportRef.current = { publish, close: () => broadcastChannel?.close() };
     void publish({ type: "presence_request", senderId: clientId });
     void publish({ type: "presence_profile", senderId: clientId, member: self });
-    void publish({ type: "state_request", senderId: clientId });
     const presenceInterval = window.setInterval(() => {
       void publish({ type: "presence_join", senderId: clientId, member: selfRef.current ?? self });
       void publish({ type: "presence_profile", senderId: clientId, member: selfRef.current ?? self });
@@ -994,13 +861,9 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
     let retryInitialSubscription: (() => void) | null = null;
 
     async function connectInsForge() {
-      if (privacy === "private" && !cloudProject) {
-        setStatus("local");
-        return;
-      }
       realtimeClient = getInsForgeClient();
       if (!realtimeClient) {
-        setStatus("local");
+        setStatus("offline");
         return;
       }
 
@@ -1012,16 +875,6 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
         setStatus("connected");
         response.presence.members.forEach((member) => addMember(memberFromPresence(member)));
 
-        const handleOperation = (message: { meta?: { channel?: string }; operation?: SessionOperation }) => {
-          if (cloudProject) return;
-          if (message.meta?.channel && message.meta.channel !== `studio:${sessionId}`) return;
-          if (message.operation) applyOperation(message.operation);
-        };
-        const handleSnapshot = (message: { meta?: { channel?: string }; snapshot?: SessionSnapshot }) => {
-          if (cloudProject) return;
-          if (message.meta?.channel && message.meta.channel !== `studio:${sessionId}`) return;
-          if (message.snapshot) applySnapshot(message.snapshot);
-        };
         const handlePresenceJoin = (message: { meta?: { channel?: string }; member?: { presenceId?: string; type?: string } }) => {
           if (message.meta?.channel && message.meta.channel !== `studio:${sessionId}`) return;
           if (message.member) addMember(memberFromPresence(message.member));
@@ -1034,30 +887,18 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
           if (message.meta?.channel && message.meta.channel !== `studio:${sessionId}`) return;
           if (message.member?.presenceId) removeMember(message.member.presenceId);
         };
-        const handleStateRequest = (message: { meta?: { channel?: string }; senderId?: string }) => {
-          if (message.meta?.channel && message.meta.channel !== `studio:${sessionId}`) return;
-          if (message.senderId === clientId) return;
-          const current = snapshotRef.current;
-          if (current) void publish({ type: "snapshot", senderId: clientId, snapshot: current });
-        };
         const handleCursorMove = (message: { meta?: { channel?: string }; senderId?: string; cursor?: { x: number; y: number } | null }) => {
           if (message.meta?.channel && message.meta.channel !== `studio:${sessionId}`) return;
           if (message.senderId && message.cursor !== undefined) applyCursor(message.senderId, message.cursor);
         };
-        realtimeClient.realtime.on("operation", handleOperation);
-        realtimeClient.realtime.on("snapshot", handleSnapshot);
         realtimeClient.realtime.on("presence:join", handlePresenceJoin);
         realtimeClient.realtime.on("presence_profile", handlePresenceProfile);
         realtimeClient.realtime.on("presence:leave", handlePresenceLeave);
-        realtimeClient.realtime.on("state_request", handleStateRequest);
         realtimeClient.realtime.on("cursor_move", handleCursorMove);
         realtimeHandlers.push(
-          () => realtimeClient?.realtime.off("operation", handleOperation),
-          () => realtimeClient?.realtime.off("snapshot", handleSnapshot),
           () => realtimeClient?.realtime.off("presence:join", handlePresenceJoin),
           () => realtimeClient?.realtime.off("presence_profile", handlePresenceProfile),
           () => realtimeClient?.realtime.off("presence:leave", handlePresenceLeave),
-          () => realtimeClient?.realtime.off("state_request", handleStateRequest),
           () => realtimeClient?.realtime.off("cursor_move", handleCursorMove),
         );
         const reconnect = async () => {
@@ -1085,7 +926,7 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
         );
       } catch {
         if (!isActive) return;
-        setStatus(cloudProject ? "offline" : "local");
+        setStatus("offline");
         // The normal reconnect handler is installed only after the first
         // subscription succeeds. Keep a one-shot retry for an initial outage.
         if (realtimeClient && realtimeLease && !retryInitialSubscription) {
@@ -1112,8 +953,6 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
       cursorPublishTimerRef.current = null;
       if (saveStatusTimerRef.current !== null) window.clearTimeout(saveStatusTimerRef.current);
       saveStatusTimerRef.current = null;
-      if (saveFeedbackTimerRef.current !== null) window.clearTimeout(saveFeedbackTimerRef.current);
-      saveFeedbackTimerRef.current = null;
       pendingSnapshotRef.current = null;
       void publish({ type: "cursor_move", senderId: clientId, cursor: null });
       sendPresenceLeave();
@@ -1128,10 +967,9 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
       transportRef.current?.close();
       transportRef.current = null;
     };
-  }, [accountId, cloudProject, commitSnapshot, fallbackSnapshot, noteOperation, privacy, renameSelf, storageKey, sessionId]);
+  }, [accountId, commitSnapshot, fallbackSnapshot, renameSelf, sessionId]);
 
   useEffect(() => {
-    if (!cloudProject) return;
     let active = true;
     let refreshing = false;
     let refreshAgain = false;
@@ -1162,7 +1000,7 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
     refreshCloudRef.current = () => void refresh();
     const stop = watchCloud(`studio:${sessionId}`, "project_changed", () => void refresh(), live => setStatus(live ? "connected" : "offline"));
     return () => { active = false; refreshCloudRef.current = null; stop(); };
-  }, [cloudProject, commitSnapshot, saveBuffer, sessionId]);
+  }, [commitSnapshot, saveBuffer, sessionId]);
 
   return {
     nodes,
@@ -1181,7 +1019,7 @@ export function useCollaborativeSession(sessionId: string, initialNodes: GraphNo
     addEdge,
     updateEdge,
     updateTitle,
-    saveState: cloudProject ? (cloudSaving ? "saving" as const : "saved" as const) : saveState,
+    saveState: cloudSaving ? "saving" as const : "saved" as const,
     cloudError,
     flushCloud,
     deleteNodes,

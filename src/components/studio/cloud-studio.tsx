@@ -13,5 +13,5 @@ export function CloudStudio({ sessionId }: { sessionId: string }) {
     return () => { active = false; };
   }, [sessionId]);
   if (!project) return <main className="p-8" role="status"><p>{error || "Loading saved project…"}</p>{error ? <Link className="underline" href="/studio">Back to projects</Link> : null}</main>;
-  return <StudioSession sessionId={sessionId} sharedAccess={project.privacy === "shared"} cloudProject={project} />;
+  return <StudioSession sessionId={sessionId} cloudProject={project} />;
 }

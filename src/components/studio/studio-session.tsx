@@ -37,7 +37,7 @@ import { createGuidanceTraceExport, listGuidanceTrace, recordGuidanceResponse, r
 import { normalizeGuideRequest, type GuideChatTurn, type GuideResponse, type GuideTrigger } from "@/lib/guide";
 import { diagnoseModel, issuesPanelOrder, simulationIssueDiagnostics, type Diagnostic } from "@/lib/model-diagnostics";
 import { createSessionFile, parseSessionFile } from "@/lib/session-file";
-import { readLocalModelSettings, setLocalSessionPrivacy, updateLocalSessionParticipants, writeLocalModelSettings, type SessionPerson } from "@/lib/session-registry";
+import { readLocalModelSettings, writeLocalModelSettings } from "@/lib/session-registry";
 import { flowQuantityOptions, inferModelTimeUnit, joinFlowUnits, mergeUnitOptions, projectQuantityOptions, projectUnitOptions, splitFlowUnits, stockUnitOptions, suggestFlowUnits, suggestStockUnits } from "@/lib/unit-suggestions";
 import { equationCauses, flowCauses, stockCauses, structuralNetFlow, variableCauses, type Cause } from "@/lib/equation-causes";
 import { listSensitivityTargets, runSensitivity2All, SENSITIVITY_DISPLAYS, type SensitivityDisplay, type SensitivityResult } from "@/lib/sensitivity";
@@ -49,7 +49,7 @@ import { canCompareSimulationRun, createSimulationRun, createSimulationRunExport
 import { normalizeSettings } from "@/lib/sim-model";
 import { playbackIndexAtTime } from "@/lib/simulation-playback";
 import { anchoredPopoverPosition } from "@/lib/popover-position";
-import { DEFAULT_TASK_VERSION, getStudyAssignment, getStudyCondition } from "@/lib/study-environments";
+import { DEFAULT_TASK_VERSION, getStudyCondition } from "@/lib/study-environments";
 import { cn } from "@/lib/utils";
 import { placeNodeInViewport, type VisibleCanvasBounds } from "@/lib/node-placement";
 import { LOOP_DIRECTIONS, loopArrowGeometry, type LoopDirection } from "@/lib/loop-marker";
@@ -133,23 +133,6 @@ const HOTKEY_GROUPS = [
 const emptyNodes: GraphNode[] = [];
 const emptyEdges: GraphEdge[] = [];
 const emptyIds: string[] = [];
-
-function sessionSettingsKey(sessionId: string) {
-  return `utc2704:session-settings:${encodeURIComponent(sessionId)}`;
-}
-
-function readSessionPrivacy(sessionId: string): SessionPrivacy {
-  if (typeof window === "undefined") return "private";
-  if (new URLSearchParams(window.location.search).get("access") === "shared") return "shared";
-  try {
-    const raw = window.localStorage.getItem(sessionSettingsKey(sessionId));
-    const parsed = raw ? JSON.parse(raw) as { privacy?: SessionPrivacy } : null;
-    return parsed?.privacy === "shared" ? "shared" : "private";
-  } catch {
-    return "private";
-  }
-}
-
 
 const MODEL_NODE_COPY: Record<GraphNode["kind"], { label: string; detail: string }> = {
   variable: { label: "New variable", detail: "Describe the role this variable plays in the system." },
@@ -277,7 +260,7 @@ function getFormattedNodePositions(nodes: GraphNode[], edges: GraphEdge[]) {
   })));
 }
 
-export function StudioSession({ sessionId, sharedAccess = false, cloudProject }: { sessionId: string; sharedAccess?: boolean; cloudProject?: CloudProject }) {
+export function StudioSession({ sessionId, cloudProject }: { sessionId: string; cloudProject: CloudProject }) {
   const router = useRouter();
   const viewportBoundsRef = useRef<(() => VisibleCanvasBounds | null) | null>(null);
   const { user } = useAuth();
@@ -293,7 +276,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   const [simulationDiagnostics, setSimulationDiagnostics] = useState<{ revision: number; diagnostics: Diagnostic[] } | null>(null);
   // Time bounds chosen at project creation: the cloud copy wins, then this device's copy, then the defaults.
   const [simulationSettings, setSimulationSettings] = useState<SimulationSettings>(() => {
-    const chosen = parseModelSettings(cloudProject?.modelSettings) ?? readLocalModelSettings(sessionId);
+    const chosen = parseModelSettings(cloudProject.modelSettings) ?? readLocalModelSettings(sessionId);
     // A project created before time bounds existed keeps inferring its time unit from the model's own units.
     return chosen ? toSimulationSettings(chosen) : { ...toSimulationSettings(DEFAULT_MODEL_SETTINGS), timeUnit: undefined };
   });
@@ -329,7 +312,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   const [titleEditing, setTitleEditing] = useState(false);
   const [titleDraft, setTitleDraft] = useState("");
   const [helpOpen, setHelpOpen] = useState(false);
-  const [privacy, setPrivacy] = useState<SessionPrivacy>(() => cloudProject?.privacy ?? (sharedAccess ? "shared" : readSessionPrivacy(sessionId)));
+  const privacy = cloudProject.privacy;
   const [studyCondition, setStudyCondition] = useState(() => getStudyCondition(sessionId, user?.id));
   const [guideThread, setGuideThread] = useState<GuideTurn[]>([]);
   const guidanceHistoryRef = useRef<GuideChatTurn[]>([]);
@@ -346,12 +329,9 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   const modelRef = useRef<{ nodes: GraphNode[]; edges: GraphEdge[] }>({ nodes: emptyNodes, edges: emptyEdges });
   const simulationTimerRef = useRef<number | null>(null);
   const interventionAbortRef = useRef<AbortController | null>(null);
-  const participantsSignatureRef = useRef("");
-  const { nodes, edges, revision, title: sessionTitle, members, cursors, recentChanges, addNode, addEdge, moveNodes, formatNodes: formatSessionNodes, updateNode, updateEdge, updateTitle, updateCursor, deleteNodes, deleteEdges, saveState, cloudError, flushCloud, importSnapshot, canUndo, canRedo, undo, redo } = useCollaborativeSession(sessionId, emptyNodes, emptyEdges, privacy, cloudProject, user?.id);
+  const { nodes, edges, revision, title: sessionTitle, members, cursors, recentChanges, addNode, addEdge, moveNodes, formatNodes: formatSessionNodes, updateNode, updateEdge, updateTitle, updateCursor, deleteNodes, deleteEdges, saveState, cloudError, flushCloud, importSnapshot, canUndo, canRedo, undo, redo } = useCollaborativeSession(sessionId, cloudProject, user?.id);
   /** The unit of time for unit suggestions: chosen at creation, else whatever the model already uses. */
   const modelTimeUnit = simulationSettings.timeUnit ?? inferModelTimeUnit(nodes, edges) ?? DEFAULT_MODEL_SETTINGS.timeUnit;
-  const sessionCreator = useMemo<SessionPerson | undefined>(() => user ? { id: user.id, name: user.name, email: user.email, avatar: user.avatar, color: user.color } : undefined, [user]);
-  const sessionMembers = useMemo<SessionPerson[]>(() => members.map((member) => ({ id: member.id, name: member.label, ...(member.email ? { email: member.email } : {}), avatar: member.avatar ?? "person", color: member.color })), [members]);
   const selectedNode = useMemo(() => nodes.find((node) => node.id === selectedId), [nodes, selectedId]);
   /** Clouds are unnamed sources/sinks with nothing to edit, so they never open the inspector. */
   // Clouds and shadows have nothing to edit: a shadow's name, units and equation belong to its original.
@@ -526,17 +506,9 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     announce("Element removed from focus");
   }, [announce]);
 
-  useEffect(() => {
-    if (!sessionMembers.length && !sessionCreator) return;
-    const signature = JSON.stringify({ createdBy: sessionCreator, members: sessionMembers });
-    if (participantsSignatureRef.current === signature) return;
-    participantsSignatureRef.current = signature;
-    updateLocalSessionParticipants(sessionId, sessionMembers, sessionCreator);
-  }, [sessionCreator, sessionId, sessionMembers]);
-
   const requestIntervention = useCallback(async ({ trigger, question, contextNodeIds, diagnostics, simulationRuns: requestedSimulationRuns }: { trigger: GuideTrigger; question?: string; contextNodeIds?: string[]; diagnostics?: Diagnostic[]; simulationRuns?: Array<Record<string, unknown>> }) => {
     if ((!ASSISTANT_FEATURE_ENABLED || studyCondition !== "integrated_ai")) return;
-    if (cloudProject && (saveState === "saving" || cloudError)) {
+    if (saveState === "saving" || cloudError) {
       setInterventionError("Wait for the model to finish saving before asking the assistant.");
       return;
     }
@@ -557,7 +529,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
         ? { id: createTurnId(), role: "learner", kind: "question", text: question + contextNote, at: new Date().toISOString() }
         : { id: createTurnId(), role: "learner", kind: "step", text: "Asked for the next step" + contextNote, at: new Date().toISOString() };
     setGuideThread((current) => [...current, learnerTurn]);
-    const taskVersion = cloudProject?.taskVersion ?? getStudyAssignment(sessionId)?.taskVersion ?? DEFAULT_TASK_VERSION;
+    const taskVersion = cloudProject.taskVersion || DEFAULT_TASK_VERSION;
     const taskStage = trigger === "simulation" ? "simulation" : "modelling";
     const traceInput = { sessionId, condition: studyCondition, taskVersion, taskStage, trigger, modelRevision: revision, question };
     try {
@@ -664,31 +636,6 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   }, []);
 
   useEffect(() => {
-    const refreshCondition = () => {
-      if (cloudProject) return;
-      const nextCondition = getStudyCondition(sessionId, user?.id);
-      setStudyCondition((current) => {
-        // A condition change is a new study context; do not carry escalation across it.
-        if (current !== nextCondition) {
-          assistantHistoryReadyRef.current = false;
-          setLoadedHistoryKey(null);
-          guidanceHistoryRef.current = [];
-          setGuideThread([]);
-          setInterventionError("");
-        }
-        return nextCondition;
-      });
-    };
-    window.addEventListener("storage", refreshCondition);
-    window.addEventListener("utc2704:study-config-changed", refreshCondition);
-    return () => {
-      window.removeEventListener("storage", refreshCondition);
-      window.removeEventListener("utc2704:study-config-changed", refreshCondition);
-    };
-  }, [cloudProject, sessionId, user?.id]);
-
-  useEffect(() => {
-    if (!cloudProject) return;
     let active = true;
     const refresh = () => void loadCloudProject(sessionId).then((p) => {
       if (!active) return;
@@ -1312,19 +1259,19 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   async function persistModelSettings(settings: SimulationSettings) {
     const model = fromSimulationSettings(settings);
     writeLocalModelSettings(sessionId, model);
-    if (!cloudProject?.canEdit) return true;
+    if (!cloudProject.canEdit) return true;
     try { await configureCloudProject(sessionId, { model_settings: model }); return true; }
     catch { return false; }
   }
 
   async function runSimulationWithSettings(settings: SimulationSettings) {
-    const graph = cloudProject ? await flushCloud() : { nodes, edges, revision };
+    const graph = await flushCloud();
     if (!graph) { toast.error("Could not save the model. Resolve the sync error before running a simulation."); return; }
     const result = simulate(graph.nodes, graph.edges, settings, {}, REQUIRE_ARROWS);
     setSimulationSettings(result.settings);
     void persistModelSettings(result.settings);
     const run = createSimulationRun(result, {}, { modelRevision: graph.revision, nodes: graph.nodes });
-    if (cloudProject?.canEdit) void recordStudyEvent(sessionId, "simulation", run.errors.length).catch(() => toast.error("Study run could not be recorded."));
+    if (cloudProject.canEdit) void recordStudyEvent(sessionId, "simulation", run.errors.length).catch(() => toast.error("Study run could not be recorded."));
     setSimulationPlaybackFrame({ nodeIds: [], edgeIds: [] });
     setSimulation(run);
     setSimulationRuns([run]);
@@ -1341,7 +1288,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
 
   /** Sensitivity2All on the current model and time bounds; `targetId` defaults to the last choice, then the first stock. */
   async function runSensitivity(targetId?: string) {
-    const graph = cloudProject ? await flushCloud() : { nodes, edges, revision };
+    const graph = await flushCloud();
     if (!graph) { toast.error("Could not save the model. Resolve the sync error before running a simulation."); return; }
     const base = simulate(graph.nodes, graph.edges, simulationSettings, {}, REQUIRE_ARROWS);
     const targets = listSensitivityTargets(graph.nodes, graph.edges, base);
@@ -1349,7 +1296,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     const result: SensitivityResult | { errors: string[] } = base.errors.length ? { errors: base.errors } : runSensitivity2All(graph.nodes, graph.edges, simulationSettings, target, undefined, REQUIRE_ARROWS);
     setSensitivity({ result, targetId: target, modelRevision: graph.revision, settings: simulationSettings });
     setSimulationView("sensitivity");
-    if (cloudProject?.canEdit) void recordStudyEvent(sessionId, "simulation", result.errors.length).catch(() => toast.error("Study run could not be recorded."));
+    if (cloudProject.canEdit) void recordStudyEvent(sessionId, "simulation", result.errors.length).catch(() => toast.error("Study run could not be recorded."));
     setSimulationOpen(true);
     const ranked = "rows" in result && Array.isArray(result.rows) ? result.rows.length : 0;
     announce(result.errors.length ? "Sensitivity needs attention before it can be trusted" : `Sensitivity complete · ${ranked} constants ranked`);
@@ -1428,9 +1375,9 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   }
 
   function openShareDialog() {
+    // Access is enforced by the project's privacy on the server; the link is just the project URL.
     const url = new URL(window.location.href);
-    if (privacy === "shared") url.searchParams.set("access", "shared");
-    else url.searchParams.delete("access");
+    url.search = "";
     setShareUrl(url.toString());
     setLinkCopied(false);
     setShareOpen(true);
@@ -1451,22 +1398,8 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   }
 
   async function changePrivacy(nextPrivacy: SessionPrivacy) {
-    if (cloudProject) {
-      try { await configureCloudProject(sessionId, { privacy: nextPrivacy }); window.location.reload(); }
-      catch (error) { toast.error(error instanceof Error ? error.message : "Privacy could not be saved."); }
-      return;
-    }
-    setPrivacy(nextPrivacy);
-    const url = new URL(window.location.href);
-    if (nextPrivacy === "shared") url.searchParams.set("access", "shared");
-    else url.searchParams.delete("access");
-    setShareUrl(url.toString());
-    try {
-      setLocalSessionPrivacy(sessionId, nextPrivacy);
-    } catch {
-      // The project remains private in memory if browser storage is unavailable.
-    }
-    announce(nextPrivacy === "private" ? "Project is private and local" : "Project can be shared with the project link");
+    try { await configureCloudProject(sessionId, { privacy: nextPrivacy }); window.location.reload(); }
+    catch (error) { toast.error(error instanceof Error ? error.message : "Privacy could not be saved."); }
   }
 
   const isSaving = saveState === "saving";
@@ -1522,15 +1455,15 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" side="bottom" aria-label="Studio menu">
-              {cloudProject && !cloudProject.canEdit ? <DropdownMenuItem disabled>Read-only admin inspection</DropdownMenuItem> : null}
+              {!cloudProject.canEdit ? <DropdownMenuItem disabled>Read-only admin inspection</DropdownMenuItem> : null}
               <DropdownMenuItem asChild>
-                <Link href="/studio" onClick={async (event) => { if (!cloudProject || event.metaKey || event.ctrlKey) return; event.preventDefault(); if (await flushCloud()) router.push("/studio"); else toast.error("Your changes are not synced. Export your draft before leaving."); }}>Back to dashboard</Link>
+                <Link href="/studio" onClick={async (event) => { if (event.metaKey || event.ctrlKey) return; event.preventDefault(); if (await flushCloud()) router.push("/studio"); else toast.error("Your changes are not synced. Export your draft before leaving."); }}>Back to dashboard</Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
-                <Link href="/" onClick={async (event) => { if (!cloudProject || event.metaKey || event.ctrlKey) return; event.preventDefault(); if (await flushCloud()) router.push("/"); else toast.error("Your changes are not synced. Export your draft before leaving."); }}>Back to landing page</Link>
+                <Link href="/" onClick={async (event) => { if (event.metaKey || event.ctrlKey) return; event.preventDefault(); if (await flushCloud()) router.push("/"); else toast.error("Your changes are not synced. Export your draft before leaving."); }}>Back to landing page</Link>
               </DropdownMenuItem>
               <DropdownMenuSeparator />
-              <DropdownMenuItem disabled={Boolean(cloudProject && !cloudProject.canEdit)} onSelect={() => setModelSettingsOpen(true)}>
+              <DropdownMenuItem disabled={!cloudProject.canEdit} onSelect={() => setModelSettingsOpen(true)}>
                 Model settings…
               </DropdownMenuItem>
               <DropdownMenuSeparator />
@@ -2077,7 +2010,7 @@ function ShareDialog({ open, shareUrl, linkCopied, privacy, onCopy, onPrivacyCha
         </div>
         <div className="share-privacy-card">
           <div className="share-privacy-heading"><span className="eyebrow">Access</span><strong>{privacy === "private" ? "Private by default" : "Shared with a link"}</strong></div>
-          <p>{privacy === "private" ? "Local only. Keep this project on your device until you choose to share it." : "People with the project link can join when a live connection is available."}</p>
+          <p>{privacy === "private" ? "Only you can open this project. Share it to let others with the link join." : "People with the project link can join when a live connection is available."}</p>
           <div className="share-privacy-options" role="group" aria-label="Project access">
             <Button type="button" size="sm" variant={privacy === "private" ? "dark" : "secondary"} aria-pressed={privacy === "private"} onClick={() => onPrivacyChange("private")}>Private</Button>
             <Button type="button" size="sm" variant={privacy === "shared" ? "dark" : "secondary"} aria-pressed={privacy === "shared"} onClick={() => onPrivacyChange("shared")}>Anyone with link</Button>

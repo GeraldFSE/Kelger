@@ -44,8 +44,8 @@ registers and verifies the requested email. Platform login is not an app account
    when the app checks `studio_identity`; no manual role edit is needed.
 2. Create a private project, add nodes/flows, wait for Saved, then reload.
    Equations and units must survive. Clear a unit/equation and reload again.
-   Old models can be explicitly copied using **Local drafts → Copy to cloud**.
-   Local copies are retained, including if an upload fails.
+   Old local-only models (removed 2026-10-12) are moved by exporting their
+   JSON and importing it into a new cloud project.
 3. As admin, open `/admin`. All cloud projects appear, 50 per page, including
    other users’ private projects (read-only inspection). Assign one of the three
    groups and a common task version before collecting research data.

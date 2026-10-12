@@ -1,6 +1,6 @@
 # Kelger architecture
 
-This document shows the intended product shape behind the current prototype. A newly created project starts with an empty graph and works offline: the browser keeps its snapshot in `localStorage` and same-origin tabs exchange operations with `BroadcastChannel`. The planned durable path uses normalized, project-scoped node and edge rows with idempotent operations; see [Scalable model persistence](./persistence.md). The InsForge boundary is deliberately kept small so realtime persistence, auth, and study instrumentation can be added without redesigning the canvas.
+This document shows the intended product shape behind the current prototype. A newly created project starts with an empty graph in InsForge: normalized, project-scoped node and edge rows saved through idempotent operations (see [Scalable model persistence](./persistence.md)). The browser keeps only a recovery draft and the time bounds in `localStorage`; there is no offline or local-only project mode. The InsForge boundary is deliberately kept small so realtime persistence, auth, and study instrumentation can be added without redesigning the canvas.
 
 ## Route map
 
