@@ -234,5 +234,11 @@
       "to": "policy_2_effect_of_mask_wearing_on_transmission_coefficient",
       "kind": "causal"
     }
-  ]
+  ],
+  "modelSettings": {
+    "timeUnit": "month",
+    "initialTime": 0,
+    "finalTime": 6,
+    "timeStep": 0.0625
+  }
 }

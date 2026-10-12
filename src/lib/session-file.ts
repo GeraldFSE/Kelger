@@ -1,6 +1,7 @@
 import { MAX_ARROW_CURVE } from "@/lib/demo-model";
 import { clampLoopSize, isLoopDirection } from "@/lib/loop-marker";
 import type { GraphConnectionStyle, GraphEdge, GraphEdgeKind, GraphNode, GraphNodeKind } from "@/lib/demo-model";
+import { parseModelSettings, type ModelSettings } from "@/lib/model-settings";
 
 export const SESSION_FILE_FORMAT = "utc2704-session";
 export const SESSION_FILE_VERSION = 1;
@@ -13,12 +14,14 @@ export type SessionFile = {
   exportedAt: string;
   nodes: GraphNode[];
   edges: GraphEdge[];
+  /** Time bounds (Model settings). Optional so files exported before they existed still import. */
+  modelSettings?: ModelSettings;
 };
 
-type ParsedSessionFile = Pick<SessionFile, "title" | "nodes" | "edges">;
+type ParsedSessionFile = Pick<SessionFile, "title" | "nodes" | "edges" | "modelSettings">;
 
 /** Import diagram content without renaming the destination project. */
-export function modelImportContent(currentTitle: string, imported: ParsedSessionFile): ParsedSessionFile {
+export function modelImportContent(currentTitle: string, imported: ParsedSessionFile): Pick<SessionFile, "title" | "nodes" | "edges"> {
   return { title: currentTitle, nodes: imported.nodes, edges: imported.edges };
 }
 
@@ -34,7 +37,7 @@ function invalid(message: string): { ok: false; error: string } {
   return { ok: false, error: `Import failed: ${message}` };
 }
 
-export function createSessionFile(sessionId: string, title: string, nodes: GraphNode[], edges: GraphEdge[]): SessionFile {
+export function createSessionFile(sessionId: string, title: string, nodes: GraphNode[], edges: GraphEdge[], modelSettings?: ModelSettings): SessionFile {
   return {
     format: SESSION_FILE_FORMAT,
     version: SESSION_FILE_VERSION,
@@ -43,6 +46,7 @@ export function createSessionFile(sessionId: string, title: string, nodes: Graph
     exportedAt: new Date().toISOString(),
     nodes,
     edges,
+    ...(modelSettings ? { modelSettings } : {}),
   };
 }
 
@@ -131,6 +135,9 @@ export function parseSessionFile(input: unknown): { ok: true; value: ParsedSessi
     });
   }
 
+  const modelSettings = input.modelSettings === undefined ? null : parseModelSettings(input.modelSettings);
+  if (input.modelSettings !== undefined && !modelSettings) return invalid("the model settings (time bounds) are not valid.");
+
   const title = typeof input.title === "string" && input.title.trim() ? input.title.trim() : "Untitled model";
-  return { ok: true, value: { title, nodes, edges } };
+  return { ok: true, value: { title, nodes, edges, ...(modelSettings ? { modelSettings } : {}) } };
 }

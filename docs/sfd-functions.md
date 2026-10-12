@@ -66,6 +66,17 @@ an optional `model_settings` argument, `studio_load_project` returns
 The client stores the settings through a second call so a backend that has not
 run the migration still creates the project and falls back to the device copy.
 
+**Export JSON** writes the time bounds as an optional `modelSettings` object
+(`timeUnit`, `initialTime`, `finalTime`, `timeStep`) in the same
+`utc2704-session` v1 file; a project without a chosen time unit omits it.
+**Import JSON** validates it with `parseModelSettings` (an invalid object
+rejects the whole file) and applies it to the destination project: the device
+copy always, and `studio_configure_project` for an editable cloud project, with
+a warning toast if the backend cannot store it. Files without `modelSettings`
+keep the destination's current time bounds. Settings never enter the
+`import_snapshot` graph operation. `thu-flu-sfd.json` carries the Thu Flu
+sample's bounds (`THU_FLU_SETTINGS`).
+
 ## Enter equations
 
 Click a flow arrow and edit its **Rate equation** and **Units**. On a variable,

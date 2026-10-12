@@ -42,7 +42,7 @@ import { flowQuantityOptions, inferModelTimeUnit, joinFlowUnits, mergeUnitOption
 import { equationCauses, flowCauses, stockCauses, structuralNetFlow, variableCauses, type Cause } from "@/lib/equation-causes";
 import { listSensitivityTargets, runSensitivity2All, SENSITIVITY_DISPLAYS, type SensitivityDisplay, type SensitivityResult } from "@/lib/sensitivity";
 import { initialOverrides, reconcileOverrides, runSynthesim, sliderRange, type SliderRange, type SynthesimResult } from "@/lib/synthesim";
-import { DEFAULT_MODEL_SETTINGS, fromSimulationSettings, parseModelSettings, TIME_STEP_OPTIONS, TIME_UNITS, toModelSettingsDraft, toSimulationSettings, validateModelSettings, type ModelSettingsDraft, type ModelSettingsField } from "@/lib/model-settings";
+import { DEFAULT_MODEL_SETTINGS, fromSimulationSettings, isTimeUnit, parseModelSettings, TIME_STEP_OPTIONS, TIME_UNITS, toModelSettingsDraft, toSimulationSettings, validateModelSettings, type ModelSettingsDraft, type ModelSettingsField } from "@/lib/model-settings";
 import { TimeBoundsFields } from "@/components/studio/time-bounds-fields";
 import { listSimulationParameters, MAX_INTEGRATION_STEPS, MAX_SAVED_POINTS, normalizeIdentifier, simulate, type SimulationResult, type SimulationSettings, type SimulationVariation } from "@/lib/simulation";
 import { canCompareSimulationRun, createSimulationRun, createSimulationRunExport, toSimulationRunSummary, type SimulationRun } from "@/lib/simulation-runs";
@@ -700,10 +700,12 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   const safeTitle = sessionTitle.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "model";
 
   const exportModel = useCallback(() => {
-    const file = createSessionFile(sessionId, sessionTitle, nodes, edges);
+    // A project that predates time bounds has no chosen unit; its file then carries no settings.
+    const settings = isTimeUnit(simulationSettings.timeUnit) ? fromSimulationSettings(simulationSettings) : undefined;
+    const file = createSessionFile(sessionId, sessionTitle, nodes, edges, settings);
     downloadJson(`kelger-${safeTitle}.json`, file);
     announce(`Exported ${nodes.length} ${nodes.length === 1 ? "node" : "nodes"} as JSON`);
-  }, [announce, edges, nodes, safeTitle, sessionId, sessionTitle]);
+  }, [announce, edges, nodes, safeTitle, sessionId, sessionTitle, simulationSettings]);
 
   const [traceCount, setTraceCount] = useState(0);
   useEffect(() => {
@@ -747,6 +749,14 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
       const hasCurrentModel = nodes.length > 0 || edges.length > 0;
       if (hasCurrentModel && !window.confirm(`Replace the current model with ${parsed.value.nodes.length} ${parsed.value.nodes.length === 1 ? "node" : "nodes"}?`)) return;
       importSnapshot(parsed.value);
+      const importedSettings = parsed.value.modelSettings;
+      if (importedSettings) {
+        const settings = toSimulationSettings(importedSettings);
+        setSimulationSettings(settings);
+        void persistModelSettings(settings).then((cloudSaved) => {
+          if (!cloudSaved) toast.warning("Time bounds are saved on this device only until the backend is updated.");
+        });
+      }
       setSelectedId("");
       setEditingNodeId("");
       setPanelOpen(false);
@@ -1292,11 +1302,16 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
   }
 
 
-  /** Keeps the project's time bounds: on this device always, and in the cloud when the backend accepts them. */
-  function persistModelSettings(settings: SimulationSettings) {
+  /**
+   * Keeps the project's time bounds: on this device always, and in the cloud when the backend accepts them.
+   * Resolves false only when a cloud project could not store them (the device copy still applies).
+   */
+  async function persistModelSettings(settings: SimulationSettings) {
     const model = fromSimulationSettings(settings);
     writeLocalModelSettings(sessionId, model);
-    if (cloudProject?.canEdit) void configureCloudProject(sessionId, { model_settings: model }).catch(() => { /* pre-migration backend: the device copy still applies */ });
+    if (!cloudProject?.canEdit) return true;
+    try { await configureCloudProject(sessionId, { model_settings: model }); return true; }
+    catch { return false; }
   }
 
   async function runSimulationWithSettings(settings: SimulationSettings) {
@@ -1304,7 +1319,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
     if (!graph) { toast.error("Could not save the model. Resolve the sync error before running a simulation."); return; }
     const result = simulate(graph.nodes, graph.edges, settings, {}, REQUIRE_ARROWS);
     setSimulationSettings(result.settings);
-    persistModelSettings(result.settings);
+    void persistModelSettings(result.settings);
     const run = createSimulationRun(result, {}, { modelRevision: graph.revision, nodes: graph.nodes });
     if (cloudProject?.canEdit) void recordStudyEvent(sessionId, "simulation", run.errors.length).catch(() => toast.error("Study run could not be recorded."));
     setSimulationPlaybackFrame({ nodeIds: [], edgeIds: [] });
@@ -1756,7 +1771,7 @@ export function StudioSession({ sessionId, sharedAccess = false, cloudProject }:
       <ShareDialog open={shareOpen} shareUrl={shareUrl} linkCopied={linkCopied} privacy={privacy} onCopy={() => void copySessionLink()} onPrivacyChange={changePrivacy} onClose={() => setShareOpen(false)} />
       {modelSettingsOpen ? <ModelSettingsDialog settings={simulationSettings} inferredTimeUnit={modelTimeUnit} onClose={() => setModelSettingsOpen(false)} onSave={(settings) => {
         setSimulationSettings(settings);
-        persistModelSettings(settings);
+        void persistModelSettings(settings);
         setModelSettingsOpen(false);
         note(`Time bounds set to ${settings.initialTime} to ${settings.finalTime} ${settings.timeUnit}s, time step ${settings.timeStep}`);
       }} /> : null}
