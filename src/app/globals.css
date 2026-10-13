@@ -653,10 +653,27 @@ button {
 .dialog-field-error { color: #333; font-weight: 600; }
 .dialog-fieldset { display: grid; gap: .8rem; margin: 1rem 0 0; padding: .9rem 1rem 1rem; border: 1px solid var(--mist); border-radius: .75rem; }
 .dialog-fieldset legend { padding: 0 .35rem; color: var(--ink); font-size: .68rem; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; }
-.dialog-field-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; }
+.dialog-time-bounds-accordion { margin: 1rem 0 0; overflow: hidden; border: 1px solid var(--mist); border-radius: .75rem; }
+.dialog-time-bounds-accordion > summary { display: grid; grid-template-columns: max-content minmax(0, 1fr) 1rem; align-items: center; gap: .75rem; min-height: 3rem; padding: .65rem .9rem; cursor: pointer; list-style: none; }
+.dialog-time-bounds-accordion > summary::-webkit-details-marker { display: none; }
+.dialog-time-bounds-accordion > summary:focus-visible { outline: 2px solid var(--ink); outline-offset: -3px; border-radius: .65rem; }
+.dialog-time-bounds-accordion-title { color: var(--ink); font-size: .78rem; font-weight: 650; }
+.dialog-time-bounds-accordion-value { overflow: hidden; color: var(--graphite); font-size: .72rem; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+.dialog-time-bounds-accordion-caret { color: var(--graphite); transition: transform 160ms ease; }
+.dialog-time-bounds-accordion[open] .dialog-time-bounds-accordion-caret { transform: rotate(180deg); }
+.dialog-time-bounds-fields { display: grid; gap: .8rem; padding: 0 .9rem 1rem; }
+@media (prefers-reduced-motion: reduce) { .dialog-time-bounds-accordion-caret { transition: none; } }
+.dialog-field-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; gap: .75rem; }
+.dialog-field-row-help { margin-top: -.35rem; }
 @media (max-width: 560px) { .dialog-field-row { grid-template-columns: 1fr; } }
-.dialog-select { height: 2.5rem; border: 1px solid var(--mist); border-radius: .5rem; background: #fff; padding: 0 .75rem; font: inherit; font-size: .82rem; color: var(--ink); }
-.dialog-select[aria-invalid="true"] { border-color: #555; box-shadow: 0 0 0 3px rgba(17,17,17,.1); }
+.dialog-select-trigger { height: 2.5rem; min-width: 0; justify-content: space-between; gap: .75rem; border: 1px solid var(--mist); border-radius: .5rem; background: #fff; padding: 0 .75rem; color: var(--ink); font: inherit; font-size: .82rem; text-align: left; box-shadow: 0 1px 2px rgb(0 0 0 / 5%); }
+.dialog-select-trigger:focus-visible { outline: none; border-color: var(--ink); box-shadow: 0 0 0 3px rgb(17 17 17 / 12%); }
+.dialog-select-trigger[aria-invalid="true"] { border-color: #555; box-shadow: 0 0 0 3px rgb(17 17 17 / 10%); }
+.dialog-select-trigger > svg { flex: 0 0 1rem; width: 1rem; height: 1rem; margin: 0; opacity: .8; }
+.dialog-select-content { z-index: 1000; overflow: hidden; border: 1px solid var(--mist); border-radius: .5rem; background: #fff; color: var(--ink); box-shadow: 0 8px 24px rgb(0 0 0 / 12%); }
+.dialog-select-content [data-radix-select-viewport] { padding: .25rem; }
+.dialog-select-item { min-height: 2.25rem; border-radius: .3rem; padding: .45rem 2rem .45rem .65rem; font: inherit; font-size: .82rem; }
+.dialog-select-item[data-highlighted] { outline: none; background: #f1f1f1; color: var(--ink); }
 .dialog-checkbox, .simulation-settings-checkbox { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; color: var(--ink); font-size: .74rem; font-weight: 600; }
 .dialog-checkbox input, .simulation-settings-checkbox input { accent-color: var(--ink); }
 .simulation-settings-checkbox { margin-top: .6rem; }
@@ -707,7 +724,7 @@ button {
 .connected-people-copy strong { display: grid; width: 1.15rem; height: 1.15rem; place-items: center; border-radius: 50%; background: #f5f5f5; color: var(--signal-deep); font-size: .58rem; }
 .t-avatar-group { display: flex; align-items: center; }
 .t-avatar { transform-origin: center; transform: translateY(var(--shift, 0px)) scale(var(--scale-active, 1)); transition: transform var(--avatar-dur) var(--avatar-ease-in); will-change: transform; }
-.presence-avatar { position: relative; z-index: 1; display: grid; width: 2rem; height: 2rem; flex: 0 0 auto; margin-left: -.48rem; place-items: center; border: 2px solid var(--panel); border-radius: 50%; color: var(--panel); font-family: var(--font-utility), monospace; font-size: .56rem; font-weight: 600; letter-spacing: .02em; box-shadow: 0 2px 7px rgba(31,31,31,.12); outline: none; }
+.presence-avatar { position: relative; z-index: 1; display: grid; width: 2rem; height: 2rem; flex: 0 0 auto; margin-left: -.48rem; place-items: center; border: 2px solid var(--panel); border-radius: 50%; background: transparent; color: var(--ink); font-family: var(--font-utility), monospace; font-size: .56rem; font-weight: 600; letter-spacing: .02em; box-shadow: 0 2px 7px rgba(31,31,31,.12); outline: none; }
 .presence-avatar:first-child { margin-left: 0; }
 .presence-avatar { cursor: pointer; }
 .presence-avatar:hover, .presence-avatar:focus-visible { z-index: 4; }
@@ -1439,6 +1456,13 @@ button {
 .studio-app .react-flow__edge.is-simulation-active .react-flow__edge-path { stroke: #111111; stroke-width: 3; }
 .studio-app .graph-node.is-error-highlighted { border-color: #b42318; box-shadow: 0 0 0 4px rgba(180,35,24,.18), 0 4px 12px rgba(180,35,24,.12); }
 .studio-app .graph-node.is-error-highlighted.is-selected { border-color: #b42318; box-shadow: 0 0 0 4px rgba(180,35,24,.24), 0 4px 12px rgba(180,35,24,.16); }
+.studio-app .graph-node.is-remote-selected:not(.graph-node--cloud):not(.graph-node--loop) { outline: 2px dashed var(--remote-selection-color, #555); outline-offset: 3px; }
+.studio-app .graph-node--cloud.is-remote-selected .graph-cloud-shape path { stroke: var(--remote-selection-color, #555); stroke-width: 2.8; stroke-dasharray: 4 2; }
+.studio-app .graph-node--loop.is-remote-selected .graph-loop-arrow path { stroke: var(--remote-selection-color, #555); stroke-width: 2.8; stroke-dasharray: 4 2; }
+.studio-app .react-flow__edge.is-remote-selected .react-flow__edge-path { filter: drop-shadow(0 0 2px rgba(40,40,40,.34)); }
+.studio-app .graph-node-collaborator-selections { position: absolute; z-index: 6; top: -.85rem; left: 50%; display: flex; max-width: 100%; align-items: center; gap: .2rem; transform: translateX(-50%); pointer-events: none; }
+.studio-app .graph-node-collaborator-selection { max-width: 8rem; overflow: hidden; border: 1px solid #fff; border-radius: 999px; padding: .15rem .38rem; color: #fff; font-family: var(--font-interface), sans-serif; font-size: .58rem; font-weight: 600; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; box-shadow: 0 1px 4px rgba(0,0,0,.16); }
+.studio-app .graph-node-collaborator-selection--overflow { background: #444; }
 .studio-app .graph-node--cloud.is-error-highlighted { border: 0; background: transparent; box-shadow: none; }
 .studio-app .graph-node--cloud.is-error-highlighted .graph-cloud-shape { filter: drop-shadow(0 0 3px rgba(180,35,24,.35)); }
 .studio-app .graph-node--cloud.is-error-highlighted .graph-cloud-shape path { fill: #fff8f7; stroke: #b42318; stroke-width: 3; }
@@ -1475,10 +1499,14 @@ button {
 .studio-app .graph-measure-line { vector-effect: non-scaling-stroke; }
 .studio-app .react-flow__selection,
 .studio-app .react-flow__nodesselection-rect { border: 2px dotted #111; background: rgba(17,17,17,.05); }
-.studio-app .remote-cursor { position: absolute; z-index: 20; width: 0; height: 0; pointer-events: none; transition: left 90ms linear, top 90ms linear; will-change: left, top; }
+.studio-app .remote-cursor-overlay { position: absolute; z-index: 1002; inset: 0; overflow: hidden; pointer-events: none; }
+.studio-app .remote-cursor { position: absolute; z-index: 1; width: 0; height: 0; pointer-events: none; will-change: left, top; }
+.studio-app .remote-cursor.is-offscreen { z-index: 2; }
 .studio-app .remote-cursor-arrow { position: absolute; top: 0; left: 0; display: block; width: 21px; height: 28px; overflow: visible; filter: drop-shadow(0 2px 3px rgba(31,31,31,.22)); }
 .studio-app .remote-cursor-arrow path { stroke: #fff; stroke-linejoin: round; stroke-width: 1.35px; vector-effect: non-scaling-stroke; }
 .studio-app .remote-cursor-name { position: absolute; top: 19px; left: 17px; display: block; border: 1px solid rgba(255,255,255,.8); border-radius: 6px; padding: .28rem .48rem; color: #fff; font-family: var(--font-interface), sans-serif; font-size: 10px; font-weight: 700; line-height: 1.1; white-space: nowrap; filter: drop-shadow(0 2px 3px rgba(31,31,31,.16)); }
+.studio-app .remote-cursor-name.is-docked-right { right: 6px; left: auto; }
+.studio-app .remote-cursor-name.is-docked-bottom { top: auto; bottom: 6px; }
 
 @media (max-width: 680px) {
   .studio-app .react-flow__controls { left: .75rem; bottom: .75rem; }
@@ -2790,7 +2818,7 @@ button {
 .admin-user-row { display: grid; grid-template-columns: minmax(210px, 1.15fr) 165px minmax(360px, 1.55fr) auto; align-items: center; gap: 1rem; border: 1px solid #e4e4e4; border-radius: 13px; background: rgba(255,255,255,.8); padding: .75rem .85rem; }
 .admin-user-identity { display: flex; min-width: 0; align-items: center; gap: .7rem; }
 .admin-user-identity > div { min-width: 0; }
-.admin-user-avatar { display: grid; width: 2.35rem; height: 2.35rem; flex: 0 0 auto; place-items: center; overflow: hidden; border: 1px solid rgba(17,17,17,.16); border-radius: 999px; background: #f3f3f3; }
+.admin-user-avatar { display: grid; width: 2.35rem; height: 2.35rem; flex: 0 0 auto; place-items: center; overflow: hidden; border: 1px solid rgba(17,17,17,.16); border-radius: 999px; background: transparent; }
 .admin-user-avatar .presence-avatar-glyph { width: 1.75rem; height: 1.75rem; }
 .admin-user-identity strong { display: block; overflow: hidden; color: var(--ink); font-family: var(--font-display), sans-serif; font-size: .82rem; font-weight: 600; letter-spacing: -.025em; text-overflow: ellipsis; white-space: nowrap; }
 .admin-user-identity span { display: block; margin-top: .25rem; overflow: hidden; color: #979797; font-family: var(--font-utility), monospace; font-size: .51rem; letter-spacing: .04em; text-overflow: ellipsis; white-space: nowrap; }

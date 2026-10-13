@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { hasInsForgeConfig, normalizeAuthUser, syncPresenceProfile, type AuthUser } from "@/lib/auth";
+import { defaultPresenceAvatar, defaultPresenceColor } from "@/lib/presence";
 
 function memoryStorage() {
   const store = new Map<string, string>();
@@ -18,10 +19,22 @@ describe("normalizing an account", () => {
   it("prefers the profile, then metadata, then the email for the name, and validates avatar and colour", () => {
     expect(normalizeAuthUser({ id: "u1", email: "ann@example.test", profile: { name: " Ann ", presence_avatar: "cat", presence_color: "#123456" } }, "insforge"))
       .toEqual({ id: "u1", email: "ann@example.test", name: "Ann", avatar: "cat", color: "#123456", source: "insforge" });
-    expect(normalizeAuthUser({ id: "u2", email: "bo@example.test", metadata: { name: "Bo", presence_avatar: "dragon", presence_color: "red" } }, "insforge"))
-      .toMatchObject({ name: "Bo", avatar: "person", color: "#E5484D" });
+    expect(normalizeAuthUser({ id: "u2", email: "bo@example.test", metadata: { name: "Bo", presence_avatar: "unknown-avatar", presence_color: "red" } }, "insforge"))
+      .toMatchObject({ name: "Bo", avatar: defaultPresenceAvatar("u2"), color: defaultPresenceColor("u2") });
     expect(normalizeAuthUser({ id: "u3", email: "cy@example.test", profile: { name: "  " } }, "insforge")?.name).toBe("cy");
     expect(normalizeAuthUser({ id: "u4", email: "@example.test" }, "insforge")?.name).toBe("Guest");
+  });
+
+  it("assigns stable, identity-specific defaults while preserving saved avatar choices", () => {
+    const first = normalizeAuthUser({ id: "account-a", email: "a@example.test" }, "insforge");
+    const firstAgain = normalizeAuthUser({ id: "account-a", email: "a@example.test" }, "insforge");
+    const second = normalizeAuthUser({ id: "account-b", email: "b@example.test" }, "insforge");
+
+    expect(first?.avatar).toBe(firstAgain?.avatar);
+    expect(first?.color).toBe(firstAgain?.color);
+    expect(first?.avatar).not.toBe(second?.avatar);
+    expect(first?.color).not.toBe(second?.color);
+    expect(normalizeAuthUser({ id: "account-a", email: "a@example.test", profile: { presence_avatar: "person" } }, "insforge")?.avatar).toBe("person");
   });
 
   it("keeps a profile carried flat on the user", () => {

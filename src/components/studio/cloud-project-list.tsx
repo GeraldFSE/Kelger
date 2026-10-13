@@ -5,13 +5,15 @@ import Link from "next/link";
 import { Globe, Lock, MoreHorizontal, Trash2 } from "lucide-react";
 import { CloudProjectPreview } from "@/components/studio/cloud-project-preview";
 import { Button } from "@/components/ui/button";
-import { deleteCloudProject, listCloudProjects, type ProjectRow } from "@/lib/cloud-projects";
+import { deleteCloudProject, listRecentCloudProjects, type ProjectRow } from "@/lib/cloud-projects";
+import { readRecentProjectIds, RECENT_PROJECTS_UPDATED_EVENT } from "@/lib/recent-projects";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { toast } from "sonner";
 import { useAuth } from "@/app/providers";
 import { ProjectCreator } from "@/components/studio/project-creator";
+import { defaultPresenceAvatar } from "@/lib/presence";
 
 export function CloudProjectList({ ownerId, onCreate }: { ownerId: string; onCreate: () => void }) {
   const { user } = useAuth();
@@ -25,22 +27,27 @@ export function CloudProjectList({ ownerId, onCreate }: { ownerId: string; onCre
   const [deleteError, setDeleteError] = useState("");
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
+    const updateRecentProjects = () => setRefresh((value) => value + 1);
+    window.addEventListener(RECENT_PROJECTS_UPDATED_EVENT, updateRecentProjects);
+    return () => window.removeEventListener(RECENT_PROJECTS_UPDATED_EVENT, updateRecentProjects);
+  }, []);
+  useEffect(() => {
     let active = true;
-    void listCloudProjects(page, ownerId, true).then(data => { if (active) { setRows(data.slice(0, 50)); setHasNext(data.length > 50); setError(""); } }).catch(e => { if (active) setError(e.message); }).finally(() => { if (active) setLoading(false); });
+    void listRecentCloudProjects(ownerId, page === 0 ? readRecentProjectIds(ownerId) : [], page).then(result => { if (active) { setRows(result.rows); setHasNext(result.hasNext); setError(""); } }).catch(e => { if (active) setError(e.message); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [page, ownerId, refresh]);
   return <div className="space-y-6">
     {error ? <p role="alert">{error}</p> : null}
     {loading ? <p role="status">Loading projects…</p> : !error && !rows.length ? <div className="flex min-h-60 flex-col items-center justify-center gap-3 rounded-[14px] border border-dashed border-mist bg-panel px-6 py-10 text-center">
       <h3 className="text-lg font-semibold">No projects yet</h3>
-      <p className="max-w-sm text-sm leading-relaxed text-ink-soft">Start with a blank canvas and build your first model. Your saved projects will appear here.</p>
+      <p className="max-w-sm text-sm leading-relaxed text-ink-soft">Start with a blank canvas, or open a shared project link to see it here.</p>
       <Button className="mt-2" size="sm" onClick={onCreate}>Create project</Button>
     </div> : null}
     <div className="session-card-grid">{rows.map(row => <article className="session-card" key={row.id}>
       <Link className="session-card-preview-link" href={`/studio/${row.id}`} aria-label={`Open ${row.title}`}><CloudProjectPreview key={`${row.id}:${row.revision}`} id={row.id} revision={row.revision} /></Link>
       <div className="session-card-body space-y-3">
       <div className="session-card-heading"><div className="session-card-title-wrap"><h3>{row.title}</h3></div><span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-ink-soft">{row.privacy === "private" ? <Lock size={14} aria-hidden="true" /> : <Globe size={14} aria-hidden="true" />}{row.privacy === "private" ? "Private" : "Shared"}</span></div>
-      <ProjectCreator creator={user?.id === row.owner_id ? user : null} />
+      <ProjectCreator creator={row.creator ?? (user?.id === row.owner_id ? user : { name: "", avatar: defaultPresenceAvatar(row.owner_id) })} shared={row.privacy === "shared"} />
       <p className="text-xs text-ink-soft">Created <time dateTime={row.created_at}>{new Date(row.created_at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</time></p>
       <div className="flex items-center justify-between gap-3">
       <Button asChild variant="dark" size="sm"><Link href={`/studio/${row.id}`}>Open project</Link></Button>

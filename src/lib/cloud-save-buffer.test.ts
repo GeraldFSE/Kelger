@@ -11,19 +11,22 @@ describe("cloud save buffer", () => {
     const onError = vi.fn();
     return { send, onPending, onError, queue: createCloudSaveBuffer({ send, onPending, onError }) };
   }
-  it("combines five moves into one final position after two quiet seconds", async () => {
+  it("combines five moves into one final position after a quarter second of quiet", async () => {
     const { queue, send, onPending } = setup();
-    for (let i = 1; i <= 5; i++) { queue.enqueue(move(i)); await vi.advanceTimersByTimeAsync(300); }
+    for (let i = 1; i <= 5; i++) { queue.enqueue(move(i)); await vi.advanceTimersByTimeAsync(100); }
     expect(send).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1700);
+    await vi.advanceTimersByTimeAsync(250);
     expect(send).toHaveBeenCalledTimes(1);
     expect(send.mock.calls[0][0]).toMatchObject({ id: "op-1", revision: 5, baseRevision: 0, nodePositions: [{ nodeId: "a", position: { x: 5, y: 0 } }] });
     expect(onPending).toHaveBeenLastCalledWith(false);
   });
-  it("starts a save by five seconds even during continuous edits", async () => {
+  it("starts a save by 750 ms even during continuous edits", async () => {
     const { queue, send } = setup();
-    for (let i = 1; i <= 5; i++) { queue.enqueue(move(i)); await vi.advanceTimersByTimeAsync(1000); }
+    for (let i = 1; i <= 5; i++) { queue.enqueue(move(i)); await vi.advanceTimersByTimeAsync(200); }
     expect(send).toHaveBeenCalledTimes(1);
+    expect(queue.pending()).toBe(true);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(send).toHaveBeenCalledTimes(2);
     expect(queue.pending()).toBe(false);
   });
   it("flushes before structural operations and never merges across them", async () => {

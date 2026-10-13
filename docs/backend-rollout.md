@@ -1,9 +1,15 @@
 # Kelger backend rollout
 
-Fresh InsForge project: nodal, ap-southeast, created 2026-09-14 UTC. No previous
-project existed in the selected account; nothing was deleted. Migration
-`20260914171358_nodal-backend.sql` initializes this empty backend; it does not
-modify an existing production database.
+Current status (2026-10-12): the linked InsForge project is **Kelger** in
+ap-southeast (`https://94ziew7a.ap-southeast.insforge.app`). It has the same
+project ID as the backend previously referred to as Nodal; it is not a separate
+empty replacement. Existing accounts and project data remain in place. The
+local CLI link, `.env.local`, and hosted app all point to this backend.
+
+Historical migration filenames and schema identifiers retain their original
+names. Product-level realtime channels were migrated to the `kelger:` prefix
+with `20261012131850_kelger-realtime-channels.sql` and
+`20261012132016_fix-kelger-admin-subscription.sql`.
 
 Security: `studio_profiles.is_admin` is not browser-writable. `studio_identity`
 provisions it from the authenticated, verified email allowlist. Admin checks
@@ -90,7 +96,8 @@ Apply `migrations/20260916090000_model-settings.sql` to add
 applied, project creation still succeeds (the client calls the old
 two-argument `studio_create_project`), the time bounds live only in the
 creator's browser, and the Studio shows a warning toast at creation. Not yet
-applied to the hosted `nodal` project as of this note.
+applied to the hosted backend at the time of the original note; it has since
+been applied to Kelger.
 
 ## Arrows into flows (2026-09-16)
 
@@ -98,31 +105,17 @@ Apply `migrations/20260916120000_arrows-into-flows.sql` before cloud projects
 can store a causal arrow whose target is a flow edge (`to_node_id` = the flow's
 id). It replaces the node foreign key on `studio_edges.to_node_id` with a
 validation trigger (node or flow edge in the same project) and a cascade that
-deletes arrows into a deleted flow. Until it is applied, such arrows are
-rejected by the backend on save. Not yet applied to the hosted `nodal` project.
+deletes arrows into a deleted flow. The migration was not yet applied when
+this original note was written; it has since been applied to Kelger.
 
-## Replacement instance `kelger` (2026-10-12)
+## Node import constraint fix (2026-10-12)
 
-A fresh InsForge project, `kelger` (ap-southeast,
-`https://f6xawdxq.ap-southeast.insforge.app`), was created in a separate
-account and linked to this directory; `.insforge/` and `.env.local` stay
-untracked. All eight migrations through `20261010120000_shadow-variables.sql`
-were applied in order with `insforge db migrations up --all`. Verified: ten
-`studio_*` tables with RLS enabled, nineteen `studio_*` functions, realtime
-channels `studio:%`, `nodal:admin` and `nodal:assistance`, `authenticated`
-holds only SELECT on the tables, and `anon` cannot execute
-`studio_is_admin` or `studio_create_project`.
-
-It starts empty: no accounts, projects or outcomes were copied from `nodal`.
-The admin allowlist in `20260914171358_nodal-backend.sql` is unchanged, so only
-that verified email is provisioned as admin on this instance. Signed-in
-end-to-end checks have not been run against it yet.
-
-Fix (2026-10-12): on a fresh database the original node check is auto-named
+On a fresh database the original node check is auto-named
 `studio_nodes_check`, so the shadow-variables migration left it in place and
 saves containing a `<Time>`-style shadow node failed with
 `violates check constraint "studio_nodes_check"`.
 `20261012120000_drop-legacy-node-check.sql` drops it when the replacement
-`studio_nodes_data_check` exists; it is a no-op on `nodal`. Applied to `kelger`.
+`studio_nodes_data_check` exists. Both the shadow-variable and cleanup
+migrations are applied to the linked Kelger backend.
 `insforge config apply` was also run so the live auth settings match
 `insforge.toml` (email verification off).

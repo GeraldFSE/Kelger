@@ -3,7 +3,7 @@
 import { ASSISTANT_FEATURE_ENABLED } from "@/lib/product-features";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type FormEvent, type ReactNode } from "react";
-import { configureCloudProject, recordStudyEvent, loadCloudProject, watchCloud, type CloudProject } from "@/lib/cloud-projects";
+import { configureCloudProject, recordStudyEvent, loadCloudProject, loadCloudProjectSettings, watchCloud, type CloudProject } from "@/lib/cloud-projects";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { Connection } from "@xyflow/react";
@@ -32,7 +32,8 @@ import { CANVAS_HEIGHT, CANVAS_PADDING, CANVAS_WIDTH, centerModelOnCanvas, snapC
 import { readAssistantHistory, writeAssistantHistory } from "@/lib/assistant-history";
 import { prepareGuideContextWithStatus, type ConversationMemory } from "@/lib/assistant-context";
 import { canCreateFlowConnection, isFlowConnectionEndpoint, isPhysicalFlowConnection, type GraphEdge, type GraphNode } from "@/lib/demo-model";
-import { getPresenceTextColor, useCollaborativeSession, type Collaborator, type SessionPrivacy } from "@/lib/collaborative-session";
+import { useCollaborativeSession, type Collaborator, type SessionPrivacy } from "@/lib/collaborative-session";
+import { defaultPresenceAvatar } from "@/lib/presence";
 import { createGuidanceTraceExport, listGuidanceTrace, recordGuidanceResponse, recordGuidanceUnavailable } from "@/lib/guidance-trace";
 import { normalizeGuideRequest, type GuideChatTurn, type GuideResponse, type GuideTrigger } from "@/lib/guide";
 import { diagnoseModel, issuesPanelOrder, simulationIssueDiagnostics, type Diagnostic } from "@/lib/model-diagnostics";
@@ -280,6 +281,8 @@ export function StudioSession({ sessionId, cloudProject }: { sessionId: string; 
     // A project created before time bounds existed keeps inferring its time unit from the model's own units.
     return chosen ? toSimulationSettings(chosen) : { ...toSimulationSettings(DEFAULT_MODEL_SETTINGS), timeUnit: undefined };
   });
+  const simulationSettingsRef = useRef(simulationSettings);
+  useEffect(() => { simulationSettingsRef.current = simulationSettings; }, [simulationSettings]);
   const [learnerPrediction, setLearnerPrediction] = useState("");
   const [simulationExplanation, setSimulationExplanation] = useState("");
   const [simulationOpen, setSimulationOpen] = useState(false);
@@ -329,7 +332,7 @@ export function StudioSession({ sessionId, cloudProject }: { sessionId: string; 
   const modelRef = useRef<{ nodes: GraphNode[]; edges: GraphEdge[] }>({ nodes: emptyNodes, edges: emptyEdges });
   const simulationTimerRef = useRef<number | null>(null);
   const interventionAbortRef = useRef<AbortController | null>(null);
-  const { nodes, edges, revision, title: sessionTitle, members, cursors, recentChanges, addNode, addEdge, moveNodes, formatNodes: formatSessionNodes, updateNode, updateEdge, updateTitle, updateCursor, deleteNodes, deleteEdges, saveState, cloudError, flushCloud, importSnapshot, canUndo, canRedo, undo, redo } = useCollaborativeSession(sessionId, cloudProject, user?.id);
+  const { nodes, edges, revision, title: sessionTitle, members, cursors, remoteSelections, remoteNodePreviews, remoteEdgePreviews, recentChanges, addNode, addEdge, moveNodes, formatNodes: formatSessionNodes, updateNode, updateEdge, updateTitle, updateCursor, updateNodePositionPreview, updateEdgeCurvePreview, updateSelection, deleteElements, deleteEdges, saveState, cloudError, flushCloud, importSnapshot, canUndo, canRedo, undo, redo } = useCollaborativeSession(sessionId, cloudProject, user?.id);
   /** The unit of time for unit suggestions: chosen at creation, else whatever the model already uses. */
   const modelTimeUnit = simulationSettings.timeUnit ?? inferModelTimeUnit(nodes, edges) ?? DEFAULT_MODEL_SETTINGS.timeUnit;
   const selectedNode = useMemo(() => nodes.find((node) => node.id === selectedId), [nodes, selectedId]);
@@ -637,9 +640,17 @@ export function StudioSession({ sessionId, cloudProject }: { sessionId: string; 
 
   useEffect(() => {
     let active = true;
-    const refresh = () => void loadCloudProject(sessionId).then((p) => {
+    const refresh = () => void loadCloudProjectSettings(sessionId).then((project) => {
       if (!active) return;
       setStudyCondition(getStudyCondition(sessionId));
+      const model = parseModelSettings(project.model_settings);
+      if (!model) return;
+      const next = toSimulationSettings(model);
+      if (!sameSimulationSettings(simulationSettingsRef.current, next)) {
+        simulationSettingsRef.current = next;
+        writeLocalModelSettings(sessionId, model);
+        setSimulationSettings(next);
+      }
     }).catch(() => {});
     const stop = watchCloud(`studio:${sessionId}`, "project_changed", refresh, () => {});
     return () => { active = false; stop(); };
@@ -866,6 +877,7 @@ export function StudioSession({ sessionId, cloudProject }: { sessionId: string; 
   }
 
   function handleNodeSelect(id: string, position?: { x: number; y: number }) {
+    updateSelection({ nodeIds: [id], edgeIds: [] });
     const isAssistantErrorNode = (ASSISTANT_FEATURE_ENABLED && studyCondition === "integrated_ai") && assistantErrorNodeIds.includes(id);
     setEditingNodeId("");
     setSelectedId(id);
@@ -933,37 +945,33 @@ export function StudioSession({ sessionId, cloudProject }: { sessionId: string; 
   }
 
 
-  function handleDeleteNodes(requestedIds: string[]) {
-    if (!requestedIds.length) return;
+  function handleDeleteElements(requestedNodeIds: string[], edgeIds: string[]) {
+    if (!requestedNodeIds.length && !edgeIds.length) return;
     // Deleting a variable deletes its hidden copies too, so none is left showing nothing.
-    const nodeIds = [...requestedIds, ...dependentShadowIds(nodes, requestedIds)];
-    deleteNodes(nodeIds);
+    const nodeIds = [...new Set([...requestedNodeIds, ...dependentShadowIds(nodes, requestedNodeIds)])];
+    deleteElements(nodeIds, edgeIds);
     if (nodeIds.includes(editingNodeId)) setEditingNodeId("");
     if (nodeIds.includes(selectedId)) {
       setSelectedId("");
+      updateSelection({ nodeIds: [], edgeIds: [] });
       if (!assistantPanelIsOpen) setPanelOpen(false);
     }
-    setSelectedEdgeId("");
+    if (edgeIds.includes(selectedEdgeId) || nodeIds.length) setSelectedEdgeId("");
     setEdgeMenu(null);
     setNodeMenu(null);
     if (pendingLinkId && nodeIds.includes(pendingLinkId)) {
       setPendingLinkId(null);
       setActiveTool("select");
     }
-    note(`${nodeIds.length} ${nodeIds.length === 1 ? "node" : "nodes"} deleted for everyone in this project`);
-  }
-
-  function handleDeleteEdges(edgeIds: string[]) {
-    if (!edgeIds.length) return;
-    deleteEdges(edgeIds);
     if (edgeMenu && edgeIds.includes(edgeMenu.edgeId)) setEdgeMenu(null);
-    if (edgeIds.includes(selectedEdgeId)) setSelectedEdgeId("");
-    note(`${edgeIds.length} ${edgeIds.length === 1 ? "arrow" : "arrows"} deleted for everyone in this project`);
+    const deleted = [nodeIds.length ? `${nodeIds.length} ${nodeIds.length === 1 ? "node" : "nodes"}` : "", edgeIds.length ? `${edgeIds.length} ${edgeIds.length === 1 ? "arrow" : "arrows"}` : ""].filter(Boolean).join(" and ");
+    note(`${deleted} deleted for everyone in this project`);
   }
 
   function handleCanvasClick(point: { x: number; y: number }) {
     setEditingNodeId("");
     setSelectedId("");
+    updateSelection({ nodeIds: [], edgeIds: [] });
     if (!assistantPanelIsOpen) setPanelOpen(false);
     setNodeMenu(null);
     setEdgeMenu(null);
@@ -1180,7 +1188,7 @@ export function StudioSession({ sessionId, cloudProject }: { sessionId: string; 
   }
 
   function handleDeleteEdge(edgeId: string) {
-    handleDeleteEdges([edgeId]);
+    handleDeleteElements([], [edgeId]);
   }
 
   function handleNodeContextMenu(id: string, position: { x: number; y: number }) {
@@ -1637,7 +1645,7 @@ export function StudioSession({ sessionId, cloudProject }: { sessionId: string; 
         </aside>
 
         <section className="studio-canvas-shell" aria-label="Model editor">
-          <GraphCanvas onFlowEditStart={() => { setEdgeMenu(null); setPanelOpen(false); }} onFlowLabelSave={(id, label) => updateEdge(id, { label })} onEdgeCurveChange={handleEdgeCurveChange} synthesim={synthesim ? { overrides: synthesim.overrides, series: synthesim.result.series, onSlide: handleSlide, ranges: synthesim.ranges } : undefined} viewportBoundsRef={viewportBoundsRef} nodes={nodes} edges={edges} selectedId={selectedId} editingNodeId={editingNodeId} selectedEdgeId={selectedEdgeId} onSelect={handleNodeSelect} onNodeDoubleClick={startInlineNodeEdit} onNodeEditCancel={cancelInlineNodeEdit} onNodeLabelSave={saveNodeLabel} onLoopResize={(id, loopSize) => updateNode(id, { loopSize })} onCanvasClick={handleCanvasClick} onNodesMove={moveNodes} onNodeContextMenu={handleNodeContextMenu} onConnect={handleConnect} onEdgeSelect={openEdgeEditor} onEdgeContextMenu={(edgeId, position) => openEdgeEditor(edgeId, position, "context")} onNodesDelete={handleDeleteNodes} onEdgesDelete={handleDeleteEdges} cursors={cursors} onCursorMove={updateCursor} highlightedNodeIds={highlightedNodeIds} highlightedEdgeIds={highlightedEdgeIds} simulationNodeIds={simulationPlaybackFrame.nodeIds} simulationEdgeIds={simulationPlaybackFrame.edgeIds} errorNodeIds={assistantErrorNodeIds} errorEdgeIds={assistantErrorEdgeIds} focusRequest={focusRequest} centerRequest={centerRequest} onSelectedNodePositionChange={handleSelectedNodePositionChange} />
+          <GraphCanvas onFlowEditStart={() => { setEdgeMenu(null); setPanelOpen(false); }} onFlowLabelSave={(id, label) => updateEdge(id, { label })} onEdgeCurveChange={handleEdgeCurveChange} onEdgeCurvePreview={updateEdgeCurvePreview} synthesim={synthesim ? { overrides: synthesim.overrides, series: synthesim.result.series, onSlide: handleSlide, ranges: synthesim.ranges } : undefined} viewportBoundsRef={viewportBoundsRef} nodes={nodes} edges={edges} selectedId={selectedId} editingNodeId={editingNodeId} selectedEdgeId={selectedEdgeId} onSelect={handleNodeSelect} onSelectionChange={updateSelection} remoteSelections={remoteSelections} remoteNodePreviews={remoteNodePreviews} remoteEdgePreviews={remoteEdgePreviews} onNodeMovePreview={updateNodePositionPreview} onNodeDoubleClick={startInlineNodeEdit} onNodeEditCancel={cancelInlineNodeEdit} onNodeLabelSave={saveNodeLabel} onLoopResize={(id, loopSize) => updateNode(id, { loopSize })} onCanvasClick={handleCanvasClick} onNodesMove={moveNodes} onNodeContextMenu={handleNodeContextMenu} onConnect={handleConnect} onEdgeSelect={openEdgeEditor} onEdgeContextMenu={(edgeId, position) => openEdgeEditor(edgeId, position, "context")} onDelete={handleDeleteElements} cursors={cursors} onCursorMove={updateCursor} highlightedNodeIds={highlightedNodeIds} highlightedEdgeIds={highlightedEdgeIds} simulationNodeIds={simulationPlaybackFrame.nodeIds} simulationEdgeIds={simulationPlaybackFrame.edgeIds} errorNodeIds={assistantErrorNodeIds} errorEdgeIds={assistantErrorEdgeIds} focusRequest={focusRequest} centerRequest={centerRequest} onSelectedNodePositionChange={handleSelectedNodePositionChange} />
           <div className="canvas-helper">{activeTool === "flow" ? "Flow mode: select a stock or cloud, then another stock or cloud." : activeTool === "link" ? "Causal link mode: select a source and target, then choose its polarity." : "Tip: drag the background to select an area; hold Space and drag to pan."}</div>
         </section>
 
@@ -1665,7 +1673,7 @@ export function StudioSession({ sessionId, cloudProject }: { sessionId: string; 
         <NodeDropdownMenu
           node={nodes.find((node) => node.id === nodeMenu.nodeId) ?? null}
           position={{ x: nodeMenu.x, y: nodeMenu.y }}
-          onDelete={() => handleDeleteNodes([nodeMenu.nodeId])}
+          onDelete={() => handleDeleteElements([nodeMenu.nodeId], [])}
           onClose={() => setNodeMenu(null)}
         />
       ) : null}
@@ -1677,7 +1685,7 @@ export function StudioSession({ sessionId, cloudProject }: { sessionId: string; 
           position={{ x: edgeMenu.x, y: edgeMenu.y }}
           isPhysicalConnection={(() => { const edge = edges.find((item) => item.id === edgeMenu.edgeId); return isPhysicalFlowConnection(nodes.find((node) => node.id === edge?.from), nodes.find((node) => node.id === edge?.to)); })()}
           onChange={handleEdgeChange}
-          onDelete={() => { handleDeleteEdges([edgeMenu.edgeId]); setEdgeMenu(null); }}
+          onDelete={() => { handleDeleteElements([], [edgeMenu.edgeId]); setEdgeMenu(null); }}
           onClose={() => setEdgeMenu(null)}
         />
       ) : null}
@@ -1705,7 +1713,7 @@ export function StudioSession({ sessionId, cloudProject }: { sessionId: string; 
 
 
       <ShareDialog open={shareOpen} shareUrl={shareUrl} linkCopied={linkCopied} privacy={privacy} onCopy={() => void copySessionLink()} onPrivacyChange={changePrivacy} onClose={() => setShareOpen(false)} />
-      {modelSettingsOpen ? <ModelSettingsDialog settings={simulationSettings} inferredTimeUnit={modelTimeUnit} onClose={() => setModelSettingsOpen(false)} onSave={(settings) => {
+      {modelSettingsOpen ? <ModelSettingsDialog key={`${simulationSettings.timeUnit ?? modelTimeUnit}:${simulationSettings.initialTime}:${simulationSettings.finalTime}:${simulationSettings.timeStep}`} settings={simulationSettings} inferredTimeUnit={modelTimeUnit} onClose={() => setModelSettingsOpen(false)} onSave={(settings) => {
         setSimulationSettings(settings);
         void persistModelSettings(settings);
         setModelSettingsOpen(false);
@@ -1741,7 +1749,7 @@ export function StudioSession({ sessionId, cloudProject }: { sessionId: string; 
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <SimulationPanel key={simulationRuns.at(-1)?.runId ?? "simulation"} view={simulationView} result={simulation} runs={simulationRuns} modelNodes={nodes} modelEdges={edges} open={simulationOpen} onClose={() => { setSimulationOpen(false); setSimulationPlaybackFrame({ nodeIds: [], edgeIds: [] }); }} onPlaybackChange={setSimulationPlaybackFrame} sensitivity={sensitivity} sensitivityStale={Boolean(sensitivity && (sensitivity.modelRevision !== revision || !sameSimulationSettings(sensitivity.settings, simulationSettings)))} sensitivityDisplay={sensitivityDisplay} onSensitivityDisplayChange={setSensitivityDisplay} sensitivityHideZeros={sensitivityHideZeros} onSensitivityHideZerosChange={setSensitivityHideZeros} onRunSensitivity={runSensitivity} chartSelection={chartSelection} onChartSelectionChange={setChartSelection} />
+      <SimulationPanel key={simulationRuns.at(-1)?.runId ?? "simulation"} view={simulationView} result={simulation} resultStale={Boolean(simulation && (!sameSimulationSettings(simulation.settings, simulationSettings) || (simulationRuns.at(-1)?.modelRevision !== undefined && simulationRuns.at(-1)!.modelRevision !== revision)))} runs={simulationRuns} modelNodes={nodes} modelEdges={edges} open={simulationOpen} onClose={() => { setSimulationOpen(false); setSimulationPlaybackFrame({ nodeIds: [], edgeIds: [] }); }} onPlaybackChange={setSimulationPlaybackFrame} sensitivity={sensitivity} sensitivityStale={Boolean(sensitivity && (sensitivity.modelRevision !== revision || !sameSimulationSettings(sensitivity.settings, simulationSettings)))} sensitivityDisplay={sensitivityDisplay} onSensitivityDisplayChange={setSensitivityDisplay} sensitivityHideZeros={sensitivityHideZeros} onSensitivityHideZerosChange={setSensitivityHideZeros} onRunSensitivity={runSensitivity} chartSelection={chartSelection} onChartSelectionChange={setChartSelection} />
       <HotkeysDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
 
     </div>
@@ -2021,7 +2029,7 @@ function ShareDialog({ open, shareUrl, linkCopied, privacy, onCopy, onPrivacyCha
   );
 }
 
-function SimulationPanel({ view, result, runs, modelNodes, modelEdges, open, onClose, onPlaybackChange, sensitivity, sensitivityStale, sensitivityDisplay, onSensitivityDisplayChange, sensitivityHideZeros, onSensitivityHideZerosChange, onRunSensitivity, chartSelection, onChartSelectionChange }: { view: "simulate" | "sensitivity"; result: SimulationResult | null; runs: SimulationRun[]; modelNodes: GraphNode[]; modelEdges: GraphEdge[]; open: boolean; onClose: () => void; onPlaybackChange: (frame: SimulationPlaybackFrame) => void; sensitivity: { result: SensitivityResult | { errors: string[] }; targetId: string } | null; sensitivityStale: boolean; sensitivityDisplay: SensitivityDisplay; onSensitivityDisplayChange: (display: SensitivityDisplay) => void; sensitivityHideZeros: boolean; onSensitivityHideZerosChange: (hide: boolean) => void; onRunSensitivity: (targetId?: string) => void; chartSelection: string[] | null; onChartSelectionChange: (ids: string[] | null) => void }) {
+function SimulationPanel({ view, result, resultStale, runs, modelNodes, modelEdges, open, onClose, onPlaybackChange, sensitivity, sensitivityStale, sensitivityDisplay, onSensitivityDisplayChange, sensitivityHideZeros, onSensitivityHideZerosChange, onRunSensitivity, chartSelection, onChartSelectionChange }: { view: "simulate" | "sensitivity"; result: SimulationResult | null; resultStale: boolean; runs: SimulationRun[]; modelNodes: GraphNode[]; modelEdges: GraphEdge[]; open: boolean; onClose: () => void; onPlaybackChange: (frame: SimulationPlaybackFrame) => void; sensitivity: { result: SensitivityResult | { errors: string[] }; targetId: string } | null; sensitivityStale: boolean; sensitivityDisplay: SensitivityDisplay; onSensitivityDisplayChange: (display: SensitivityDisplay) => void; sensitivityHideZeros: boolean; onSensitivityHideZerosChange: (hide: boolean) => void; onRunSensitivity: (targetId?: string) => void; chartSelection: string[] | null; onChartSelectionChange: (ids: string[] | null) => void }) {
   const [sensitivityTargetId, setSensitivityTargetId] = useState(sensitivity?.targetId ?? "");
   // Only a causal loop diagram replays step by step; a stock-and-flow run shows its whole graph at once, as in Vensim.
   const replays = result?.mode === "cld";
@@ -2136,6 +2144,7 @@ function SimulationPanel({ view, result, runs, modelNodes, modelEdges, open, onC
           ) : null}
           {/* Notes such as unit mismatches stay in the Issues panel; the results only say they exist. */}
           {result.warnings.length && view === "simulate" && !result.errors.length ? <p className="simulation-notes-line" role="status">{result.warnings.length} model {result.warnings.length === 1 ? "note" : "notes"}, see Issues for details.</p> : null}
+          {resultStale ? <p className="simulation-control-note" role="status">The model or time settings changed. Run again to update these results and the animation.</p> : null}
 
           {canCompare && view === "sensitivity" ? <div className="simulation-variation-panel" id="simulation-sensitivity">
         <div className="simulation-variation-heading"><span className="eyebrow">Sensitivity2All</span><span>{sensitivity && "rows" in sensitivity.result ? `${sensitivity.result.rows.length} constants` : "±10 % on every constant"}</span></div>
@@ -2274,7 +2283,7 @@ function PresenceStack({ members }: { members: Collaborator[] }) {
   }
 
   function avatarGlyph(member: Collaborator) {
-    return <PresenceAvatarGlyph avatar={member.avatar ?? "person"} />;
+    return <PresenceAvatarGlyph avatar={member.avatar ?? defaultPresenceAvatar(member.id)} />;
   }
 
   if (!members.length) return null;
@@ -2287,7 +2296,6 @@ function PresenceStack({ members }: { members: Collaborator[] }) {
           <span
             className={`t-avatar presence-avatar${member.isSelf ? " presence-avatar--self" : ""}`}
             key={member.id}
-            style={{ backgroundColor: member.color, color: getPresenceTextColor(member.color) }}
             onMouseEnter={() => setShifts(index, "in")}
             role="img"
             tabIndex={0}

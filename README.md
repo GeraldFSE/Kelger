@@ -2,7 +2,7 @@
 
 Kelger is a collaborative causal-loop and stock-and-flow modelling tool for the UTC2704 user-experience pilot. See `PRD.md` for the current single-cohort UX study; older condition descriptions below are historical reference, not current access rules.
 
-The product was previously called Nodal / Simfella. Use **Kelger** for user-facing copy. Existing storage keys, realtime channels, database schemas and the linked InsForge project `nodal` remain unchanged for compatibility. The rename does not migrate or delete project or chat data.
+The product and linked InsForge project are called **Kelger**. Older storage keys, database/schema identifiers and migration filenames retain legacy identifiers for compatibility. Product-level realtime channels use the `kelger:` prefix. The rename does not migrate or delete project or chat data.
 
 ## Product surfaces
 

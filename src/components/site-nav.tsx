@@ -29,7 +29,7 @@ export function UserMenu() {
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button type="button" variant="ghost" size="icon" className="user-menu-trigger" aria-label={`Open account menu for ${user.name}`}>
-          <span className="user-menu-avatar" style={{ backgroundColor: user.color }} aria-hidden="true">
+          <span className="user-menu-avatar" aria-hidden="true">
             <PresenceAvatarGlyph avatar={user.avatar} />
           </span>
         </Button>

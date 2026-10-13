@@ -7,7 +7,14 @@ export function isOwnPresence(id: string, clientId: string, accountId?: string) 
 }
 
 export function displayCollaborators(members: Collaborator[], user: AuthUser | null): Collaborator[] {
-  if (!user) return members;
-  const others = members.filter(member => !member.isSelf && member.id !== user.id);
-  return [{ id: user.id, label: user.name, avatar: user.avatar, color: user.color, isSelf: true }, ...others];
+  const self = user ? [{ id: user.id, label: user.name, avatar: user.avatar, color: user.color, isSelf: true }] : [];
+  const seen = new Set(user ? [user.id] : []);
+  const others = members.filter(member => !member.isSelf && member.id !== user?.id).filter(member => {
+    const identity = member.accountId ? `account:${member.accountId}` : `connection:${member.id}`;
+    if (seen.has(identity) || (member.accountId && seen.has(member.accountId))) return false;
+    seen.add(identity);
+    if (member.accountId) seen.add(member.accountId);
+    return true;
+  });
+  return [...self, ...others];
 }

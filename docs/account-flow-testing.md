@@ -1,6 +1,7 @@
 # Account flow verification
 
-Checked 2026-09-15 using isolated Chromium sessions on localhost:3000 against the linked Nodal InsForge backend.
+Checked 2026-09-15 using isolated Chromium sessions on localhost:3000 against
+the linked Kelger InsForge backend (then labeled Nodal).
 
 - Live auth config: `require_email_verification = false`; new signup needs no PIN.
 - Mismatched confirmation is rejected before signup.

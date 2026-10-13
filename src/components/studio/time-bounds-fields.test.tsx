@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { TimeBoundsFields } from "@/components/studio/time-bounds-fields";
 import { DEFAULT_MODEL_SETTINGS, TIME_STEP_OPTIONS, toModelSettingsDraft, validateModelSettings, type ModelSettingsDraft, type ModelSettingsField, type ModelSettingsValidation } from "@/lib/model-settings";
@@ -27,6 +27,32 @@ function Harness({ onSave }: { onSave: (result: ModelSettingsValidation) => void
 }
 
 describe("TIME STEP field", () => {
+  it("keeps default time bounds collapsed in the create-project form until expanded", async () => {
+    const user = userEvent.setup();
+    render(<TimeBoundsFields draft={toModelSettingsDraft(DEFAULT_MODEL_SETTINGS)} errors={{}} onChange={() => {}} collapsible />);
+    const accordion = document.querySelector(".dialog-time-bounds-accordion");
+    expect(accordion?.hasAttribute("open")).toBe(false);
+    expect(screen.getByText("Default · Month · 0–100 · step 1")).toBeTruthy();
+    expect(accordion?.querySelector(".dialog-time-bounds-fields")?.children.length).toBeGreaterThan(0);
+    await user.click(screen.getByText("Time bounds"));
+    expect(screen.getByRole("combobox", { name: "Units for Time" })).toBeTruthy();
+  });
+
+  it("uses the shadcn time-unit dropdown and updates from its menu", async () => {
+    const onChange = vi.fn();
+    render(<TimeBoundsFields draft={toModelSettingsDraft(DEFAULT_MODEL_SETTINGS)} errors={{}} onChange={onChange} />);
+    const user = userEvent.setup();
+    const trigger = screen.getByRole("combobox", { name: "Units for Time" });
+    expect(trigger.classList.contains("dialog-select-trigger")).toBe(true);
+    Object.defineProperty(Element.prototype, "hasPointerCapture", { configurable: true, value: () => false });
+    Object.defineProperty(Element.prototype, "setPointerCapture", { configurable: true, value: () => {} });
+    Object.defineProperty(Element.prototype, "releasePointerCapture", { configurable: true, value: () => {} });
+    Object.defineProperty(Element.prototype, "scrollIntoView", { configurable: true, value: () => {} });
+    await user.click(trigger);
+    await user.click(screen.getByRole("option", { name: "Year" }));
+    expect(onChange).toHaveBeenCalledWith("timeUnit", "year");
+  });
+
   it("is a typed number input with the Vensim powers of two as suggestions", () => {
     render(<TimeBoundsFields draft={toModelSettingsDraft(DEFAULT_MODEL_SETTINGS)} errors={{}} onChange={() => {}} />);
     const step = screen.getByLabelText("TIME STEP");
@@ -36,7 +62,8 @@ describe("TIME STEP field", () => {
     const suggestions = document.getElementById(step.getAttribute("list") ?? "");
     expect([...(suggestions?.querySelectorAll("option") ?? [])].map((option) => Number(option.getAttribute("value")))).toEqual([...TIME_STEP_OPTIONS]);
     expect(step.getAttribute("aria-describedby")).toBe("project-time-step-help");
-    expect(screen.getByText(/Any positive number/)).toBeTruthy();
+    expect(screen.getByText(/Use any positive step/)).toBeTruthy();
+    expect(document.getElementById("project-time-step-help")?.parentElement?.classList.contains("dialog-fieldset")).toBe(true);
   });
 
   it("accepts a typed step that is not a power of two", async () => {

@@ -1,7 +1,7 @@
 import type { GraphNode, GraphEdge } from "@/lib/demo-model";
 import type { StudyCondition } from "@/lib/study-environments";
 import { getInsForgeBrowserClient } from "@/lib/insforge-browser";
-import { acquireRealtimeChannel } from "@/lib/realtime-channel";
+import { acquireRealtimeChannel, isRealtimeChannelMessage } from "@/lib/realtime-channel";
 import type { PreviewNode, PreviewEdge, ProjectPreview } from "@/lib/project-preview";
 
 /** Bounded thumbnail reads: no equations, chat, or full model documents. RLS applies. */
@@ -22,8 +22,9 @@ export type CloudProject = {
   /** Time bounds stored with the project; absent or `{}` until the backend migration and a choice exist. */
   modelSettings?: unknown;
 };
-export type ProjectRow = { id: string; owner_id: string; title: string; privacy: "private" | "shared"; condition: StudyCondition; task_version: string; research_consent: boolean; revision: number; created_at: string; updated_at: string };
+export type ProjectRow = { id: string; owner_id: string; title: string; privacy: "private" | "shared"; condition: StudyCondition; task_version: string; research_consent: boolean; revision: number; created_at: string; updated_at: string; creator?: { name: string; avatar: import("@/lib/presence").PresenceAvatarId } };
 export const PROJECT_COLUMNS = "id,owner_id,title,privacy,condition,task_version,research_consent,revision,created_at,updated_at";
+const CLOUD_REFRESH_DEBOUNCE_MS = 50;
 export function cloudClient() {
   const client = getInsForgeBrowserClient();
   if (!client) throw new Error("Cloud storage is not configured.");
@@ -46,6 +47,13 @@ export async function loadCloudRevision(id: string): Promise<number> {
   if (!data || !Number.isSafeInteger(data.revision)) throw new Error("Project revision unavailable.");
   return data.revision;
 }
+export async function loadCloudProjectSettings(id: string): Promise<{ model_settings: unknown; condition: StudyCondition; task_version: string }> {
+  const { data, error } = await cloudClient().database.from("studio_projects")
+    .select("model_settings,condition,task_version").eq("id", id).single();
+  if (error) throw new Error(error.message);
+  if (!data) throw new Error("Project settings unavailable.");
+  return data as { model_settings: unknown; condition: StudyCondition; task_version: string };
+}
 /**
  * Creates the project and stores its time bounds. The settings go through a
  * second call so a backend that predates the `model_settings` migration still
@@ -64,6 +72,49 @@ export async function listCloudProjects(page = 0, ownerId?: string, lookAhead = 
   if (error) throw new Error(error.message);
   return data as ProjectRow[];
 }
+/** Owned projects plus previously viewed shared projects, with bounded reads and RLS still enforced. */
+export async function listRecentCloudProjects(ownerId: string, viewedIds: string[], page = 0) {
+  const [ownedWithLookAhead, viewedShared] = await Promise.all([
+    listCloudProjects(page, ownerId, true),
+    page === 0 ? listViewedSharedProjects(viewedIds) : Promise.resolve([] as ProjectRow[]),
+  ]);
+  const owned = ownedWithLookAhead.slice(0, 50);
+  const rows = await attachPublicCreators(mergeRecentProjectRows(viewedShared, owned));
+  return { rows, hasNext: ownedWithLookAhead.length > 50 };
+}
+export async function attachPublicCreators(rows: ProjectRow[]): Promise<ProjectRow[]> {
+  const ownerIds = [...new Set(rows.filter((row) => row.privacy === "shared").map((row) => row.owner_id))];
+  if (!ownerIds.length) return rows;
+  try {
+    const { data, error } = await cloudClient().database.from("studio_public_profiles")
+      .select("user_id,display_name,avatar").in("user_id", ownerIds);
+    if (error || !data) return rows;
+    const profiles = new Map((data as Array<{ user_id: string; display_name: string; avatar: string }>).map((profile) => [profile.user_id, profile]));
+    return rows.map((row) => {
+      if (row.privacy !== "shared") return row;
+      const profile = profiles.get(row.owner_id);
+      return profile ? { ...row, creator: { name: profile.display_name, avatar: profile.avatar as import("@/lib/presence").PresenceAvatarId } } : row;
+    });
+  } catch {
+    // Older deployments without this additive profile migration still show projects.
+    return rows;
+  }
+}
+export function mergeRecentProjectRows(viewedShared: ProjectRow[], owned: ProjectRow[]) {
+  return [...viewedShared, ...owned].filter((row, index, all) => all.findIndex((candidate) => candidate.id === row.id) === index);
+}
+export function orderViewedSharedProjects(ids: string[], rows: ProjectRow[]) {
+  const byId = new Map(rows.filter((row) => row.privacy === "shared").map((row) => [row.id, row]));
+  return ids.flatMap((id) => byId.has(id) ? [byId.get(id)!] : []);
+}
+async function listViewedSharedProjects(viewedIds: string[]) {
+  const ids = [...new Set(viewedIds)].slice(0, 12);
+  if (!ids.length) return [];
+  const { data, error } = await cloudClient().database.from("studio_projects").select(PROJECT_COLUMNS).in("id", ids).eq("privacy", "shared");
+  if (error) throw new Error(error.message);
+  // Explicitly recheck the privacy field so stale local history never shows a project made private later.
+  return orderViewedSharedProjects(ids, data as ProjectRow[]);
+}
 export async function recordStudyEvent(id: string, kind: "simulation" | "guide_request", errors?: number) {
   return cloudRpc<void>("studio_record_event", { event_id: crypto.randomUUID(), project_id: id, kind, errors: errors ?? null });
 }
@@ -75,9 +126,9 @@ export function watchCloud(channel: string, event: string, refresh: () => void, 
   let active = true;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const changed = (message?: { meta?: { channel?: string } }) => {
-    if (!active || (message?.meta?.channel && message.meta.channel !== channel)) return;
+    if (!active || !isRealtimeChannelMessage(channel, message?.meta?.channel)) return;
     if (timer) clearTimeout(timer);
-    timer = setTimeout(() => { if (active) refresh(); }, 200);
+    timer = setTimeout(() => { if (active) refresh(); }, CLOUD_REFRESH_DEBOUNCE_MS);
   };
   const connect = async () => {
     try { const result = await channelLease.subscribe(); if (active) { status(result.ok); if (result.ok) changed(); } }

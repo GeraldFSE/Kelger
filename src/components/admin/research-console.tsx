@@ -68,7 +68,7 @@ export function ResearchConsole({ analytics = false }: { analytics?: boolean }) 
   }, [analytics, filter, page]);
   useEffect(() => {
     const timer = window.setTimeout(() => void refresh(), 0);
-    const stop = watchCloud("nodal:admin", "study_changed", () => void refresh(), setLive);
+    const stop = watchCloud("kelger:admin", "study_changed", () => void refresh(), setLive);
     return () => { requestVersion.current += 1; window.clearTimeout(timer); stop(); };
   }, [refresh]);
   return <div className="studio-shell admin-shell"><SiteNav studio /><main id="main-content" className="admin-page space-y-8">

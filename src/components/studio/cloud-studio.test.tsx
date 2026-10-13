@@ -5,7 +5,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CloudProject } from "@/lib/cloud-projects";
 
 const loadCloudProject = vi.hoisted(() => vi.fn());
+const rememberRecentProject = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/cloud-projects", () => ({ loadCloudProject }));
+vi.mock("@/lib/recent-projects", () => ({ rememberRecentProject }));
+vi.mock("@/app/providers", () => ({ useAuth: () => ({ user: { id: "user-1" } }) }));
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
 // The editor itself is covered elsewhere; here it only reports what it was given.
 vi.mock("@/components/studio/studio-session", () => ({
@@ -25,9 +28,13 @@ describe("opening a project", () => {
   it("shows a loading state, then the editor with the saved cloud project", async () => {
     loadCloudProject.mockResolvedValue(project);
     render(<CloudStudio sessionId="p1" />);
-    expect(screen.getByRole("status").textContent).toContain("Loading saved project");
+    const loading = screen.getByRole("status");
+    expect(loading.textContent).toContain("Loading saved project");
+    expect(loading.className).toContain("items-center");
+    expect(loading.className).toContain("justify-center");
     expect((await screen.findByTestId("editor")).textContent).toBe("p1:Deer:3");
     expect(loadCloudProject).toHaveBeenCalledWith("p1");
+    expect(rememberRecentProject).toHaveBeenCalledWith("user-1", "p1");
   });
 
   it("explains a missing or private project and links back to the project list", async () => {

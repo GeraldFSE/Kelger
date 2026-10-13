@@ -84,8 +84,8 @@ export function StudioEntry() {
       <main id="main-content" className="studio-dashboard">
         <section className="studio-dashboard-hero" aria-labelledby="studio-dashboard-title">
           <div>
-            <h1 id="studio-dashboard-title">Your projects</h1>
-            <p>Create a project to start a model, or open one from your project list.</p>
+            <h1 id="studio-dashboard-title">Projects</h1>
+            <p>Create a model, or reopen a project you own or have viewed.</p>
           </div>
           <div className="studio-dashboard-hero-actions">
             <Button className="studio-create-button" size="sm" variant="dark" onClick={openCreateProject}>
@@ -129,7 +129,7 @@ export function StudioEntry() {
               />
               {projectTitleError ? <p className="dialog-field-error" id="project-name-error" role="alert">{projectTitleError}</p> : <span className="dialog-field-help" id="project-name-help">Up to 80 characters.</span>}
             </div>
-            <TimeBoundsFields draft={settingsDraft} errors={settingsErrors} onChange={updateSetting} />
+            <TimeBoundsFields draft={settingsDraft} errors={settingsErrors} onChange={updateSetting} collapsible />
             <DialogFooter>
               <DialogClose asChild>
                 <Button type="button" variant="secondary">Cancel</Button>

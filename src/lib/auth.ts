@@ -1,4 +1,4 @@
-import { presenceAvatars, presenceColors, type PresenceAvatarId } from "@/lib/presence";
+import { defaultPresenceAvatar, defaultPresenceColor, presenceAvatars, type PresenceAvatarId } from "@/lib/presence";
 
 export type AuthUser = {
   id: string;
@@ -17,14 +17,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function validAvatar(value: unknown): PresenceAvatarId {
+function validAvatar(value: unknown, fallback: PresenceAvatarId): PresenceAvatarId {
   return typeof value === "string" && presenceAvatars.some((avatar) => avatar.id === value)
     ? value as PresenceAvatarId
-    : "person";
+    : fallback;
 }
 
-function validColor(value: unknown) {
-  return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value) ? value : presenceColors[0];
+function validColor(value: unknown, fallback: string) {
+  return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value) ? value : fallback;
 }
 
 export function normalizeAuthUser(input: unknown, source: AuthUser["source"]): AuthUser | null {
@@ -34,8 +34,8 @@ export function normalizeAuthUser(input: unknown, source: AuthUser["source"]): A
   const fallbackName = input.email.split("@")[0]?.trim() || "Guest";
   // InsForge puts the profile under `profile`/`metadata`; older responses carry it flat on the user.
   const name = [profile.name, metadata.name, input.name].find((value): value is string => typeof value === "string" && value.trim().length > 0)?.trim() ?? fallbackName;
-  const avatar = validAvatar(profile.presence_avatar ?? metadata.presence_avatar ?? input.avatar);
-  const color = validColor(profile.presence_color ?? metadata.presence_color ?? input.color);
+  const avatar = validAvatar(profile.presence_avatar ?? metadata.presence_avatar ?? input.avatar, defaultPresenceAvatar(input.id));
+  const color = validColor(profile.presence_color ?? metadata.presence_color ?? input.color, defaultPresenceColor(input.id));
   return { id: input.id, email: input.email, name, avatar, color, source };
 }
 

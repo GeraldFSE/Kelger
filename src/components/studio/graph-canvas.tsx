@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import {
   Background,
   BackgroundVariant,
@@ -21,6 +21,7 @@ import {
   SelectionMode,
   ViewportPortal,
   useReactFlow,
+  useViewport,
   type Connection,
   type Edge,
   type EdgeProps,
@@ -36,7 +37,7 @@ import { Focus, Maximize2, Minimize2, Minus, Plus } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 import { isPhysicalFlowConnection, MAX_ARROW_CURVE, type GraphEdge, type GraphNode } from "@/lib/demo-model";
 import { CANVAS_HEIGHT, CANVAS_WIDTH, GRID_SIZE, getModelCenter, getCanvasBoundarySides, getPanBoundarySides, snapCanvasPoint, type CanvasBoundarySide } from "@/lib/canvas";
-import { getPresenceTextColor, type RemoteCursor } from "@/lib/collaborative-session";
+import { getPresenceTextColor, type RemoteCursor, type RemoteNodePreview, type RemoteNodeSelection } from "@/lib/collaborative-session";
 import { getNodeLayout } from "@/lib/node-layout";
 import { clampLoopSize, loopArrowGeometry, loopSizeFromDrag } from "@/lib/loop-marker";
 import { shadowDisplayLabel } from "@/lib/shadow-variables";
@@ -45,6 +46,7 @@ import { arrowWithClearance, curveAfterDrag, polarityAnchor } from "@/lib/arrow-
 import { sparklinePoints, type SliderRange } from "@/lib/synthesim";
 import type { VisibleCanvasBounds } from "@/lib/node-placement";
 import { horizontalScrollDelta } from "@/lib/canvas-scroll";
+import { cursorCanvasPosition, visibleCursorPosition } from "@/lib/cursor-position";
 import { CanvasMiniMap } from "@/components/studio/canvas-minimap";
 
 type GraphCanvasProps = {
@@ -53,6 +55,7 @@ type GraphCanvasProps = {
   edges: GraphEdge[];
   selectedId: string;
   onSelect: (id: string, position?: { x: number; y: number }) => void;
+  onSelectionChange?: (selection: { nodeIds: string[]; edgeIds: string[] }) => void;
   onFlowLabelSave?: (id: string, label: string) => void;
   onFlowEditStart?: () => void;
   onNodeDoubleClick?: (id: string) => void;
@@ -63,14 +66,17 @@ type GraphCanvasProps = {
   onNodeLabelDraftChange?: (id: string, label: string) => void;
   onCanvasClick?: (point: { x: number; y: number }) => void;
   onNodesMove?: (moves: Array<{ nodeId: string; position: { x: number; y: number } }>) => void;
+  onNodeMovePreview?: (moves: Array<{ nodeId: string; position: { x: number; y: number } }> | null) => void;
   onNodeContextMenu?: (id: string, position: { x: number; y: number }) => void;
   onConnect?: (connection: Connection) => void;
   selectedEdgeId?: string;
   onEdgeSelect?: (id: string, position: { x: number; y: number }) => void;
   onEdgeContextMenu?: (id: string, position: { x: number; y: number }) => void;
-  onNodesDelete?: (nodeIds: string[]) => void;
-  onEdgesDelete?: (edgeIds: string[]) => void;
+  onDelete?: (nodeIds: string[], edgeIds: string[]) => void;
   cursors?: Record<string, RemoteCursor>;
+  remoteSelections?: Record<string, RemoteNodeSelection>;
+  remoteNodePreviews?: Record<string, RemoteNodePreview>;
+  remoteEdgePreviews?: Record<string, { edgeId: string; curve: number; updatedAt: number }>;
   onCursorMove?: (point: { x: number; y: number } | null) => void;
   highlightedNodeIds?: string[];
   highlightedEdgeIds?: string[];
@@ -85,6 +91,7 @@ type GraphCanvasProps = {
   onSelectedNodePositionChange?: (position: { x: number; y: number; width: number; height: number } | null) => void;
   /** A causal arrow's curvature handle was dragged. */
   onEdgeCurveChange?: (id: string, curve: number) => void;
+  onEdgeCurvePreview?: (id: string | null, curve?: number) => void;
   /** Live slider simulation: sliders under constants, sparklines on every computed element. */
   synthesim?: { overrides: Record<string, number>; series: Record<string, number[]>; onSlide: (id: string, value: number) => void; ranges: Record<string, SliderRange> };
 };
@@ -100,6 +107,7 @@ type SystemNodeData = {
   isHighlighted: boolean;
   isSimulationActive: boolean;
   isErrorHighlighted: boolean;
+  remoteSelections: Array<Pick<RemoteNodeSelection, "memberId" | "label" | "color">>;
   /** What the node shows when it is not its own label: a shadow's `<Original>`. */
   displayLabel?: string;
   /** Loop markers: save a new diameter after the resize dot is dragged. */
@@ -109,7 +117,7 @@ type SystemNodeData = {
 type FlowNode = Node<SystemNodeData, "system">;
 type ValveFlowNode = Node<Record<string, never>, "valve">;
 type CanvasNode = FlowNode | ValveFlowNode;
-type FlowEdge = Edge<{ kind?: GraphEdge["kind"]; polarity?: GraphEdge["polarity"]; connectionStyle?: GraphEdge["connectionStyle"]; curve?: number; onCurveChange?: (id: string, curve: number) => void }>;
+type FlowEdge = Edge<{ kind?: GraphEdge["kind"]; polarity?: GraphEdge["polarity"]; connectionStyle?: GraphEdge["connectionStyle"]; curve?: number; onCurveChange?: (id: string, curve: number) => void; onCurvePreview?: (id: string | null, curve?: number) => void; remoteSelectionColor?: string }>;
 
 type DragPreview = {
   nodeId: string;
@@ -214,11 +222,11 @@ function SystemNode({ data, selected }: NodeProps<FlowNode>) {
 
   return (
     <div
-      className={`graph-node graph-node--${graphNode.kind} ${selected ? "is-selected" : ""} ${data.isHighlighted ? "is-ai-highlighted" : ""} ${data.isSimulationActive ? "is-simulation-active" : ""} ${data.isErrorHighlighted ? "is-error-highlighted" : ""}`}
-      style={{ width, height }}
+      className={`graph-node graph-node--${graphNode.kind} ${selected ? "is-selected" : ""} ${data.remoteSelections.length ? "is-remote-selected" : ""} ${data.isHighlighted ? "is-ai-highlighted" : ""} ${data.isSimulationActive ? "is-simulation-active" : ""} ${data.isErrorHighlighted ? "is-error-highlighted" : ""}`}
+      style={{ width, height, "--remote-selection-color": data.remoteSelections[0]?.color ?? "#555" } as CSSProperties}
       role="button"
       tabIndex={0}
-      aria-label={graphNode.kind === "cloud" ? "Select cloud (source or sink)" : graphNode.kind === "loop" ? `Select ${graphNode.loopDirection === "counterclockwise" ? "counter-clockwise" : "clockwise"} loop ${graphNode.label}` : graphNode.kind === "shadow" ? `Select hidden variable ${data.displayLabel ?? graphNode.label}` : `Select ${graphNode.label}`}
+      aria-label={`${graphNode.kind === "cloud" ? "Select cloud (source or sink)" : graphNode.kind === "loop" ? `Select ${graphNode.loopDirection === "counterclockwise" ? "counter-clockwise" : "clockwise"} loop ${graphNode.label}` : graphNode.kind === "shadow" ? `Select hidden variable ${data.displayLabel ?? graphNode.label}` : `Select ${graphNode.label}`}${data.remoteSelections.length ? `. Selected by ${data.remoteSelections.map((member) => member.label).join(", ")}` : ""}`}
       onClick={(event) => {
         event.stopPropagation();
         data.onSelect(graphNode.id, { x: event.clientX, y: event.clientY });
@@ -230,6 +238,7 @@ function SystemNode({ data, selected }: NodeProps<FlowNode>) {
       }}
       onKeyDown={handleKeyDown}
     >
+      {data.remoteSelections.length ? <span className="graph-node-collaborator-selections" aria-hidden="true">{data.remoteSelections.slice(0, 2).map((member) => <span key={member.memberId} className="graph-node-collaborator-selection" style={{ backgroundColor: member.color }}>{member.label}</span>)}{data.remoteSelections.length > 2 ? <span className="graph-node-collaborator-selection graph-node-collaborator-selection--overflow">+{data.remoteSelections.length - 2}</span> : null}</span> : null}
       {graphNode.kind === "shadow" || graphNode.kind === "loop" ? null : <Handle type="target" position={Position.Top} id="target-top" className="system-node-handle" />}
       {graphNode.kind === "shadow" || graphNode.kind === "loop" ? null : <Handle type="target" position={Position.Left} id="target-left" className="system-node-handle" />}
       {/* A shadow only gives, as in Vensim: it has no target handle, so no arrow can end on it. */}
@@ -411,7 +420,7 @@ function ValveNode({ width, height }: NodeProps<ValveFlowNode>) {
 
 const nodeTypes = { system: SystemNode, valve: ValveNode };
 
-type FlowPipeEdgeData = { isEditing?: boolean; name?: string; onRename?: (id: string, label?: string) => void; onStartRename?: (id: string) => void; layout?: ReturnType<typeof getFlowLayout>; connectionStyle?: GraphEdge["connectionStyle"]; label?: string; polarity?: GraphEdge["polarity"]; stroke?: string; strokeWidth?: number; errorHighlighted?: boolean };
+type FlowPipeEdgeData = { isEditing?: boolean; name?: string; onRename?: (id: string, label?: string) => void; onStartRename?: (id: string) => void; layout?: ReturnType<typeof getFlowLayout>; connectionStyle?: GraphEdge["connectionStyle"]; label?: string; polarity?: GraphEdge["polarity"]; stroke?: string; strokeWidth?: number; errorHighlighted?: boolean; remoteSelectionColor?: string };
 
 /**
  * Vensim-style flow: a hollow double-line pipe, an upright valve at the
@@ -487,7 +496,7 @@ function FlowPipeEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, 
   );
 }
 
-type CausalArrowEdgeData = { label?: string; polarity?: GraphEdge["polarity"]; curve?: number; stroke?: string; strokeWidth?: number; errorHighlighted?: boolean; onCurveChange?: (id: string, curve: number) => void };
+type CausalArrowEdgeData = { label?: string; polarity?: GraphEdge["polarity"]; curve?: number; stroke?: string; strokeWidth?: number; errorHighlighted?: boolean; remoteSelectionColor?: string; onCurveChange?: (id: string, curve: number) => void; onCurvePreview?: (id: string | null, curve?: number) => void };
 
 /**
  * Causal arrow: a straight line between the facing sides of its ends, bent
@@ -533,6 +542,7 @@ function CausalArrowEdge({ id, sourceX, sourceY, targetX, targetY, markerEnd, da
     event.stopPropagation();
     drag.latest = curveAfterDrag(drag.original, drag.start, screenToFlowPosition({ x: event.clientX, y: event.clientY }), drag.normal);
     setDragCurve(drag.latest);
+    data?.onCurvePreview?.(id, drag.latest);
   }
 
   function finishCurveDrag(event: ReactPointerEvent<HTMLButtonElement>, save: boolean) {
@@ -542,6 +552,7 @@ function CausalArrowEdge({ id, sourceX, sourceY, targetX, targetY, markerEnd, da
     curveDrag.current = null;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
     setDragCurve(null);
+    data?.onCurvePreview?.(null);
     if (save && drag.latest !== drag.original) data?.onCurveChange?.(id, Math.abs(drag.latest) < 4 ? 0 : drag.latest);
   }
 
@@ -586,9 +597,20 @@ export function GraphCanvas(props: GraphCanvasProps) {
   );
 }
 
-function GraphCanvasInner({ onFlowLabelSave, onFlowEditStart, synthesim, onEdgeCurveChange, viewportBoundsRef, nodes, edges, selectedId, onNodeDoubleClick, editingNodeId = "", onSelect, onNodeEditCancel, onNodeLabelSave, onLoopResize, onNodeLabelDraftChange, onCanvasClick, onNodesMove, onNodeContextMenu, onConnect, selectedEdgeId, onEdgeSelect, onEdgeContextMenu, onNodesDelete, onEdgesDelete, cursors = {}, onCursorMove, highlightedNodeIds = [], highlightedEdgeIds = [], simulationNodeIds = [], simulationEdgeIds = [], errorNodeIds = [], errorEdgeIds = [], focusRequest = null, centerRequest = 0, onSelectedNodePositionChange }: GraphCanvasProps) {
+function GraphCanvasInner({ onFlowLabelSave, onFlowEditStart, synthesim, onEdgeCurveChange, onEdgeCurvePreview, viewportBoundsRef, nodes, edges, selectedId, onNodeDoubleClick, editingNodeId = "", onSelect, onSelectionChange, onNodeEditCancel, onNodeLabelSave, onLoopResize, onNodeLabelDraftChange, onCanvasClick, onNodesMove, onNodeMovePreview, onNodeContextMenu, onConnect, selectedEdgeId, onEdgeSelect, onEdgeContextMenu, onDelete, cursors = {}, remoteSelections = {}, remoteNodePreviews = {}, remoteEdgePreviews = {}, onCursorMove, highlightedNodeIds = [], highlightedEdgeIds = [], simulationNodeIds = [], simulationEdgeIds = [], errorNodeIds = [], errorEdgeIds = [], focusRequest = null, centerRequest = 0, onSelectedNodePositionChange }: GraphCanvasProps) {
   const { fitView, getZoom, getViewport, screenToFlowPosition, setCenter, zoomIn, zoomOut } = useReactFlow();
+  const viewport = useViewport();
   const canvasRef = useRef<HTMLDivElement>(null);
+  const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 });
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const updateSize = () => setCanvasSize({ width: canvas.clientWidth, height: canvas.clientHeight });
+    updateSize();
+    const observer = new ResizeObserver(updateSize);
+    observer.observe(canvas);
+    return () => observer.disconnect();
+  }, []);
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -627,6 +649,12 @@ function GraphCanvasInner({ onFlowLabelSave, onFlowEditStart, synthesim, onEdgeC
   const dragSessionActiveRef = useRef(false);
   const [dragPreview, setDragPreview] = useState<DragPreview | null>(null);
   const [dragPositions, setDragPositions] = useState<Map<string, { x: number; y: number }>>(new Map());
+  const displayPositions = useMemo(() => {
+    const positions = new Map<string, { x: number; y: number }>();
+    Object.values(remoteNodePreviews).forEach((preview) => preview.nodePositions.forEach(({ nodeId, position }) => positions.set(nodeId, position)));
+    dragPositions.forEach((position, nodeId) => positions.set(nodeId, position));
+    return positions;
+  }, [dragPositions, remoteNodePreviews]);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [limitNotice, setLimitNotice] = useState<"minZoom" | "maxZoom" | "canvasEdge" | null>(null);
   const [panBoundarySides, setPanBoundarySides] = useState<CanvasBoundarySide[]>([]);
@@ -819,7 +847,7 @@ function GraphCanvasInner({ onFlowLabelSave, onFlowEditStart, synthesim, onEdgeC
     const draftLabel = editingNodeId === node.id ? draftLabels[node.id] : undefined;
     const layoutNode = draftLabel === undefined ? node : { ...node, label: draftLabel };
     const { width, height } = getNodeLayout(layoutNode);
-    const center = dragPositions.get(node.id) ?? { x: node.x, y: node.y };
+    const center = displayPositions.get(node.id) ?? { x: node.x, y: node.y };
     return {
       id: node.id,
       type: "system",
@@ -827,12 +855,12 @@ function GraphCanvasInner({ onFlowLabelSave, onFlowEditStart, synthesim, onEdgeC
       width,
       height,
       measured: { width, height },
-      data: { graphNode: node, onSelect, isEditing: editingNodeId === node.id, onEditCancel: handleEditCancel, onLabelSave: handleLabelSave, onDraftLabelChange: handleDraftLabelChange, onContextMenu: onNodeContextMenu, isHighlighted: highlightedNodeIds.includes(node.id), isSimulationActive: simulationNodeIds.includes(node.id), isErrorHighlighted: errorNodeIds.includes(node.id), ...(node.kind === "shadow" ? { displayLabel: shadowDisplayLabel(node, nodes) } : {}), ...(node.kind === "loop" ? { onLoopResize } : {}) },
+      data: { graphNode: node, onSelect, isEditing: editingNodeId === node.id, onEditCancel: handleEditCancel, onLabelSave: handleLabelSave, onDraftLabelChange: handleDraftLabelChange, onContextMenu: onNodeContextMenu, isHighlighted: highlightedNodeIds.includes(node.id), isSimulationActive: simulationNodeIds.includes(node.id), isErrorHighlighted: errorNodeIds.includes(node.id), remoteSelections: Object.values(remoteSelections).filter((selection) => selection.nodeIds.includes(node.id)), ...(node.kind === "shadow" ? { displayLabel: shadowDisplayLabel(node, nodes) } : {}), ...(node.kind === "loop" ? { onLoopResize } : {}) },
       selected: selectedIds.has(node.id),
       draggable: true,
       selectable: true,
     };
-  }), [dragPositions, draftLabels, editingNodeId, errorNodeIds, handleDraftLabelChange, handleEditCancel, handleLabelSave, highlightedNodeIds, nodes, onLoopResize, onNodeContextMenu, onSelect, selectedIds, simulationNodeIds]);
+  }), [displayPositions, draftLabels, editingNodeId, errorNodeIds, handleDraftLabelChange, handleEditCancel, handleLabelSave, highlightedNodeIds, nodes, onLoopResize, onNodeContextMenu, onSelect, remoteSelections, selectedIds, simulationNodeIds]);
 
   // Flows joining the same two stocks run in parallel lanes, as in Vensim, instead of sharing one line.
   const lanes = useMemo(() => flowLanes(edges), [edges]);
@@ -841,8 +869,8 @@ function GraphCanvasInner({ onFlowLabelSave, onFlowEditStart, synthesim, onEdgeC
     const source = nodeMap.get(edge.from);
     const target = nodeMap.get(edge.to);
     if (!source || !target) return [];
-    const from = dragPositions.get(source.id) ?? { x: source.x, y: source.y };
-    const to = dragPositions.get(target.id) ?? { x: target.x, y: target.y };
+    const from = displayPositions.get(source.id) ?? { x: source.x, y: source.y };
+    const to = displayPositions.get(target.id) ?? { x: target.x, y: target.y };
     const layout = getFlowLayout({ ...source, ...from }, { ...target, ...to }, lanes.get(edge.id));
     // Arrowheads meet the hourglass itself; the label is not a connection target.
     const center = { x: layout.x, y: layout.y };
@@ -860,7 +888,7 @@ function GraphCanvasInner({ onFlowLabelSave, onFlowEditStart, synthesim, onEdgeC
       focusable: false,
       connectable: true,
     }];
-  }), [dragPositions, edges, lanes, nodeMap]);
+  }), [displayPositions, edges, lanes, nodeMap]);
   const canvasNodes = useMemo<CanvasNode[]>(() => [...flowNodes, ...valveNodes], [flowNodes, valveNodes]);
   const valveCenters = useMemo(() => new Map(valveNodes.map((node) => [flowIdFromValve(node.id)!, { x: node.position.x + (node.width ?? 0) / 2, y: node.position.y + (node.height ?? 0) / 2 }])), [valveNodes]);
 
@@ -907,19 +935,21 @@ function GraphCanvasInner({ onFlowLabelSave, onFlowEditStart, synthesim, onEdgeC
   const flowEdgeIds = useMemo(() => new Set(edges.filter((edge) => edge.kind === "flow").map((edge) => edge.id)), [edges]);
   const flowEdges = useMemo<FlowEdge[]>(() => edges.map((edge) => {
     const selected = selectedEdgeIds.has(edge.id);
+    const remoteSelection = Object.values(remoteSelections).filter((selection) => selection.edgeIds.includes(edge.id));
     const highlighted = highlightedEdgeIds.includes(edge.id);
     const simulationActive = simulationEdgeIds.includes(edge.id);
     const errorHighlighted = errorEdgeIds.includes(edge.id);
-    const stroke = errorHighlighted ? "#b42318" : selected || highlighted || simulationActive ? "#111111" : edge.kind === "flow" ? "#8a8a8a" : "#666666";
+    const stroke = errorHighlighted ? "#b42318" : selected || highlighted || simulationActive ? "#111111" : remoteSelection[0]?.color ?? (edge.kind === "flow" ? "#8a8a8a" : "#666666");
     const showPolarity = edge.kind !== "flow" && !isPhysicalFlowConnection(nodeMap.get(edge.from), nodeMap.get(edge.to));
     const displayLabel = edge.kind === "flow" ? edge.label ?? "Flow" : showPolarity ? edge.polarity ?? "" : "";
     const visibleLabel = errorHighlighted ? `${displayLabel || "Arrow"} · Error` : displayLabel;
     // Pipes and arrows leave and enter on the sides that face each other, so a straight line joins them directly.
-    const handles = flowHandles(dragPositions.get(edge.from) ?? nodeMap.get(edge.from), dragPositions.get(edge.to) ?? nodeMap.get(edge.to));
+    const handles = flowHandles(displayPositions.get(edge.from) ? { ...nodeMap.get(edge.from)!, ...displayPositions.get(edge.from) } : nodeMap.get(edge.from), displayPositions.get(edge.to) ? { ...nodeMap.get(edge.to)!, ...displayPositions.get(edge.to) } : nodeMap.get(edge.to));
     const intoFlow = edge.kind !== "flow" && flowEdgeIds.has(edge.to);
     // An arrow into a flow re-routes as the node and the valve move relative to each other, like a pipe does.
     const valve = intoFlow ? valveCenters.get(edge.to) : undefined;
-    const arrowHandles = intoFlow ? flowHandles(dragPositions.get(edge.from) ?? nodeMap.get(edge.from), valve) : {};
+    const arrowHandles = intoFlow ? flowHandles(displayPositions.get(edge.from) ? { ...nodeMap.get(edge.from)!, ...displayPositions.get(edge.from) } : nodeMap.get(edge.from), valve) : {};
+    const remoteCurve = Object.values(remoteEdgePreviews).filter((preview) => preview.edgeId === edge.id).sort((a, b) => b.updatedAt - a.updatedAt)[0]?.curve;
     return {
       id: edge.id,
       source: edge.from,
@@ -930,16 +960,16 @@ function GraphCanvasInner({ onFlowLabelSave, onFlowEditStart, synthesim, onEdgeC
       ...(edge.kind === "flow" ? { zIndex: 1 } : {}),
       // Flows use the pipe-and-valve renderer; every other arrow is a straight line with a bendable midpoint.
       type: edge.kind === "flow" ? "flow" : "causal",
-      data: { isEditing: editingFlowId === edge.id, name: edge.label ?? "Flow", onRename: finishFlowRename, onStartRename: startFlowRename, ...(edge.kind === "flow" && nodeMap.has(edge.from) && nodeMap.has(edge.to) ? { layout: getFlowLayout({ ...nodeMap.get(edge.from)!, ...dragPositions.get(edge.from) }, { ...nodeMap.get(edge.to)!, ...dragPositions.get(edge.to) }, lanes.get(edge.id)) } : {}), polarity: showPolarity || edge.kind === "flow" ? edge.polarity : undefined, kind: edge.kind, connectionStyle: edge.connectionStyle, curve: edge.curve, onCurveChange: onEdgeCurveChange, label: visibleLabel, stroke, strokeWidth: errorHighlighted ? 3.2 : simulationActive ? 3 : selected ? 2.8 : highlighted ? 2.9 : 2, errorHighlighted },
-      className: [edge.kind === "flow" ? "is-flow-edge" : "", dragPositions.has(edge.from) || dragPositions.has(edge.to) ? "is-dragging" : "", highlightedEdgeIds.includes(edge.id) ? "is-ai-highlighted" : "", simulationActive ? "is-simulation-active" : "", errorHighlighted ? "is-error-highlighted" : ""].filter(Boolean).join(" ") || undefined,
+      data: { isEditing: editingFlowId === edge.id, name: edge.label ?? "Flow", onRename: finishFlowRename, onStartRename: startFlowRename, ...(edge.kind === "flow" && nodeMap.has(edge.from) && nodeMap.has(edge.to) ? { layout: getFlowLayout({ ...nodeMap.get(edge.from)!, ...displayPositions.get(edge.from) }, { ...nodeMap.get(edge.to)!, ...displayPositions.get(edge.to) }, lanes.get(edge.id)) } : {}), polarity: showPolarity || edge.kind === "flow" ? edge.polarity : undefined, kind: edge.kind, connectionStyle: edge.connectionStyle, curve: remoteCurve ?? edge.curve, onCurveChange: onEdgeCurveChange, onCurvePreview: onEdgeCurvePreview, label: visibleLabel, stroke, strokeWidth: errorHighlighted ? 3.2 : simulationActive ? 3 : selected ? 2.8 : highlighted ? 2.9 : remoteSelection.length ? 2.8 : 2, errorHighlighted, remoteSelectionColor: remoteSelection[0]?.color },
+      className: [edge.kind === "flow" ? "is-flow-edge" : "", remoteSelection.length ? "is-remote-selected" : "", displayPositions.has(edge.from) || displayPositions.has(edge.to) ? "is-dragging" : "", highlightedEdgeIds.includes(edge.id) ? "is-ai-highlighted" : "", simulationActive ? "is-simulation-active" : "", errorHighlighted ? "is-error-highlighted" : ""].filter(Boolean).join(" ") || undefined,
       selected,
       // Keep arrowheads the same size when selection thickens the line.
       markerEnd: edge.kind === "flow" ? undefined : { type: MarkerType.ArrowClosed, color: stroke, width: 22, height: 22, markerUnits: "userSpaceOnUse", strokeWidth: 1 },
-      style: { stroke, strokeWidth: errorHighlighted ? 3.2 : simulationActive ? 3 : edge.kind === "flow" ? (selected ? 2.8 : highlighted ? 2.9 : 2) : selected ? 2.2 : highlighted ? 2.4 : 1.6, strokeDasharray: errorHighlighted ? "7 4" : undefined },
+      style: { stroke, strokeWidth: errorHighlighted ? 3.2 : simulationActive ? 3 : edge.kind === "flow" ? (selected ? 2.8 : highlighted ? 2.9 : remoteSelection.length ? 2.8 : 2) : selected ? 2.2 : highlighted ? 2.4 : remoteSelection.length ? 2.6 : 1.6, strokeDasharray: errorHighlighted ? "7 4" : remoteSelection.length ? "7 3" : undefined },
     };
   // Recreate the edge descriptors while nodes are being dragged so React Flow
   // recalculates every connected path for a multi-node drag frame.
-  }), [editingFlowId, finishFlowRename, startFlowRename, dragPositions, edges, errorEdgeIds, flowEdgeIds, highlightedEdgeIds, lanes, nodeMap, onEdgeCurveChange, selectedEdgeIds, simulationEdgeIds, valveCenters]);
+  }), [editingFlowId, finishFlowRename, startFlowRename, displayPositions, edges, errorEdgeIds, flowEdgeIds, highlightedEdgeIds, lanes, nodeMap, onEdgeCurveChange, onEdgeCurvePreview, remoteEdgePreviews, remoteSelections, selectedEdgeIds, simulationEdgeIds, valveCenters]);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => setSelectedEdgeIds(new Set(selectedEdgeId ? [selectedEdgeId] : [])));
@@ -947,16 +977,17 @@ function GraphCanvasInner({ onFlowLabelSave, onFlowEditStart, synthesim, onEdgeC
   }, [selectedEdgeId]);
 
   const handleEdgesChange: OnEdgesChange<FlowEdge> = (changes) => {
-    setSelectedEdgeIds((current) => {
-      const next = new Set(current);
-      for (const change of changes) {
-        if (change.type === "select") {
-          if (change.selected) next.add(change.id);
-          else next.delete(change.id);
-        } else if (change.type === "remove") next.delete(change.id);
-      }
-      return next;
-    });
+    const next = new Set(selectedEdgeIds);
+    for (const change of changes) {
+      if (change.type === "select") {
+        if (change.selected) next.add(change.id);
+        else next.delete(change.id);
+      } else if (change.type === "remove") next.delete(change.id);
+    }
+    if ([...next].some((id) => !selectedEdgeIds.has(id)) || [...selectedEdgeIds].some((id) => !next.has(id))) {
+      setSelectedEdgeIds(next);
+      onSelectionChange?.({ nodeIds: [...selectedIds], edgeIds: [...next] });
+    }
   };
 
   function getCenter(flowNode: CanvasNode) {
@@ -1017,8 +1048,11 @@ function GraphCanvasInner({ onFlowLabelSave, onFlowEditStart, synthesim, onEdgeC
       }
     }
     // One copy per React Flow batch, not one copy per selected node.
-    if (selectionChanged) setSelectedIds(nextSelection);
-    if (positionsChanged) setDragPositions(new Map(dragPositionsRef.current));
+    if (selectionChanged) { setSelectedIds(nextSelection); onSelectionChange?.({ nodeIds: [...nextSelection], edgeIds: [...selectedEdgeIds] }); }
+    if (positionsChanged) {
+      setDragPositions(new Map(dragPositionsRef.current));
+      if (dragSessionActiveRef.current && dragPositionsRef.current.size) onNodeMovePreview?.([...dragPositionsRef.current.entries()].map(([nodeId, position]) => ({ nodeId, position })));
+    }
     if (nextPreview?.nodeId !== dragPreview?.nodeId || nextPreview?.x !== dragPreview?.x || nextPreview?.y !== dragPreview?.y) setDragPreview(nextPreview);
     if (changes.some((change) => change.type === "position")) scheduleSelectedNodePositionReport();
     if (completedMoves.size) onNodesMove?.([...completedMoves.entries()].map(([nodeId, position]) => ({ nodeId, position })));
@@ -1058,14 +1092,18 @@ function GraphCanvasInner({ onFlowLabelSave, onFlowEditStart, synthesim, onEdgeC
     setDragPositions(new Map(movesById));
     scheduleSelectedNodePositionReport();
     const moves = [...movesById.entries()].map(([nodeId, position]) => ({ nodeId, position }));
-    if (moves.length) onNodesMove?.(moves);
+    if (moves.length) {
+      onNodeMovePreview?.(moves);
+      onNodesMove?.(moves);
+    }
   };
 
   function handlePaneClick(event: ReactMouseEvent) {
     onCanvasClick?.(screenToFlowPosition({ x: event.clientX, y: event.clientY }));
   }
 
-  function handlePointerMove(event: ReactMouseEvent<HTMLDivElement>) {
+  function handlePointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.pointerType === "touch") return;
     onCursorMove?.(screenToFlowPosition({ x: event.clientX, y: event.clientY }));
   }
 
@@ -1101,7 +1139,7 @@ function GraphCanvasInner({ onFlowLabelSave, onFlowEditStart, synthesim, onEdgeC
   const boundaryMessage = dragBoundarySides.length ? `${dragBoundarySides.map((side) => `${side[0].toUpperCase()}${side.slice(1)}`).join(" + ")} edge reached` : null;
 
   return (
-    <div ref={canvasRef} className={`studio-canvas ${isFullscreen ? "is-fullscreen" : ""}`} aria-label="Model canvas" onMouseMove={handlePointerMove} onMouseLeave={handlePointerLeave} onWheelCapture={event => {
+    <div ref={canvasRef} className={`studio-canvas ${isFullscreen ? "is-fullscreen" : ""}`} aria-label="Model canvas" onPointerMoveCapture={handlePointerMove} onPointerLeave={handlePointerLeave} onWheelCapture={event => {
       if (event.ctrlKey || event.metaKey || (event.target instanceof Element && event.target.closest(".nowheel, input, textarea, [contenteditable=true]"))) return;
       const bounds = canvasRef.current?.getBoundingClientRect();
       if (!bounds) return;
@@ -1125,8 +1163,7 @@ function GraphCanvasInner({ onFlowLabelSave, onFlowEditStart, synthesim, onEdgeC
         onEdgeClick={handleEdgeClick}
         onEdgeDoubleClick={(event, edge) => { if (edge.type === "flow") { event.stopPropagation(); startFlowRename(edge.id); } }}
         onEdgeContextMenu={handleEdgeContextMenu}
-        onNodesDelete={(deletedNodes) => onNodesDelete?.(deletedNodes.map((node) => node.id))}
-        onEdgesDelete={(deletedEdges) => onEdgesDelete?.(deletedEdges.map((edge) => edge.id))}
+        onDelete={({ nodes: deletedNodes, edges: deletedEdges }) => onDelete?.(deletedNodes.map((node) => node.id), deletedEdges.map((edge) => edge.id))}
         onPaneClick={handlePaneClick}
         onMove={handleViewportMove}
         connectionMode={ConnectionMode.Loose}
@@ -1171,16 +1208,22 @@ function GraphCanvasInner({ onFlowLabelSave, onFlowEditStart, synthesim, onEdgeC
           {dragPreview ? <DragPreview nodes={nodes} nodeId={dragPreview.nodeId} position={{ x: dragPreview.x, y: dragPreview.y }} /> : null}
           {dragPreview ? <DragMeasurements nodes={nodes} nodeId={dragPreview.nodeId} position={{ x: dragPreview.x, y: dragPreview.y }} /> : null}
           {synthesim && !dragPositions.size ? <SynthesimOverlay nodes={nodes} edges={edges} valveCenters={valveCenters} synthesim={synthesim} /> : null}
-          {Object.entries(cursors).map(([id, cursor]) => (
-            <div className="remote-cursor" key={id} style={{ left: cursor.x, top: cursor.y }} aria-hidden="true">
-              <svg className="remote-cursor-arrow" viewBox="0 0 24 32" aria-hidden="true">
-                <path d="M2.5 2.5v26l7.1-6.7 5.4 9.2 3.2-1.9-5.3-9.1h8.6L2.5 2.5Z" fill={cursor.color} style={{ stroke: getPresenceTextColor(cursor.color) }} />
-              </svg>
-              <span className="remote-cursor-name" style={{ backgroundColor: cursor.color, color: getPresenceTextColor(cursor.color) }}>{cursor.label}</span>
-            </div>
-          ))}
         </ViewportPortal>
       </ReactFlow>
+      <div className="remote-cursor-overlay" aria-hidden="true">
+        {Object.entries(cursors).map(([id, cursor]) => {
+          const rawPosition = cursorCanvasPosition(cursor, viewport);
+          const position = visibleCursorPosition(rawPosition, canvasSize.width, canvasSize.height);
+          const dockRight = position.x > canvasSize.width - 164;
+          const dockBottom = position.y > canvasSize.height - 52;
+          return <div className={`remote-cursor ${position.isOffscreen ? "is-offscreen" : ""}`} key={id} style={{ left: position.x, top: position.y }}>
+            <svg className="remote-cursor-arrow" viewBox="0 0 24 32" aria-hidden="true">
+              <path d="M2.5 2.5v26l7.1-6.7 5.4 9.2 3.2-1.9-5.3-9.1h8.6L2.5 2.5Z" fill={cursor.color} style={{ stroke: getPresenceTextColor(cursor.color) }} />
+            </svg>
+            <span className={`remote-cursor-name ${dockRight ? "is-docked-right" : ""} ${dockBottom ? "is-docked-bottom" : ""}`} style={{ backgroundColor: cursor.color, color: getPresenceTextColor(cursor.color) }}>{position.isOffscreen ? `${cursor.label} · outside view` : cursor.label}</span>
+          </div>;
+        })}
+      </div>
     </div>
   );
 }

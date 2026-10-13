@@ -21,10 +21,10 @@ vi.mock("@/lib/insforge-browser", () => ({
   getInsForgeBrowserClient: () => (configured ? { database: { rpc: client.rpc, from: client.query.from }, realtime: client.realtime } : null),
 }));
 
-import { cloudClient, configureCloudProject, createCloudProject, listCloudProjects, recordStudyEvent, watchCloud } from "@/lib/cloud-projects";
+import { attachPublicCreators, cloudClient, configureCloudProject, createCloudProject, listCloudProjects, loadCloudProjectSettings, mergeRecentProjectRows, orderViewedSharedProjects, recordStudyEvent, watchCloud, type ProjectRow } from "@/lib/cloud-projects";
 
 function chainableQuery(result: { data: unknown; error: { message: string } | null }) {
-  for (const name of ["from", "select", "order", "range", "eq"]) client.query[name] = vi.fn(() => client.query);
+  for (const name of ["from", "select", "order", "range", "eq", "in", "single"]) client.query[name] = vi.fn(() => client.query);
   // The final await resolves the query; every step returns the same chain.
   (client.query as unknown as { then: (resolve: (value: unknown) => void) => void }).then = (resolve) => resolve(result);
 }
@@ -77,6 +77,44 @@ describe("cloud project calls", () => {
     chainableQuery({ data: null, error: { message: "offline" } });
     await expect(listCloudProjects()).rejects.toThrow("offline");
   });
+
+  it("loads only the settings needed to update collaborators' simulation controls", async () => {
+    const settings = { model_settings: { timeUnit: "week", initialTime: 0, finalTime: 40, timeStep: 0.5 }, condition: "integrated_ai", task_version: "inventory-v1" };
+    chainableQuery({ data: settings, error: null });
+    await expect(loadCloudProjectSettings("p1")).resolves.toEqual(settings);
+    expect(client.query.select).toHaveBeenCalledWith("model_settings,condition,task_version");
+    expect(client.query.eq).toHaveBeenCalledWith("id", "p1");
+    chainableQuery({ data: null, error: { message: "offline" } });
+    await expect(loadCloudProjectSettings("p1")).rejects.toThrow("offline");
+  });
+
+  it("puts viewed shared projects first, deduplicates owned projects, and drops history made private", () => {
+    const row = (id: string, privacy: ProjectRow["privacy"], owner_id = "someone") => ({ id, owner_id, privacy }) as ProjectRow;
+    const viewed = orderViewedSharedProjects(["shared-b", "private-now", "shared-a"], [row("shared-a", "shared"), row("private-now", "private"), row("shared-b", "shared")]);
+    expect(viewed.map((project) => project.id)).toEqual(["shared-b", "shared-a"]);
+    const merged = mergeRecentProjectRows(viewed, [row("shared-a", "shared", "me"), row("mine", "private", "me")]);
+    expect(merged.map((project) => project.id)).toEqual(["shared-b", "shared-a", "mine"]);
+  });
+
+  it("adds only safe creator name and avatar data to shared project cards", async () => {
+    chainableQuery({ data: [{ user_id: "owner-1", display_name: "Kai", avatar: "fox" }], error: null });
+    const rows = [
+      { id: "shared", owner_id: "owner-1", privacy: "shared" },
+      { id: "private", owner_id: "owner-2", privacy: "private" },
+    ] as ProjectRow[];
+    await expect(attachPublicCreators(rows)).resolves.toEqual([
+      { ...rows[0], creator: { name: "Kai", avatar: "fox" } },
+      rows[1],
+    ]);
+    expect(client.query.select).toHaveBeenCalledWith("user_id,display_name,avatar");
+    expect(client.query.in).toHaveBeenCalledWith("user_id", ["owner-1"]);
+  });
+
+  it("keeps listing shared projects if creator profiles are not deployed yet", async () => {
+    chainableQuery({ data: null, error: { message: "relation does not exist" } });
+    const rows = [{ id: "shared", owner_id: "owner-1", privacy: "shared" }] as ProjectRow[];
+    await expect(attachPublicCreators(rows)).resolves.toEqual(rows);
+  });
 });
 
 describe("watching for cloud changes", () => {
@@ -106,11 +144,11 @@ describe("watching for cloud changes", () => {
     emit("model_changed", { meta: { channel: "project:p1" } });
     emit("model_changed", { meta: { channel: "project:p1" } });
     emit("model_changed", { meta: { channel: "project:other" } });
-    await vi.advanceTimersByTimeAsync(250);
+    await vi.advanceTimersByTimeAsync(60);
     expect(refresh).toHaveBeenCalledTimes(1);
     stop();
     emit("model_changed", { meta: { channel: "project:p1" } });
-    await vi.advanceTimersByTimeAsync(250);
+    await vi.advanceTimersByTimeAsync(60);
     expect(refresh).toHaveBeenCalledTimes(1);
     expect(client.realtime.unsubscribe).toHaveBeenCalledWith("project:p1");
     expect(listeners.has("visibilitychange")).toBe(false);
@@ -127,7 +165,7 @@ describe("watching for cloud changes", () => {
     emit("connect_error");
     expect(status).toHaveBeenLastCalledWith(false);
     listeners.get("visibilitychange")?.();
-    await vi.advanceTimersByTimeAsync(250);
+    await vi.advanceTimersByTimeAsync(60);
     expect(client.realtime.subscribe).toHaveBeenCalledTimes(2);
     expect(refresh).toHaveBeenCalledTimes(1);
     stop();

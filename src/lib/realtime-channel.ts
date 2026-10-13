@@ -12,6 +12,13 @@ type LeaseState = { references: number; channels: Map<string, number> };
 
 const states = new WeakMap<object, LeaseState>();
 
+/** InsForge event metadata prefixes subscribed channel names with `realtime:`. */
+export function isRealtimeChannelMessage(expectedChannel: string, messageChannel?: string | null) {
+  if (!messageChannel) return true;
+  const normalized = messageChannel.startsWith("realtime:") ? messageChannel.slice("realtime:".length) : messageChannel;
+  return normalized === expectedChannel;
+}
+
 /** Ref-count a shared SDK socket and channel across independently mounted panels. */
 export function acquireRealtimeChannel(client: RealtimeChannelClient, channel: string) {
   let state = states.get(client);

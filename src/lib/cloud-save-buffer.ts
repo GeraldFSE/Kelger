@@ -4,8 +4,8 @@ type BufferedOperation = {
   nodePositions?: Array<{ nodeId: string; position: { x: number; y: number } }>;
 };
 
-export const CLOUD_SAVE_DEBOUNCE_MS = 2000;
-export const CLOUD_SAVE_MAX_WAIT_MS = 5000;
+export const CLOUD_SAVE_DEBOUNCE_MS = 250;
+export const CLOUD_SAVE_MAX_WAIT_MS = 750;
 const deferredKinds = new Set(["move_nodes", "update_node", "update_edge", "update_title"]);
 
 /** Only adjacent compatible operations combine. Never cross a structural edit. */

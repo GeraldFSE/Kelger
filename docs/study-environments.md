@@ -2,7 +2,7 @@
 
 ## Product difference
 
-Nodal combines one collaborative CLD/SFD canvas, deterministic simulation, validation, and a controlled AI-access comparison. The study has one pilot team structure; it is not an integration of separate research groups or product tracks.
+Kelger combines one collaborative CLD/SFD canvas, deterministic simulation, and validation. This older study-planning note is superseded by `PRD.md`; it does not define current product or study behavior.
 
 A generic chatbot can answer a question, but it cannot see whether a learner connected a flow to the correct stock, introduced a feedback link, or produced behaviour that conflicts with the diagram. The integrated condition makes that model state available to the assistant while keeping the learner responsible for the model.
 

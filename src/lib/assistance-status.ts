@@ -24,7 +24,7 @@ export function useAssistanceStatus() {
       } catch { if (active && current === version) { setStatus(null); setError("Assistance availability could not be checked. Retry when connected."); } }
     };
     void read();
-    const stop = watchCloud("nodal:assistance", "assistance_changed", () => void read(), setLive);
+    const stop = watchCloud("kelger:assistance", "assistance_changed", () => void read(), setLive);
     return () => { active = false; stop(); };
   }, [backendEnabled, user?.id, refreshKey, user]);
   return { enabled: backendEnabled && !!user && !error && status?.enabled === true, paused: status?.enabled === false, checking: backendEnabled && !status && !error, status, error, live, refresh };

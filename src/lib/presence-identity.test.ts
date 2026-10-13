@@ -13,3 +13,9 @@ it("shows one current profile instead of stale self and generic server avatars",
   expect(result).toEqual([{ id: "account", label: "Alex", color: "#123456", avatar: "fox", isSelf: true }, others]);
   expect(displayCollaborators([], user)[0].label).toBe("Alex");
 });
+it("shows one avatar for multiple tabs signed into the same account", () => {
+  const firstTab = { id: "tab-a", accountId: "account-b", label: "Sam", color: "#123456" };
+  const secondTab = { id: "tab-b", accountId: "account-b", label: "Sam", color: "#123456" };
+  const other = { id: "account-c", accountId: "account-c", label: "Jo", color: "#abcdef" };
+  expect(displayCollaborators([firstTab, secondTab, other], user).map(member => member.label)).toEqual(["Alex", "Sam", "Jo"]);
+});

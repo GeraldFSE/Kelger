@@ -13,10 +13,10 @@ import { modelImportContent } from "@/lib/session-file";
 import type { GraphEdge, GraphNode } from "@/lib/demo-model";
 import { clampCanvasPoint } from "@/lib/canvas";
 import { getInsForgeClient } from "@/lib/insforge";
-import { acquireRealtimeChannel } from "@/lib/realtime-channel";
+import { acquireRealtimeChannel, isRealtimeChannelMessage } from "@/lib/realtime-channel";
 import { getNodeLayout } from "@/lib/node-layout";
 import { MODEL_SCHEMA_VERSION, operationTypeForKind, type ModelOperationKind, type ModelOperationType } from "@/lib/model-persistence";
-import { getPresenceTextColor, presenceAvatars, presenceColors, type PresenceAvatarId } from "@/lib/presence";
+import { defaultPresenceAvatar, getPresenceTextColor, presenceAvatars, presenceColors, type PresenceAvatarId } from "@/lib/presence";
 
 export { getPresenceTextColor, presenceAvatars, presenceColors } from "@/lib/presence";
 export type { PresenceAvatarId } from "@/lib/presence";
@@ -26,6 +26,8 @@ export type SessionPrivacy = "private" | "shared";
 
 export type Collaborator = {
   id: string;
+  /** Stable identity for grouping multiple active browser tabs into one person. */
+  accountId?: string;
   label: string;
   email?: string;
   color: string;
@@ -51,6 +53,9 @@ export type RemoteCursor = {
   color: string;
   updatedAt: number;
 };
+export type RemoteNodeSelection = { memberId: string; label: string; color: string; nodeIds: string[]; edgeIds: string[]; updatedAt: number };
+export type RemoteNodePreview = { nodePositions: Array<{ nodeId: string; position: { x: number; y: number } }>; updatedAt: number };
+export type RemoteEdgePreview = { edgeId: string; curve: number; updatedAt: number };
 
 type SessionSnapshot = {
   sessionId: string;
@@ -91,11 +96,22 @@ type SessionOperation = {
 };
 
 type CollaborationEnvelope =
+  | { type: "project_changed"; senderId: string; revision: number }
   | { type: "presence_request"; senderId: string }
   | { type: "presence_join"; senderId: string; member: Collaborator }
   | { type: "presence_profile"; senderId: string; member: Collaborator }
   | { type: "presence_leave"; senderId: string; memberId: string }
-  | { type: "cursor_move"; senderId: string; cursor: { x: number; y: number } | null };
+  | { type: "node_selection"; senderId: string; nodeIds: string[]; edgeIds?: string[] }
+  | { type: "cursor_move"; senderId: string; cursor: { x: number; y: number } | null }
+  | { type: "node_move_preview"; senderId: string; nodePositions: Array<{ nodeId: string; position: { x: number; y: number } }> }
+  | { type: "edge_curve_preview"; senderId: string; edgeId: string | null; curve?: number };
+
+export function unwrapRealtimePayload<T extends Record<string, unknown>>(message: T): T {
+  const nested = message.payload;
+  if (!nested || typeof nested !== "object" || Array.isArray(nested)) return message;
+  const payload = nested as Record<string, unknown>;
+  return { ...message, ...payload, meta: message.meta ?? payload.meta } as T;
+}
 
 function createId(prefix: string) {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
@@ -133,9 +149,9 @@ function getSelfColor(clientId: string) {
   return stored && /^#[0-9a-f]{6}$/i.test(stored) ? stored : colorForId(clientId);
 }
 
-function getSelfAvatar() {
+function getSelfAvatar(identity: string) {
   const stored = window.sessionStorage.getItem("utc2704:presence-avatar")?.trim() as PresenceAvatarId | undefined;
-  return stored && presenceAvatars.some((avatar) => avatar.id === stored) ? stored : "person";
+  return stored && presenceAvatars.some((avatar) => avatar.id === stored) ? stored : defaultPresenceAvatar(identity);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -273,6 +289,7 @@ function memberFromPresence(member: { presenceId?: string; type?: string }): Col
     id,
     label: member.type === "anonymous" ? `Guest ${id.slice(-4)}` : `Member ${id.slice(-4)}`,
     color: colorForId(id),
+    avatar: defaultPresenceAvatar(id),
   };
 }
 
@@ -292,10 +309,13 @@ export function useCollaborativeSession(sessionId: string, cloudProject: CloudPr
   const revisionRef = useRef(fallbackSnapshot.revision);
   const snapshotRef = useRef<SessionSnapshot | null>(fallbackSnapshot);
   const transportRef = useRef<{ publish: (envelope: CollaborationEnvelope) => Promise<void>; close: () => void } | null>(null);
-  const cursorPublishTimerRef = useRef<number | null>(null);
+  const previewClearTimerRef = useRef<number | null>(null);
+  const edgePreviewClearTimerRef = useRef<number | null>(null);
+  const pendingNodePreviewRef = useRef<Array<{ nodeId: string; position: { x: number; y: number } }>>([]);
   const saveStatusTimerRef = useRef<number | null>(null);
   const pendingSnapshotRef = useRef<SessionSnapshot | null>(null);
   const pendingCursorRef = useRef<{ x: number; y: number } | null>(null);
+  const localSelectionRef = useRef<{ nodeIds: string[]; edgeIds: string[] }>({ nodeIds: [], edgeIds: [] });
   const seenOperationsRef = useRef(new Set<string>());
   const undoStackRef = useRef<HistorySnapshot[]>([]);
   const redoStackRef = useRef<HistorySnapshot[]>([]);
@@ -303,6 +323,9 @@ export function useCollaborativeSession(sessionId: string, cloudProject: CloudPr
   const [edges, setEdges] = useState(fallbackSnapshot.edges);
   const [members, setMembers] = useState<Collaborator[]>([]);
   const [cursors, setCursors] = useState<Record<string, RemoteCursor>>({});
+  const [remoteSelections, setRemoteSelections] = useState<Record<string, RemoteNodeSelection>>({});
+  const [remoteNodePreviews, setRemoteNodePreviews] = useState<Record<string, { nodePositions: Array<{ nodeId: string; position: { x: number; y: number } }>; updatedAt: number }>>({});
+  const [remoteEdgePreviews, setRemoteEdgePreviews] = useState<Record<string, RemoteEdgePreview>>({});
   const [status, setStatus] = useState<CollaborationStatus>("connecting");
   const [revision, setRevision] = useState(fallbackSnapshot.revision);
   const [title, setTitle] = useState(fallbackSnapshot.title);
@@ -338,6 +361,9 @@ export function useCollaborativeSession(sessionId: string, cloudProject: CloudPr
         next => cloudRpc<number>("studio_apply_operation", { project_id: sessionId, operation: cloudOperation(next) }),
         () => loadCloudRevision(sessionId));
       acknowledgedRevision.current = saved.revision;
+      // The database also emits this invalidation, but publish once the RPC is
+      // acknowledged so collaborators don't depend solely on trigger delivery.
+      await transportRef.current?.publish({ type: "project_changed", senderId: clientIdRef.current, revision: saved.revision });
       if (saved.reconcile) remoteConflict.current = true;
       if (saved.reconcile || saved.revision !== operation.revision) needsCloudReconcile.current = true;
     },
@@ -699,21 +725,79 @@ export function useCollaborativeSession(sessionId: string, cloudProject: CloudPr
     publishOperation(operation);
   }, [commitSnapshot, fallbackSnapshot, publishOperation, recordLocalHistory, sessionId]);
 
+  const deleteElements = useCallback((nodeIds: string[], edgeIds: string[]) => {
+    const current = snapshotRef.current ?? fallbackSnapshot;
+    const nodeSet = new Set(nodeIds);
+    const edgeSet = new Set(edgeIds);
+    const afterNodes = applyRemoteNodeDeletion(current.nodes, current.edges, [...nodeSet]);
+    const nextEdges = applyRemoteEdgeDeletion(afterNodes.edges, [...edgeSet]);
+    const remainingEdgeIds = [...edgeSet].filter((id) => afterNodes.edges.some((edge) => edge.id === id));
+    if (afterNodes.nodes.length === current.nodes.length && nextEdges.length === current.edges.length) return;
+
+    // React Flow reports selected nodes and edges together on one delete action.
+    // Keep that action as one history entry so a single undo restores every link.
+    recordLocalHistory();
+    let nextRevision = revisionRef.current;
+    const timestamp = new Date().toISOString();
+    const operations: SessionOperation[] = [];
+    if (afterNodes.nodes.length !== current.nodes.length) {
+      nextRevision += 1;
+      operations.push(createOperation({
+        id: createId("op"), sessionId, kind: "delete_nodes", nodeIds: [...nodeSet],
+        revision: nextRevision, senderId: clientIdRef.current, timestamp,
+      }, nextRevision - 1));
+    }
+    if (remainingEdgeIds.length) {
+      nextRevision += 1;
+      operations.push(createOperation({
+        id: createId("op"), sessionId, kind: "delete_edges", edgeIds: remainingEdgeIds,
+        revision: nextRevision, senderId: clientIdRef.current, timestamp,
+      }, nextRevision - 1));
+    }
+    operations.forEach((operation) => seenOperationsRef.current.add(operation.id));
+    commitSnapshot(afterNodes.nodes, nextEdges, nextRevision, timestamp);
+    operations.forEach(publishOperation);
+  }, [commitSnapshot, fallbackSnapshot, publishOperation, recordLocalHistory, sessionId]);
+
   const updateCursor = useCallback((cursor: { x: number; y: number } | null) => {
     if (!clientIdRef.current) return;
     pendingCursorRef.current = cursor;
-    if (cursor === null) {
-      if (cursorPublishTimerRef.current !== null) window.clearTimeout(cursorPublishTimerRef.current);
-      cursorPublishTimerRef.current = null;
-      void transportRef.current?.publish({ type: "cursor_move", senderId: clientIdRef.current, cursor: null });
-      return;
+    void transportRef.current?.publish({ type: "cursor_move", senderId: clientIdRef.current, cursor });
+  }, []);
+
+  const updateNodePositionPreview = useCallback((moves: Array<{ nodeId: string; position: { x: number; y: number } }> | null) => {
+    if (!clientIdRef.current) return;
+    if (previewClearTimerRef.current !== null) window.clearTimeout(previewClearTimerRef.current);
+    previewClearTimerRef.current = null;
+    pendingNodePreviewRef.current = moves ?? [];
+    void transportRef.current?.publish({ type: "node_move_preview", senderId: clientIdRef.current, nodePositions: pendingNodePreviewRef.current });
+    if (moves?.length) {
+      previewClearTimerRef.current = window.setTimeout(() => {
+        previewClearTimerRef.current = null;
+        pendingNodePreviewRef.current = [];
+        void transportRef.current?.publish({ type: "node_move_preview", senderId: clientIdRef.current, nodePositions: [] });
+      }, 1800);
     }
-    if (cursorPublishTimerRef.current !== null) return;
-    cursorPublishTimerRef.current = window.setTimeout(() => {
-      cursorPublishTimerRef.current = null;
-      const pendingCursor = pendingCursorRef.current;
-      if (pendingCursor) void transportRef.current?.publish({ type: "cursor_move", senderId: clientIdRef.current, cursor: pendingCursor });
-    }, 50);
+  }, []);
+
+  const updateEdgeCurvePreview = useCallback((edgeId: string | null, curve?: number) => {
+    if (!clientIdRef.current) return;
+    if (edgePreviewClearTimerRef.current !== null) window.clearTimeout(edgePreviewClearTimerRef.current);
+    edgePreviewClearTimerRef.current = null;
+    void transportRef.current?.publish({ type: "edge_curve_preview", senderId: clientIdRef.current, edgeId, ...(typeof curve === "number" ? { curve } : {}) });
+    if (edgeId) edgePreviewClearTimerRef.current = window.setTimeout(() => {
+      edgePreviewClearTimerRef.current = null;
+      void transportRef.current?.publish({ type: "edge_curve_preview", senderId: clientIdRef.current, edgeId: null });
+    }, 1800);
+  }, []);
+
+  const updateSelection = useCallback((selection: { nodeIds: string[]; edgeIds: string[] }) => {
+    if (!clientIdRef.current) return;
+    localSelectionRef.current = {
+      nodeIds: [...new Set(selection.nodeIds)].slice(0, 12),
+      edgeIds: [...new Set(selection.edgeIds)].slice(0, 12),
+    };
+    void transportRef.current?.publish({ type: "node_selection", senderId: clientIdRef.current, ...localSelectionRef.current });
   }, []);
 
   const renameSelf = useCallback((label: string, color?: string, avatar?: PresenceAvatarId) => {
@@ -736,11 +820,12 @@ export function useCollaborativeSession(sessionId: string, cloudProject: CloudPr
     let isActive = true;
     const clientId = getSelfId(sessionId);
     clientIdRef.current = clientId;
-    const self: Collaborator = { id: clientId, label: getSelfLabel(), email: getSelfEmail(), color: getSelfColor(clientId), avatar: getSelfAvatar(), isSelf: true };
+    const self: Collaborator = { id: clientId, accountId, label: getSelfLabel(), email: getSelfEmail(), color: getSelfColor(clientId), avatar: getSelfAvatar(clientId), isSelf: true };
     selfRef.current = self;
     queueMicrotask(() => {
       setMembers([self]);
       setCursors({});
+      setRemoteSelections({});
     });
     const stored = fallbackSnapshot;
     snapshotRef.current = stored;
@@ -762,6 +847,10 @@ export function useCollaborativeSession(sessionId: string, cloudProject: CloudPr
       setMembers((current) => current.some((item) => item.id === normalizedMember.id)
         ? current.map((item) => item.id === normalizedMember.id ? normalizedMember : item)
         : [...current, normalizedMember]);
+      setRemoteSelections((current) => {
+        const selection = current[normalizedMember.id];
+        return selection ? { ...current, [normalizedMember.id]: { ...selection, label: normalizedMember.label, color: normalizedMember.color } } : current;
+      });
     };
     const removeMember = (memberId: string) => {
       memberDirectory.delete(memberId);
@@ -772,11 +861,29 @@ export function useCollaborativeSession(sessionId: string, cloudProject: CloudPr
         delete next[memberId];
         return next;
       });
+      setRemoteNodePreviews((current) => {
+        if (!(memberId in current)) return current;
+        const next = { ...current };
+        delete next[memberId];
+        return next;
+      });
+      setRemoteEdgePreviews((current) => {
+        if (!(memberId in current)) return current;
+        const next = { ...current };
+        delete next[memberId];
+        return next;
+      });
+      setRemoteSelections((current) => {
+        if (!(memberId in current)) return current;
+        const next = { ...current };
+        delete next[memberId];
+        return next;
+      });
     };
 
     const memberDirectory = new Map<string, Collaborator>([[clientId, self]]);
     const applyCursor = (senderId: string, cursor: { x: number; y: number } | null) => {
-      if (senderId === clientId) return;
+      if (senderId === clientId || (accountId && senderId === accountId)) return;
       if (!cursor) {
         setCursors((current) => {
           if (!(senderId in current)) return current;
@@ -786,26 +893,68 @@ export function useCollaborativeSession(sessionId: string, cloudProject: CloudPr
         });
         return;
       }
-      const member = memberDirectory.get(senderId) ?? {
+      const member = memberDirectory.get(senderId) ?? [...memberDirectory.values()].find((item) => item.accountId === senderId) ?? {
         id: senderId,
         label: `Member ${senderId.slice(-4)}`,
         color: colorForId(senderId),
       };
       setCursors((current) => ({ ...current, [senderId]: { ...cursor, label: member.label, color: member.color, updatedAt: Date.now() } }));
     };
+    const applyNodeSelection = (senderId: string, nodeIds: string[], edgeIds: string[] = []) => {
+      if (senderId === clientId) return;
+      const member = memberDirectory.get(senderId) ?? [...memberDirectory.values()].find((item) => item.accountId === senderId) ?? { id: senderId, label: `Member ${senderId.slice(-4)}`, color: colorForId(senderId) };
+      const uniqueNodeIds = [...new Set(nodeIds.filter((id) => typeof id === "string" && id.length > 0))].slice(0, 12);
+      const uniqueEdgeIds = [...new Set(edgeIds.filter((id) => typeof id === "string" && id.length > 0))].slice(0, 12);
+      setRemoteSelections((current) => {
+        if (!uniqueNodeIds.length && !uniqueEdgeIds.length) {
+          if (!(senderId in current)) return current;
+          const next = { ...current };
+          delete next[senderId];
+          return next;
+        }
+        return { ...current, [senderId]: { memberId: senderId, label: member.label, color: member.color, nodeIds: uniqueNodeIds, edgeIds: uniqueEdgeIds, updatedAt: Date.now() } };
+      });
+    };
+    const applyNodeMovePreview = (senderId: string, nodePositions: Array<{ nodeId: string; position: { x: number; y: number } }>) => {
+      if (senderId === clientId) return;
+      const valid = nodePositions.filter((item) => item && typeof item.nodeId === "string" && Number.isFinite(item.position?.x) && Number.isFinite(item.position?.y)).slice(0, 100);
+      setRemoteNodePreviews((current) => {
+        if (!valid.length) {
+          if (!(senderId in current)) return current;
+          const next = { ...current };
+          delete next[senderId];
+          return next;
+        }
+        return { ...current, [senderId]: { nodePositions: valid, updatedAt: Date.now() } };
+      });
+    };
+    const applyEdgeCurvePreview = (senderId: string, edgeId: string | null, curve?: number) => {
+      if (senderId === clientId) return;
+      setRemoteEdgePreviews((current) => {
+        if (!edgeId || !Number.isFinite(curve)) {
+          if (!(senderId in current)) return current;
+          const next = { ...current };
+          delete next[senderId];
+          return next;
+        }
+        return { ...current, [senderId]: { edgeId, curve: curve!, updatedAt: Date.now() } };
+      });
+    };
 
     let broadcastChannel: BroadcastChannel | null = null;
     let realtimeClient: ReturnType<typeof getInsForgeClient> = null;
     let realtimeLease: ReturnType<typeof acquireRealtimeChannel> | null = null;
+    let realtimeSubscribed = false;
     let hasSentPresenceLeave = false;
     const publish = async (envelope: CollaborationEnvelope) => {
       broadcastChannel?.postMessage(envelope);
       const localPresenceEvent = envelope.type === "presence_request" || envelope.type === "presence_join" || envelope.type === "presence_leave";
-      if (!localPresenceEvent && realtimeClient && realtimeClient.realtime.isConnected) {
+      if (!localPresenceEvent && realtimeClient && realtimeClient.realtime.isConnected && realtimeSubscribed) {
         try {
           await realtimeClient.realtime.publish(`studio:${sessionId}`, envelope.type, envelope);
-        } catch {
+        } catch (error) {
           // Same-browser tabs still get presence and cursors over the BroadcastChannel.
+          if (process.env.NODE_ENV === "development") console.warn("[Kelger realtime] publish failed", envelope.type, error);
         }
       }
     };
@@ -817,7 +966,10 @@ export function useCollaborativeSession(sessionId: string, cloudProject: CloudPr
       if (message.type === "presence_join") addMember(message.member);
       if (message.type === "presence_profile") addMember(message.member);
       if (message.type === "presence_leave") removeMember(message.memberId);
+      if (message.type === "node_selection") applyNodeSelection(message.senderId, message.nodeIds, message.edgeIds);
       if (message.type === "cursor_move") applyCursor(message.senderId, message.cursor);
+      if (message.type === "node_move_preview") applyNodeMovePreview(message.senderId, message.nodePositions);
+      if (message.type === "edge_curve_preview") applyEdgeCurvePreview(message.senderId, message.edgeId, message.curve);
     };
 
     const sendPresenceLeave = () => {
@@ -853,8 +1005,21 @@ export function useCollaborativeSession(sessionId: string, cloudProject: CloudPr
       void publish({ type: "presence_profile", senderId: clientId, member: selfRef.current ?? self });
     }, 1500);
     const cursorCleanupInterval = window.setInterval(() => {
-      const cutoff = Date.now() - 15000;
+      // Browsers throttle timers in background tabs to roughly once a minute.
+      // Keep the last pointer visible long enough to survive that heartbeat gap;
+      // explicit pointer-leave and presence-leave events still clear it at once.
+      const cutoff = Date.now() - 75000;
       setCursors((current) => Object.fromEntries(Object.entries(current).filter(([, cursor]) => cursor.updatedAt > cutoff)));
+      setRemoteSelections((current) => Object.fromEntries(Object.entries(current).filter(([, selection]) => selection.updatedAt > Date.now() - 15000)));
+      setRemoteNodePreviews((current) => Object.fromEntries(Object.entries(current).filter(([, preview]) => preview.updatedAt > Date.now() - 5000)));
+      setRemoteEdgePreviews((current) => Object.fromEntries(Object.entries(current).filter(([, preview]) => preview.updatedAt > Date.now() - 5000)));
+    }, 5000);
+    const cursorHeartbeatInterval = window.setInterval(() => {
+      const cursor = pendingCursorRef.current;
+      if (cursor) void publish({ type: "cursor_move", senderId: clientId, cursor });
+    }, 1500);
+    const selectionHeartbeatInterval = window.setInterval(() => {
+      if (localSelectionRef.current.nodeIds.length || localSelectionRef.current.edgeIds.length) void publish({ type: "node_selection", senderId: clientId, ...localSelectionRef.current });
     }, 5000);
 
     const realtimeHandlers: Array<() => void> = [];
@@ -872,34 +1037,73 @@ export function useCollaborativeSession(sessionId: string, cloudProject: CloudPr
         const response = await realtimeLease.subscribe();
         if (!isActive) return;
         if (!response.ok) throw new Error(response.error?.message ?? "Unable to subscribe");
+        realtimeSubscribed = true;
         setStatus("connected");
         response.presence.members.forEach((member) => addMember(memberFromPresence(member)));
+        void publish({ type: "presence_profile", senderId: clientId, member: selfRef.current ?? self });
+        if (pendingCursorRef.current) void publish({ type: "cursor_move", senderId: clientId, cursor: pendingCursorRef.current });
+        if (localSelectionRef.current.nodeIds.length || localSelectionRef.current.edgeIds.length) void publish({ type: "node_selection", senderId: clientId, ...localSelectionRef.current });
 
         const handlePresenceJoin = (message: { meta?: { channel?: string }; member?: { presenceId?: string; type?: string } }) => {
-          if (message.meta?.channel && message.meta.channel !== `studio:${sessionId}`) return;
+          if (!isRealtimeChannelMessage(`studio:${sessionId}`, message.meta?.channel)) return;
           if (message.member) addMember(memberFromPresence(message.member));
         };
-        const handlePresenceProfile = (message: { meta?: { channel?: string }; member?: Collaborator }) => {
-          if (message.meta?.channel && message.meta.channel !== `studio:${sessionId}`) return;
+        const handlePresenceProfile = (raw: { meta?: { channel?: string }; senderId?: string; member?: Collaborator; payload?: unknown }) => {
+          const message = unwrapRealtimePayload(raw as unknown as Record<string, unknown>) as typeof raw;
+          if (!isRealtimeChannelMessage(`studio:${sessionId}`, message.meta?.channel)) return;
           if (message.member) addMember(message.member);
         };
         const handlePresenceLeave = (message: { meta?: { channel?: string }; member?: { presenceId?: string } }) => {
-          if (message.meta?.channel && message.meta.channel !== `studio:${sessionId}`) return;
+          if (!isRealtimeChannelMessage(`studio:${sessionId}`, message.meta?.channel)) return;
           if (message.member?.presenceId) removeMember(message.member.presenceId);
         };
-        const handleCursorMove = (message: { meta?: { channel?: string }; senderId?: string; cursor?: { x: number; y: number } | null }) => {
-          if (message.meta?.channel && message.meta.channel !== `studio:${sessionId}`) return;
-          if (message.senderId && message.cursor !== undefined) applyCursor(message.senderId, message.cursor);
+        const handleCursorMove = (raw: { meta?: { channel?: string; senderId?: string }; senderId?: string; cursor?: { x: number; y: number } | null; payload?: unknown }) => {
+          const message = unwrapRealtimePayload(raw as unknown as Record<string, unknown>) as typeof raw;
+          if (!isRealtimeChannelMessage(`studio:${sessionId}`, message.meta?.channel)) return;
+          const senderId = message.senderId ?? message.meta?.senderId;
+          if (senderId && message.cursor !== undefined) applyCursor(senderId, message.cursor);
+        };
+        const handleNodeSelection = (raw: { meta?: { channel?: string }; senderId?: string; nodeIds?: string[]; edgeIds?: string[]; payload?: unknown }) => {
+          const message = unwrapRealtimePayload(raw as unknown as Record<string, unknown>) as typeof raw;
+          if (!isRealtimeChannelMessage(`studio:${sessionId}`, message.meta?.channel)) return;
+          if (message.senderId && Array.isArray(message.nodeIds)) applyNodeSelection(message.senderId, message.nodeIds, Array.isArray(message.edgeIds) ? message.edgeIds : []);
+        };
+        const handleNodeMovePreview = (raw: { meta?: { channel?: string; senderId?: string }; senderId?: string; nodePositions?: Array<{ nodeId: string; position: { x: number; y: number } }>; payload?: unknown }) => {
+          const message = unwrapRealtimePayload(raw as unknown as Record<string, unknown>) as typeof raw;
+          if (!isRealtimeChannelMessage(`studio:${sessionId}`, message.meta?.channel)) return;
+          const senderId = message.senderId ?? message.meta?.senderId;
+          if (senderId && Array.isArray(message.nodePositions)) applyNodeMovePreview(senderId, message.nodePositions);
+        };
+        const handleEdgeCurvePreview = (raw: { meta?: { channel?: string; senderId?: string }; senderId?: string; edgeId?: string | null; curve?: number; payload?: unknown }) => {
+          const message = unwrapRealtimePayload(raw as unknown as Record<string, unknown>) as typeof raw;
+          if (!isRealtimeChannelMessage(`studio:${sessionId}`, message.meta?.channel)) return;
+          const senderId = message.senderId ?? message.meta?.senderId;
+          if (senderId && (message.edgeId === null || typeof message.edgeId === "string")) applyEdgeCurvePreview(senderId, message.edgeId, message.curve);
+        };
+        const handleRealtimeError = (error: { code?: string; message?: string }) => {
+          if (process.env.NODE_ENV === "development") console.warn("[Kelger realtime] server rejected an event", error);
+          if (error.code === "UNAUTHORIZED" || error.code === "NOT_SUBSCRIBED") {
+            realtimeSubscribed = false;
+            if (isActive) setStatus("offline");
+          }
         };
         realtimeClient.realtime.on("presence:join", handlePresenceJoin);
         realtimeClient.realtime.on("presence_profile", handlePresenceProfile);
         realtimeClient.realtime.on("presence:leave", handlePresenceLeave);
         realtimeClient.realtime.on("cursor_move", handleCursorMove);
+        realtimeClient.realtime.on("node_selection", handleNodeSelection);
+        realtimeClient.realtime.on("node_move_preview", handleNodeMovePreview);
+        realtimeClient.realtime.on("edge_curve_preview", handleEdgeCurvePreview);
+        realtimeClient.realtime.on("error", handleRealtimeError);
         realtimeHandlers.push(
           () => realtimeClient?.realtime.off("presence:join", handlePresenceJoin),
           () => realtimeClient?.realtime.off("presence_profile", handlePresenceProfile),
           () => realtimeClient?.realtime.off("presence:leave", handlePresenceLeave),
           () => realtimeClient?.realtime.off("cursor_move", handleCursorMove),
+          () => realtimeClient?.realtime.off("node_selection", handleNodeSelection),
+          () => realtimeClient?.realtime.off("node_move_preview", handleNodeMovePreview),
+          () => realtimeClient?.realtime.off("edge_curve_preview", handleEdgeCurvePreview),
+          () => realtimeClient?.realtime.off("error", handleRealtimeError),
         );
         const reconnect = async () => {
           if (!isActive || !realtimeClient) return;
@@ -907,15 +1111,20 @@ export function useCollaborativeSession(sessionId: string, cloudProject: CloudPr
             const result = await realtimeLease?.subscribe();
             if (!isActive) return;
             if (!result?.ok) { setStatus("offline"); return; }
+            realtimeSubscribed = true;
             setStatus("connected");
             setMembers([selfRef.current ?? self]);
             setCursors({});
+            setRemoteSelections({});
             result.presence.members.forEach(member => addMember(memberFromPresence(member)));
+            void publish({ type: "presence_profile", senderId: clientId, member: selfRef.current ?? self });
+            if (pendingCursorRef.current) void publish({ type: "cursor_move", senderId: clientId, cursor: pendingCursorRef.current });
+            if (localSelectionRef.current.nodeIds.length || localSelectionRef.current.edgeIds.length) void publish({ type: "node_selection", senderId: clientId, ...localSelectionRef.current });
             void publish({ type: "presence_profile", senderId: clientId, member: selfRef.current ?? self });
             refreshCloudRef.current?.();
           } catch { if (isActive) setStatus("offline"); }
         };
-        const disconnected = () => { if (isActive) setStatus("offline"); };
+        const disconnected = () => { realtimeSubscribed = false; if (isActive) setStatus("offline"); };
         realtimeClient.realtime.on("connect", reconnect);
         realtimeClient.realtime.on("disconnect", disconnected);
         realtimeClient.realtime.on("connect_error", disconnected);
@@ -926,6 +1135,7 @@ export function useCollaborativeSession(sessionId: string, cloudProject: CloudPr
         );
       } catch {
         if (!isActive) return;
+        realtimeSubscribed = false;
         setStatus("offline");
         // The normal reconnect handler is installed only after the first
         // subscription succeeds. Keep a one-shot retry for an initial outage.
@@ -949,8 +1159,10 @@ export function useCollaborativeSession(sessionId: string, cloudProject: CloudPr
 
     return () => {
       isActive = false;
-      if (cursorPublishTimerRef.current !== null) window.clearTimeout(cursorPublishTimerRef.current);
-      cursorPublishTimerRef.current = null;
+      realtimeSubscribed = false;
+      if (previewClearTimerRef.current !== null) window.clearTimeout(previewClearTimerRef.current);
+      if (edgePreviewClearTimerRef.current !== null) window.clearTimeout(edgePreviewClearTimerRef.current);
+      previewClearTimerRef.current = null;
       if (saveStatusTimerRef.current !== null) window.clearTimeout(saveStatusTimerRef.current);
       saveStatusTimerRef.current = null;
       pendingSnapshotRef.current = null;
@@ -961,6 +1173,8 @@ export function useCollaborativeSession(sessionId: string, cloudProject: CloudPr
       window.removeEventListener("utc2704:profile-changed", handleProfileChanged);
       window.clearInterval(presenceInterval);
       window.clearInterval(cursorCleanupInterval);
+      window.clearInterval(cursorHeartbeatInterval);
+      window.clearInterval(selectionHeartbeatInterval);
       realtimeHandlers.forEach((cleanup) => cleanup());
       realtimeLease?.release();
       realtimeLease = null;
@@ -1012,23 +1226,30 @@ export function useCollaborativeSession(sessionId: string, cloudProject: CloudPr
     recentChanges,
     members,
     cursors,
+    remoteSelections,
+    remoteNodePreviews,
+    remoteEdgePreviews,
     status,
     lastSyncedAt,
     renameSelf,
     addNode,
     addEdge,
     updateEdge,
+    updateEdgeCurvePreview,
     updateTitle,
     saveState: cloudSaving ? "saving" as const : "saved" as const,
     cloudError,
     flushCloud,
     deleteNodes,
     deleteEdges,
+    deleteElements,
     moveNode,
     moveNodes,
     formatNodes,
     updateNode,
     updateCursor,
+    updateNodePositionPreview,
+    updateSelection,
     importSnapshot,
     undo,
     redo,

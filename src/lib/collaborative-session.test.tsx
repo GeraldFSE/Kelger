@@ -3,7 +3,7 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { CloudProject } from "@/lib/cloud-projects";
-import type { GraphNode } from "@/lib/demo-model";
+import type { GraphEdge, GraphNode } from "@/lib/demo-model";
 
 // Only the network edge is stubbed: the hook, save buffer, retry logic and
 // operation encoding all run for real.
@@ -13,12 +13,15 @@ const cloud = vi.hoisted(() => ({
   loadCloudRevision: vi.fn(),
   watchCloud: vi.fn(() => () => {}),
 }));
+const realtimeHarness = vi.hoisted(() => ({ client: null as unknown }));
 vi.mock("@/lib/cloud-projects", () => cloud);
-vi.mock("@/lib/insforge", () => ({ getInsForgeClient: () => null }));
+vi.mock("@/lib/insforge", () => ({ getInsForgeClient: () => realtimeHarness.client }));
 
 import { useCollaborativeSession } from "@/lib/collaborative-session";
 
 const stock: GraphNode = { id: "stock", label: "Deer", kind: "stock", x: 2600, y: 1700, detail: "", equation: "10" };
+const rate: GraphNode = { id: "rate", label: "Birth rate", kind: "variable", x: 2700, y: 1700, detail: "" };
+const causalArrow: GraphEdge = { id: "rate-to-stock", from: "rate", to: "stock", kind: "causal", polarity: "+" };
 
 function project(overrides: Partial<CloudProject> = {}): CloudProject {
   return {
@@ -30,9 +33,12 @@ function project(overrides: Partial<CloudProject> = {}): CloudProject {
 
 const posted: unknown[] = [];
 class RecordingChannel {
-  constructor(public name: string) {}
+  static instances: RecordingChannel[] = [];
+  listeners = new Set<(event: MessageEvent) => void>();
+  constructor(public name: string) { RecordingChannel.instances.push(this); }
   postMessage(message: unknown) { posted.push(message); }
-  addEventListener() {}
+  addEventListener(_type: string, listener: (event: MessageEvent) => void) { this.listeners.add(listener); }
+  emit(message: unknown) { this.listeners.forEach((listener) => listener({ data: message } as MessageEvent)); }
   close() {}
 }
 
@@ -51,6 +57,8 @@ async function mount(cloudProject = project()) {
 beforeEach(() => {
   vi.useFakeTimers();
   posted.length = 0;
+  RecordingChannel.instances = [];
+  realtimeHarness.client = null;
   vi.stubGlobal("BroadcastChannel", RecordingChannel);
   window.localStorage.clear();
   let revision = 7;
@@ -105,6 +113,27 @@ describe("cloud-only collaborative session", () => {
     expect(moves[0]).toMatchObject({ kind: "move_nodes", nodePositions: [{ nodeId: "stock", position: { x: 2640, y: 1716 } }] });
   });
 
+  it("undoes and redoes deleting a whole diagram with all of its causal arrows", async () => {
+    const diagram = project({ nodes: [stock, rate], edges: [causalArrow] });
+    const { result } = await mount(diagram);
+
+    act(() => result.current.deleteElements(["stock", "rate"], ["rate-to-stock"]));
+    expect(result.current.nodes).toEqual([]);
+    expect(result.current.edges).toEqual([]);
+
+    act(() => { expect(result.current.undo()).toBe(true); });
+    expect(result.current.nodes).toEqual([stock, rate]);
+    expect(result.current.edges).toEqual([causalArrow]);
+
+    act(() => { expect(result.current.redo()).toBe(true); });
+    expect(result.current.nodes).toEqual([]);
+    expect(result.current.edges).toEqual([]);
+
+    act(() => { expect(result.current.undo()).toBe(true); });
+    expect(result.current.nodes).toEqual([stock, rate]);
+    expect(result.current.edges).toEqual([causalArrow]);
+  });
+
   it("keeps a recovery draft of the model in this browser", async () => {
     const { result } = await mount();
     act(() => result.current.updateTitle("Deer herd"));
@@ -120,6 +149,107 @@ describe("cloud-only collaborative session", () => {
     const types = posted.map((message) => (message as { type: string }).type);
     expect(types).toContain("presence_request");
     expect(types.some((type) => ["operation", "snapshot", "state_request"].includes(type))).toBe(false);
+  });
+
+  it("broadcasts transient node and edge selections and shows them by a named teammate", async () => {
+    const { result } = await mount();
+    act(() => result.current.updateSelection({ nodeIds: ["stock", "stock"], edgeIds: ["arrow", "arrow"] }));
+    expect(posted).toContainEqual(expect.objectContaining({ type: "node_selection", nodeIds: ["stock"], edgeIds: ["arrow"] }));
+
+    const channel = RecordingChannel.instances[0];
+    act(() => channel.emit({ type: "presence_join", senderId: "teammate", member: { id: "teammate", label: "Alex", color: "#2488C6", avatar: "person" } }));
+    act(() => channel.emit({ type: "node_selection", senderId: "teammate", nodeIds: ["stock"], edgeIds: ["arrow"] }));
+    expect(result.current.remoteSelections.teammate).toMatchObject({ label: "Alex", color: "#2488C6", nodeIds: ["stock"], edgeIds: ["arrow"] });
+    act(() => channel.emit({ type: "node_selection", senderId: "teammate", nodeIds: [], edgeIds: [] }));
+    expect(result.current.remoteSelections.teammate).toBeUndefined();
+  });
+
+  it("receives live cursor and selection events from another account over the project channel", async () => {
+    const handlers = new Map<string, Set<(message: unknown) => void>>();
+    const publish = vi.fn(async () => {});
+    realtimeHarness.client = {
+      realtime: {
+        isConnected: true,
+        subscribe: vi.fn(async (channel: string) => ({ ok: true, channel, presence: { members: [] } })),
+        unsubscribe: vi.fn(),
+        disconnect: vi.fn(),
+        publish,
+        on: vi.fn((event: string, handler: (message: unknown) => void) => {
+          const listeners = handlers.get(event) ?? new Set();
+          listeners.add(handler);
+          handlers.set(event, listeners);
+        }),
+        off: vi.fn((event: string, handler: (message: unknown) => void) => handlers.get(event)?.delete(handler)),
+      },
+    };
+    const { result } = await mount();
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+
+    const channelMeta = { meta: { channel: "realtime:studio:p1" } };
+    act(() => {
+      handlers.get("presence_profile")?.forEach((handler) => handler({
+        ...channelMeta,
+        payload: {
+          senderId: "account-2",
+          member: { id: "account-2", accountId: "account-2", label: "Alex", color: "#2488C6", avatar: "person" },
+        },
+      }));
+      handlers.get("cursor_move")?.forEach((handler) => handler({ ...channelMeta, payload: { senderId: "account-2", cursor: { x: 420, y: 180 } } }));
+      handlers.get("node_selection")?.forEach((handler) => handler({ ...channelMeta, payload: { senderId: "account-2", nodeIds: ["stock"], edgeIds: ["arrow"] } }));
+      handlers.get("node_move_preview")?.forEach((handler) => handler({ ...channelMeta, payload: { senderId: "account-2", nodePositions: [{ nodeId: "stock", position: { x: 410, y: 230 } }] } }));
+      handlers.get("edge_curve_preview")?.forEach((handler) => handler({ ...channelMeta, payload: { senderId: "account-2", edgeId: "arrow", curve: 64 } }));
+    });
+
+    expect(result.current.cursors["account-2"]).toMatchObject({ x: 420, y: 180, label: "Alex" });
+    expect(result.current.remoteSelections["account-2"]).toMatchObject({ nodeIds: ["stock"], edgeIds: ["arrow"], label: "Alex" });
+    expect(result.current.remoteNodePreviews["account-2"]?.nodePositions).toEqual([{ nodeId: "stock", position: { x: 410, y: 230 } }]);
+    expect(result.current.remoteEdgePreviews["account-2"]).toMatchObject({ edgeId: "arrow", curve: 64 });
+
+    act(() => result.current.updateCursor({ x: 500, y: 210 }));
+    expect(publish).toHaveBeenCalledWith("studio:p1", "cursor_move", expect.objectContaining({ cursor: { x: 500, y: 210 } }));
+
+    act(() => result.current.updateNodePositionPreview([{ nodeId: "stock", position: { x: 420, y: 240 } }]));
+    expect(publish).toHaveBeenCalledWith("studio:p1", "node_move_preview", expect.objectContaining({ nodePositions: [{ nodeId: "stock", position: { x: 420, y: 240 } }] }));
+    act(() => result.current.updateEdgeCurvePreview("arrow", 72));
+    expect(publish).toHaveBeenCalledWith("studio:p1", "edge_curve_preview", expect.objectContaining({ edgeId: "arrow", curve: 72 }));
+    act(() => result.current.updateEdgeCurvePreview(null));
+    expect(publish).toHaveBeenCalledWith("studio:p1", "edge_curve_preview", expect.objectContaining({ edgeId: null }));
+    act(() => result.current.moveNodes([{ nodeId: "stock", position: { x: 2640, y: 1716 } }]));
+    await act(async () => { await vi.advanceTimersByTimeAsync(300); await Promise.resolve(); });
+    expect(publish).toHaveBeenCalledWith("studio:p1", "project_changed", expect.objectContaining({ revision: 8 }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+    expect(publish).toHaveBeenCalledWith("studio:p1", "cursor_move", expect.objectContaining({ cursor: { x: 500, y: 210 } }));
+    expect(result.current.cursors["account-2"]).toBeDefined();
+    await act(async () => { await vi.advanceTimersByTimeAsync(80000); });
+    expect(result.current.cursors["account-2"]).toBeUndefined();
+  });
+
+  it("sends the latest cursor after the project subscription becomes ready", async () => {
+    let resolveSubscribe!: (response: { ok: true; channel: string; presence: { members: never[] } }) => void;
+    const publish = vi.fn(async () => {});
+    realtimeHarness.client = {
+      realtime: {
+        isConnected: true,
+        subscribe: vi.fn((channel: string) => new Promise(resolve => {
+          resolveSubscribe = response => resolve({ ...response, channel });
+        })),
+        unsubscribe: vi.fn(),
+        disconnect: vi.fn(),
+        publish,
+        on: vi.fn(),
+        off: vi.fn(),
+      },
+    };
+    const { result } = await mount();
+    act(() => result.current.updateCursor({ x: 240, y: 360 }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+    expect(publish).not.toHaveBeenCalled();
+
+    await act(async () => {
+      resolveSubscribe({ ok: true, channel: "studio:p1", presence: { members: [] } });
+      await Promise.resolve();
+    });
+    expect(publish).toHaveBeenCalledWith("studio:p1", "cursor_move", expect.objectContaining({ cursor: { x: 240, y: 360 } }));
   });
 
   it("ignores edits on a read-only project", async () => {

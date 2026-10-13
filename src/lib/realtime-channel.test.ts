@@ -1,5 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
-import { acquireRealtimeChannel } from "./realtime-channel";
+import { acquireRealtimeChannel, isRealtimeChannelMessage } from "./realtime-channel";
+
+describe("InsForge realtime channel metadata", () => {
+  it("accepts InsForge's realtime-prefixed channel and the plain channel form", () => {
+    expect(isRealtimeChannelMessage("studio:project-a", "realtime:studio:project-a")).toBe(true);
+    expect(isRealtimeChannelMessage("studio:project-a", "studio:project-a")).toBe(true);
+    expect(isRealtimeChannelMessage("studio:project-a", undefined)).toBe(true);
+  });
+
+  it("rejects events delivered for a different project channel", () => {
+    expect(isRealtimeChannelMessage("studio:project-a", "realtime:studio:project-b")).toBe(false);
+  });
+});
 
 function createClient() {
   return {
@@ -14,7 +26,7 @@ describe("shared realtime channel leases", () => {
     const client = createClient();
     const editor = acquireRealtimeChannel(client, "studio:project-a");
     const projectWatcher = acquireRealtimeChannel(client, "studio:project-a");
-    const assistanceWatcher = acquireRealtimeChannel(client, "nodal:assistance");
+    const assistanceWatcher = acquireRealtimeChannel(client, "kelger:assistance");
 
     await editor.subscribe();
     await projectWatcher.subscribe();

@@ -1,6 +1,9 @@
 "use client";
 
+import { useState } from "react";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ChevronDown } from "lucide-react";
 import { TIME_STEP_OPTIONS, TIME_UNITS, type ModelSettingsDraft, type ModelSettingsField } from "@/lib/model-settings";
 
 /**
@@ -9,16 +12,22 @@ import { TIME_STEP_OPTIONS, TIME_UNITS, type ModelSettingsDraft, type ModelSetti
  * suggestions). Results are always saved every TIME STEP. Shared by the Create
  * project dialog and the Model settings dialog in the editor.
  */
-export function TimeBoundsFields({ draft, errors, onChange }: { draft: ModelSettingsDraft; errors: Partial<Record<ModelSettingsField, string>>; onChange: (field: ModelSettingsField, value: string) => void }) {
+export function TimeBoundsFields({ draft, errors, onChange, collapsible = false }: { draft: ModelSettingsDraft; errors: Partial<Record<ModelSettingsField, string>>; onChange: (field: ModelSettingsField, value: string) => void; collapsible?: boolean }) {
+  const [expanded, setExpanded] = useState(false);
   const updateSetting = onChange;
-  return (
-    <fieldset className="dialog-fieldset">
-      <legend>Time bounds</legend>
+  const hasErrors = Object.values(errors).some(Boolean);
+  const fields = (
+    <>
       <div className="dialog-field">
         <label htmlFor="project-time-unit">Units for Time</label>
-        <select id="project-time-unit" className="dialog-select" value={draft.timeUnit} onChange={(event) => updateSetting("timeUnit", event.target.value)} aria-invalid={Boolean(errors.timeUnit)} aria-describedby={errors.timeUnit ? "project-time-unit-error" : undefined}>
-          {TIME_UNITS.map((unit) => <option key={unit} value={unit}>{unit.charAt(0).toUpperCase() + unit.slice(1)}</option>)}
-        </select>
+        <Select value={draft.timeUnit} onValueChange={(value) => updateSetting("timeUnit", value)}>
+          <SelectTrigger id="project-time-unit" className="dialog-select-trigger" aria-invalid={Boolean(errors.timeUnit)} aria-describedby={errors.timeUnit ? "project-time-unit-error" : undefined}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent className="dialog-select-content">
+            {TIME_UNITS.map((unit) => <SelectItem key={unit} value={unit} className="dialog-select-item">{unit.charAt(0).toUpperCase() + unit.slice(1)}</SelectItem>)}
+          </SelectContent>
+        </Select>
         {errors.timeUnit ? <p className="dialog-field-error" id="project-time-unit-error" role="alert">{errors.timeUnit}</p> : null}
       </div>
       <div className="dialog-field-row">
@@ -38,14 +47,30 @@ export function TimeBoundsFields({ draft, errors, onChange }: { draft: ModelSett
           <datalist id="project-time-step-suggestions">
             {TIME_STEP_OPTIONS.map((option) => <option key={option} value={String(option)} />)}
           </datalist>
-          {errors.timeStep ? <p className="dialog-field-error" id="project-time-step-error" role="alert">{errors.timeStep}</p> : <span className="dialog-field-help" id="project-time-step-help">Any positive number. Powers of two (1, 0.5, 0.25…) land exactly on the time grid.</span>}
+          {errors.timeStep ? <p className="dialog-field-error" id="project-time-step-error" role="alert">{errors.timeStep}</p> : null}
         </div>
       </div>
+      <span className="dialog-field-help dialog-field-row-help" id="project-time-step-help">Use any positive step. Powers of two (1, 0.5, 0.25…) land exactly on the time grid.</span>
       <label className="dialog-checkbox">
         <input type="checkbox" checked readOnly disabled aria-describedby="project-saveper-help" />
         <span>Save results every TIME STEP</span>
       </label>
       <span className="dialog-field-help" id="project-saveper-help">SAVEPER always equals TIME STEP, so every step of the run is kept. You can change the time bounds later from the Simulate panel.</span>
-    </fieldset>
+    </>
   );
+
+  if (collapsible) {
+    return (
+      <details className="dialog-time-bounds-accordion t-accordion" open={expanded || hasErrors} onToggle={(event) => setExpanded(event.currentTarget.open)}>
+        <summary>
+          <span className="dialog-time-bounds-accordion-title">Time bounds</span>
+          <span className="dialog-time-bounds-accordion-value">Default · {draft.timeUnit.charAt(0).toUpperCase() + draft.timeUnit.slice(1)} · {draft.initialTime}–{draft.finalTime} · step {draft.timeStep}</span>
+          <ChevronDown className="dialog-time-bounds-accordion-caret t-accordion-icon" size={16} aria-hidden="true" />
+        </summary>
+        <div className="dialog-time-bounds-fields" role="group" aria-label="Time bounds settings">{fields}</div>
+      </details>
+    );
+  }
+
+  return <fieldset className="dialog-fieldset"><legend>Time bounds</legend>{fields}</fieldset>;
 }
