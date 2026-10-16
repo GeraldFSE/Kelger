@@ -16,6 +16,41 @@ const targets = chartVariableOptions(nodes, edges);
 export const observationSeries = (overrides: Partial<ObservationSeries> = {}): ObservationSeries => ({ id: "observed", targetId: "tank", measurement: "point", units: "people", rows: [{ time: "0.25", end: "", value: "6" }], weight: "1", scale: "", ...overrides });
 
 describe("estimation observations", () => {
+  it("keeps automatic scaling positive for subnormal observations", () => {
+    const rows = Array.from({ length: 100 }, (_, index) => ({ time: String(index / 100), end: "", value: index ? "0" : String(Number.MIN_VALUE) }));
+    const prepared = prepareObservations([observationSeries({ rows })], targets, settings);
+    expect(prepared.errors).toEqual([]); expect(prepared.prepared[0].scale).toBe(Number.MIN_VALUE);
+  });
+  it("interpolates opposite large finite model values without overflowing their difference", () => {
+    const graph: GraphNode[] = [
+      { id: "stock", label: "Stock", kind: "stock", initialValue: 0, x: 0, y: 0, detail: "" },
+      { id: "response", label: "Response", kind: "variable", equation: "1e308 * (TIME - 1)", x: 0, y: 0, detail: "" },
+      { id: "time", label: "Time", kind: "shadow", shadowOf: "__time__", x: 0, y: 0, detail: "" },
+    ];
+    const run = simulate(graph, [{ id: "time-link", from: "time", to: "response" }], { initialTime: 0, finalTime: 2, timeStep: 2, savePer: 2 });
+    expect(run.errors).toEqual([]);
+    const prepared = prepareObservations([observationSeries({ targetId: "response", units: "", rows: [{ time: "1", end: "", value: "0" }] })], chartVariableOptions(graph, []), run.settings);
+    expect(prepared.errors).toEqual([]);
+    expect(predictObservations(run, prepared.prepared[0])).toEqual([0]);
+  });
+  it.each([
+    ["tank", "point", "people"],
+    ["rate", "point", "people/month"],
+    ["in", "rate", "people/month"],
+  ] as const)("bounds %s observations to the inclusive model time window", (targetId, measurement, units) => {
+    const window = { ...settings, initialTime: 10, finalTime: 14 };
+    const outside = observationSeries({ targetId, measurement, units, rows: [
+      { time: "9.99", end: "", value: "1" },
+      { time: "14.01", end: "", value: "2" },
+    ] });
+    const checked = prepareObservations([outside], targets, window);
+    expect(checked.errors).toEqual([
+      expect.objectContaining({ row: 0, field: "time", message: "Time is outside the simulation window. Use 10–14 year." }),
+      expect.objectContaining({ row: 1, field: "time", message: "Time is outside the simulation window. Use 10–14 year." }),
+    ]);
+    const boundaries = { ...outside, rows: [{ time: "10", end: "", value: "1" }, { time: "14", end: "", value: "2" }] };
+    expect(prepareObservations([boundaries], targets, window).errors).toEqual([]);
+  });
   it("also reads legacy standalone flow nodes", () => {
     const graph = [...nodes, { id: "legacy", label: "Legacy flow", kind: "flow" as const, equation: "Rate", units: "people/month", x: 0, y: 0, detail: "" }];
     const links: GraphEdge[] = [{ id: "a", from: "source", to: "legacy" }, { id: "b", from: "legacy", to: "tank" }, { id: "c", from: "rate", to: "legacy" }, { id: "d", from: "tank", to: "aux" }];

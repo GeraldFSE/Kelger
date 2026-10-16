@@ -18,6 +18,7 @@ vi.mock("@/lib/cloud-projects", () => cloud);
 vi.mock("@/lib/insforge", () => ({ getInsForgeClient: () => realtimeHarness.client }));
 
 import { useCollaborativeSession } from "@/lib/collaborative-session";
+import { isEstimationStale, runEstimation, type EstimationInput } from "@/lib/estimation";
 
 const stock: GraphNode = { id: "stock", label: "Deer", kind: "stock", x: 2600, y: 1700, detail: "", equation: "10" };
 const rate: GraphNode = { id: "rate", label: "Birth rate", kind: "variable", x: 2700, y: 1700, detail: "" };
@@ -80,10 +81,10 @@ describe("cloud-only collaborative session", () => {
     const original = project({ nodes: [stock, parameter, second] });
     cloud.loadCloudProject.mockResolvedValue(original);
     const { result } = await mount(original);
-    await act(async () => { await result.current.applyEstimatedParameters({ rate: 4, second: 5 }, 7); });
+    await act(async () => { await result.current.applyEstimatedParameters({ rate: 4, second: 5 }, 7, undefined, 12); });
     const calls = cloud.cloudRpc.mock.calls.filter(([name]) => name === "studio_apply_parameter_estimates");
     expect(calls).toHaveLength(1);
-    expect(calls[0][1]).toMatchObject({ project_id: "p1", operation: { kind: "estimate_parameters", baseRevision: 7, parameterValues: { rate: 4, second: 5 } } });
+    expect(calls[0][1]).toMatchObject({ project_id: "p1", operation: { kind: "estimate_parameters", baseRevision: 7, expectedEstimationRevision: 12, parameterValues: { rate: 4, second: 5 } } });
     expect(result.current.nodes.find(n => n.id === "rate")?.equation).toBe("4");
     expect(result.current.nodes.find(n => n.id === "second")?.equation).toBe("5");
     act(() => { expect(result.current.undo()).toBe(true); });
@@ -322,5 +323,47 @@ describe("cloud-only collaborative session", () => {
     await act(async () => { confirmed = await result.current.flushCloud(); });
     expect(sentOperations()).toHaveLength(1);
     expect(confirmed).toMatchObject({ sessionId: "p1", revision: 8 });
+  });
+  it("reconciles buffered local revisions before estimation so an unchanged fresh fit can be applied", async () => {
+    const parameter = { ...rate, equation: "2" };
+    const level = { ...stock, initialValue: 10 };
+    const original = project({ nodes: [level, parameter] });
+    const saved = project({ revision: 8, nodes: [level, { ...parameter, equation: "2.2" }] });
+    cloud.loadCloudProject.mockResolvedValue(saved);
+    const { result } = await mount(original);
+    act(() => {
+      result.current.updateNode("rate", { equation: "2.1" });
+      result.current.updateNode("rate", { equation: "2.2" });
+    });
+    expect(result.current.revision).toBe(9);
+    let confirmed: CloudProject | null = null;
+    await act(async () => { confirmed = await result.current.flushCloud(); });
+    expect(sentOperations()).toHaveLength(1);
+    expect(confirmed!.revision).toBe(8);
+    const settings = { initialTime: 0, finalTime: 2, timeStep: 1, savePer: 1, timeUnit: "month" };
+    const input: EstimationInput = { snapshot: { nodes: confirmed!.nodes, edges: confirmed!.edges, revision: confirmed!.revision, settings }, setup: {
+      fitTarget: "linear-trend-v1", options: {}, parameters: [{ id: "rate", start: 2.2, min: 0, max: 10 }],
+      series: [{ id: "observed", targetId: "rate", measurement: "point", units: "", weight: "1", scale: "", rows: [{ time: "1", end: "", value: "4" }, { time: "2", end: "", value: "4" }] }],
+    } };
+    const fit = runEstimation(input);
+    expect(fit.status).toBe("converged");
+    expect(isEstimationStale(fit, { nodes: result.current.nodes, edges: result.current.edges, revision: result.current.revision, settings }, input.setup)).toBe(false);
+    expect(result.current.revision).toBe(confirmed!.revision);
+    await act(async () => { await result.current.applyEstimatedParameters({ rate: fit.parameters[0].estimated }, fit.snapshot.revision, settings); });
+    expect(cloud.cloudRpc.mock.calls.find(([name]) => name === "studio_apply_parameter_estimates")?.[1]).toMatchObject({ operation: { baseRevision: 8, kind: "estimate_parameters" } });
+    expect(Number(result.current.nodes.find(node => node.id === "rate")?.equation)).toBeCloseTo(4, 4);
+  });
+  it("does not overwrite an edit made while confirming a run's cloud snapshot", async () => {
+    const parameter = { ...rate, equation: "2" }, original = project({ nodes: [stock, parameter] });
+    const { result } = await mount(original);
+    let finish!: (value: CloudProject) => void;
+    cloud.loadCloudProject.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    let flushed!: Promise<CloudProject | null>;
+    await act(async () => { flushed = result.current.flushCloud(); await Promise.resolve(); });
+    act(() => result.current.updateNode("rate", { equation: "2.1" }));
+    await act(async () => { finish(original); await flushed; });
+    expect(result.current.nodes.find(node => node.id === "rate")?.equation).toBe("2.1");
+    expect(result.current.revision).toBe(8);
+    expect(result.current.saveState).toBe("saving");
   });
 });

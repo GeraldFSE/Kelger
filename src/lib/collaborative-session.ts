@@ -90,6 +90,7 @@ type SessionOperation = {
   nodePatch?: NodePatch;
   parameterValues?: Record<string, number>;
   expectedModelSettings?: unknown;
+  expectedEstimationRevision?: number;
   edge?: GraphEdge;
   edgeId?: string;
   edgeIds?: string[];
@@ -386,15 +387,6 @@ export function useCollaborativeSession(sessionId: string, cloudProject: CloudPr
     saveBuffer.enqueue(operation);
   }, [cloudProject, noteOperation, saveBuffer]);
 
-  const flushCloud = useCallback(async () => {
-    await saveBuffer.flush();
-    if (cloudFailed.current) return null;
-    // Explicit run/navigation boundaries need the server-authoritative revision.
-    // A fresh authorised load also includes any edits accepted from another device.
-    try { return await loadCloudProject(sessionId); }
-    catch { setCloudError("Could not confirm the cloud save. Your local draft is retained."); return null; }
-  }, [saveBuffer, sessionId, setCloudError]);
-
   useEffect(() => {
     const preserveDraft = () => {
       const snapshot = pendingSnapshotRef.current;
@@ -457,6 +449,25 @@ export function useCollaborativeSession(sessionId: string, cloudProject: CloudPr
     }
     setLastSyncedAt(new Date(updatedAt));
   }, [cloudProject, storageKey, sessionId]);
+
+  const flushCloud = useCallback(async () => {
+    await saveBuffer.flush();
+    if (cloudFailed.current) return null;
+    const localAtRead = snapshotRef.current;
+    try {
+      const saved = await loadCloudProject(sessionId);
+      // Buffered edits can produce fewer server revisions than local edits. A
+      // run and the editor must use the same confirmed graph before comparing
+      // fit provenance. Never replace edits made while this read was in flight.
+      if (!saveBuffer.pending() && snapshotRef.current === localAtRead && saved.revision >= acknowledgedRevision.current) {
+        acknowledgedRevision.current = saved.revision;
+        needsCloudReconcile.current = false;
+        remoteConflict.current = false;
+        commitSnapshot(saved.nodes, saved.edges, saved.revision, saved.updatedAt, saved.title, { scheduleSave: false });
+      }
+      return saved;
+    } catch { setCloudError("Could not confirm the cloud save. Your local draft is retained."); return null; }
+  }, [saveBuffer, sessionId, commitSnapshot, setCloudError]);
 
   const addNode = useCallback((node: GraphNode) => {
     const { nodes, edges } = snapshotRef.current ?? fallbackSnapshot;
@@ -646,7 +657,7 @@ export function useCollaborativeSession(sessionId: string, cloudProject: CloudPr
   }, [commitSnapshot, fallbackSnapshot, publishOperation, recordLocalHistory, sessionId]);
 
   /** One strict, atomic operation and one undo entry for an accepted fit. */
-  const applyEstimatedParameters = useCallback(async (parameterValues: Record<string, number>, expectedRevision: number, expectedSettings?: SimulationSettings) => {
+  const applyEstimatedParameters = useCallback(async (parameterValues: Record<string, number>, expectedRevision: number, expectedSettings?: SimulationSettings, expectedEstimationRevision?: number) => {
     if (!cloudProject.canEdit) throw new Error("This project is read-only.");
     const graph = await flushCloud();
     if (!graph) throw new Error("Could not confirm the saved model.");
@@ -661,7 +672,7 @@ export function useCollaborativeSession(sessionId: string, cloudProject: CloudPr
     const entries = Object.entries(parameterValues);
     if (!entries.length || entries.length > 30 || entries.some(([id, value]) => !candidates.has(id) || !Number.isFinite(value))) throw new Error("Choose valid numeric parameters.");
     const nextNodes = graph.nodes.map(node => parameterValues[node.id] === undefined ? node : { ...node, equation: String(parameterValues[node.id]), value: String(parameterValues[node.id]) });
-    const operation = createOperation({ id: createId("op"), sessionId, kind: "estimate_parameters", parameterValues, expectedModelSettings: graph.modelSettings ?? {}, revision: expectedRevision + 1, senderId: clientIdRef.current, timestamp: new Date().toISOString() }, expectedRevision);
+    const operation = createOperation({ id: createId("op"), sessionId, kind: "estimate_parameters", parameterValues, expectedModelSettings: graph.modelSettings ?? {}, ...(expectedEstimationRevision !== undefined ? { expectedEstimationRevision } : {}), revision: expectedRevision + 1, senderId: clientIdRef.current, timestamp: new Date().toISOString() }, expectedRevision);
     recordLocalHistory();
     seenOperationsRef.current.add(operation.id);
     commitSnapshot(nextNodes, graph.edges, operation.revision, operation.timestamp);

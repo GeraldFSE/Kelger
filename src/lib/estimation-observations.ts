@@ -56,7 +56,7 @@ export function prepareObservations(series: ObservationSeries[], targets: ChartV
       if (!row.value.trim()) return; // Missing observations never mean zero.
       const time = Number(row.time), end = Number(row.end), value = Number(row.value);
       if (!row.time.trim() || !Number.isFinite(time)) add("Enter a numeric time.", index, "time");
-      else if (time < settings.initialTime || time > settings.finalTime) add("Time is outside the simulation window.", index, "time");
+      else if (time < settings.initialTime || time > settings.finalTime) add(`Time is outside the simulation window. Use ${settings.initialTime}–${settings.finalTime}${settings.timeUnit ? ` ${settings.timeUnit}` : ""}.`, index, "time");
       if (!Number.isFinite(value)) add("Enter a finite observed value.", index, "value");
       const interval = source.measurement === "total" || source.measurement === "average";
       if (interval && (!row.end.trim() || !Number.isFinite(end) || end <= time || end > settings.finalTime)) add("End must follow start and be inside the simulation window.", index, "end");
@@ -69,7 +69,7 @@ export function prepareObservations(series: ObservationSeries[], targets: ChartV
     count += observations.length;
     // RMS computed without squaring large raw values to avoid overflow.
     const magnitude = Math.max(0, ...observations.map(o => Math.abs(o.value)));
-    const scale = overrideScale ?? (magnitude > 0 ? magnitude * Math.sqrt(observations.reduce((sum, o) => sum + (o.value / magnitude) ** 2, 0) / observations.length) : 1);
+    const scale = overrideScale ?? (magnitude > 0 ? Math.max(Number.MIN_VALUE, magnitude * Math.sqrt(observations.reduce((sum, o) => sum + (o.value / magnitude) ** 2, 0) / observations.length)) : 1);
     prepared.push({ source, target, observations, weight, scale });
   }
   if (!series.length) errors.push({ seriesId: "", message: "Add at least one observed series." });
@@ -92,7 +92,10 @@ export function predictObservations(run: SimulationResult, series: PreparedSerie
   const at = (time: number) => {
     const i = indexAt(time);
     if (i === times.length - 1 || times[i] === time) return values[i];
-    return values[i] + (values[i + 1] - values[i]) * (time - times[i]) / (times[i + 1] - times[i]);
+    const fraction = (time - times[i]) / (times[i + 1] - times[i]);
+    const left = values[i], right = values[i + 1];
+    // Opposite finite endpoints can have an infinite difference; their interpolant is still finite.
+    return Math.sign(left) === Math.sign(right) ? left + (right - left) * fraction : (1 - fraction) * left + fraction * right;
   };
   const interval = series.source.measurement === "total" || series.source.measurement === "average";
   if (!interval) return series.observations.map(o => at(o.time));

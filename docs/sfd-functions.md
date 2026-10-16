@@ -253,10 +253,18 @@ Metrics use the saved samples, so coarse SAVEPER can miss an inter-sample peak.
 
 The Studio only varies numeric constants, and only one input per run. A new
 baseline is required after model revision or time-setting changes. The baseline
-stays in the six-run overlay; labels include the revision. **Export simulation
-runs** downloads a versioned JSON record with settings, revisions, timestamps,
-metrics and stock/flow series. Runs remain in memory until exported; cloud
-study recording still stores consented event metadata, not full run data.
+stays in the six-run overlay; labels include the revision. **Save graph (SVG)**
+below the Simulate chart downloads `simulation-run.svg`, a standalone, human-viewable image
+of the latest successful **Simulate** run. It includes full saved curves for the
+selected chart variables (stocks by default), axes, units, a legend, the run
+timestamp and model revision. It exports the full time range. Failed runs and
+qualitative CLD replays preserve the last successful graph; slider and sensitivity
+runs do not replace it. The export is disabled until a successful numeric run
+exists and at least one plottable variable is selected. Run data and the saved
+graph remain in memory until the project is closed; cloud study recording still
+stores consented event metadata, not full run data. The domain JSON export helper
+remains available for code consumers. Graph export is available under the chart,
+alongside its hover, zoom, pan and legend controls; it is absent from the Studio menu.
 This change introduces no database schema, collaboration operation, or task-key
 changes. The simulator remains a pure TypeScript library usable from either
 client or trusted server code; no legacy Go runtime or `.mdl` parser is added.

@@ -1926,7 +1926,6 @@ button {
 }
 /* Three run buttons after Vensim's toolbar: Simulate, Simulate on each slider change, Simulate on sensitivity. */
 .studio-header-actions .studio-run-group { display: inline-flex; align-items: center; gap: .25rem; }
-.studio-header-actions .studio-estimate-button { border: 1px solid var(--mist); border-radius: .55rem; }
 .studio-header-actions .studio-run-button { width: 2.1rem; height: 2.1rem; border: 1px solid var(--mist); border-radius: .55rem; background: var(--panel); color: var(--ink); }
 .studio-header-actions .studio-run-button:hover { background: #f3f3f3; }
 .studio-header-actions .studio-run-button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
@@ -3399,7 +3398,7 @@ button {
 .estimation-chart { margin: 20px 0 8px; }
 .estimation-chart figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; font-size: 13px; margin-bottom: 8px; }
 .estimation-chart figcaption span { font-size: 11px; color: var(--graphite); }
-.estimation-chart svg { display: block; width: 100%; }
+.estimation-chart .stock-chart-plot > svg { display: block; width: 100%; }
 .estimation-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 20px; font-size: 12px; }
 .estimation-comparison { padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid var(--mist); }
 .estimation-result-summary { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-bottom: 16px; font-size: 12px; }

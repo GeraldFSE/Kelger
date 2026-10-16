@@ -48,7 +48,9 @@ import { initialOverrides, reconcileOverrides, runSynthesim, sliderRange, type S
 import { DEFAULT_MODEL_SETTINGS, fromSimulationSettings, isTimeUnit, parseModelSettings, TIME_STEP_OPTIONS, TIME_UNITS, toModelSettingsDraft, toSimulationSettings, validateModelSettings, type ModelSettingsDraft, type ModelSettingsField } from "@/lib/model-settings";
 import { TimeBoundsFields } from "@/components/studio/time-bounds-fields";
 import { listSimulationParameters, MAX_INTEGRATION_STEPS, MAX_SAVED_POINTS, normalizeIdentifier, simulate, type SimulationResult, type SimulationSettings, type SimulationVariation } from "@/lib/simulation";
-import { canCompareSimulationRun, createSimulationRun, createSimulationRunExport, toSimulationRunSummary, type SimulationRun } from "@/lib/simulation-runs";
+import { canCompareSimulationRun, createSimulationRun, toSimulationRunSummary, type SimulationRun } from "@/lib/simulation-runs";
+import { rememberSimulationGraph, type SimulationGraph } from "@/lib/simulation-graph-export";
+import { downloadFile } from "@/lib/download-file";
 import { normalizeSettings } from "@/lib/sim-model";
 import { playbackIndexAtTime } from "@/lib/simulation-playback";
 import { anchoredPopoverPosition } from "@/lib/popover-position";
@@ -147,15 +149,7 @@ const MODEL_NODE_COPY: Record<GraphNode["kind"], { label: string; detail: string
 };
 
 function downloadJson(fileName: string, payload: unknown) {
-  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-  const objectUrl = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = objectUrl;
-  anchor.download = fileName;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
+  downloadFile(fileName, JSON.stringify(payload, null, 2), "application/json");
 }
 
 /** Every Studio run follows Vensim's rule: an equation may only read what an arrow brings in. */
@@ -276,6 +270,7 @@ export function StudioSession({ sessionId, cloudProject }: { sessionId: string; 
   const [pendingLinkId, setPendingLinkId] = useState<string | null>(null);
   const [simulation, setSimulation] = useState<SimulationResult | null>(null);
   const [simulationRuns, setSimulationRuns] = useState<SimulationRun[]>([]);
+  const [lastSuccessfulSimulationGraph, setLastSuccessfulSimulationGraph] = useState<SimulationGraph | null>(null);
   const [simulationDiagnostics, setSimulationDiagnostics] = useState<{ revision: number; diagnostics: Diagnostic[] } | null>(null);
   // Time bounds chosen at project creation: the cloud copy wins, then this device's copy, then the defaults.
   const [simulationSettings, setSimulationSettings] = useState<SimulationSettings>(() => {
@@ -1276,13 +1271,14 @@ export function StudioSession({ sessionId, cloudProject }: { sessionId: string; 
     catch { return false; }
   }
 
-  async function runSimulationWithSettings(settings: SimulationSettings) {
+  async function runSimulationWithSettings(settings: SimulationSettings, rememberForExport = true) {
     const graph = await flushCloud();
     if (!graph) { toast.error("Could not save the model. Resolve the sync error before running a simulation."); return; }
     const result = simulate(graph.nodes, graph.edges, settings, {}, REQUIRE_ARROWS);
     setSimulationSettings(result.settings);
     void persistModelSettings(result.settings);
     const run = createSimulationRun(result, {}, { modelRevision: graph.revision, nodes: graph.nodes });
+    if (rememberForExport) setLastSuccessfulSimulationGraph(previous => rememberSimulationGraph(previous, { run, variables: chartVariableOptions(graph.nodes, graph.edges), title: sessionTitle }));
     if (cloudProject.canEdit) void recordStudyEvent(sessionId, "simulation", run.errors.length).catch(() => toast.error("Study run could not be recorded."));
     setSimulationPlaybackFrame({ nodeIds: [], edgeIds: [] });
     setSimulation(run);
@@ -1373,7 +1369,7 @@ export function StudioSession({ sessionId, cloudProject }: { sessionId: string; 
     }
     if (kind === "sensitivity") {
       // Vensim's Sensitivity2All: a fresh base run, then ±10 % on every constant.
-      if (!simulationRuns.length || !canCompareSimulationRun(simulationRuns[0], revision, simulationSettings)) await runSimulationWithSettings(simulationSettings);
+      if (!simulationRuns.length || !canCompareSimulationRun(simulationRuns[0], revision, simulationSettings)) await runSimulationWithSettings(simulationSettings, false);
       await runSensitivity();
       return;
     }
@@ -1489,10 +1485,6 @@ export function StudioSession({ sessionId, cloudProject }: { sessionId: string; 
                 <span>Export JSON</span>
                 <DropdownMenuShortcut>⌘ E</DropdownMenuShortcut>
               </DropdownMenuItem>
-              {/* Run data for the study, kept out of the results panel so it stays focused on the graph. */}
-              <DropdownMenuItem disabled={!simulationRuns.length} onSelect={() => downloadJson("simulation-runs.json", createSimulationRunExport(simulationRuns))}>
-                <span>Export simulation runs</span>
-              </DropdownMenuItem>
               {(ASSISTANT_FEATURE_ENABLED && studyCondition === "integrated_ai") ? (
                 <DropdownMenuItem disabled={!traceCount} onSelect={exportGuidanceTrace}>
                   <span>Export assistant trace</span>
@@ -1591,7 +1583,7 @@ export function StudioSession({ sessionId, cloudProject }: { sessionId: string; 
           </span>
           <Button size="sm" variant="secondary" onClick={openShareDialog}>Share</Button>
           <div className="studio-run-group" role="group" aria-label="Simulation runs">
-            <span className="t-tt-wrap"><Button type="button" variant="ghost" size="sm" className="studio-estimate-button t-tt-trigger" aria-label="Estimate parameters" aria-describedby="studio-tooltip-estimate" onClick={() => { setSimulationOpen(false); if (synthesim) stopSynthesim(); setEstimationOpen(true); }}>Estimate</Button><span className="t-tt" id="studio-tooltip-estimate" role="tooltip"><span>Estimate parameters</span><span className="tooltip-hint">Fit stocks, variables and flows to observed data using Powell optimisation.</span></span></span>
+            <span className="t-tt-wrap"><Button type="button" variant="secondary" size="sm" className="t-tt-trigger" aria-label="Estimate parameters" aria-describedby="studio-tooltip-estimate" onClick={() => { setSimulationOpen(false); if (synthesim) stopSynthesim(); setEstimationOpen(true); }}>Estimate</Button><span className="t-tt" id="studio-tooltip-estimate" role="tooltip"><span>Estimate parameters</span><span className="tooltip-hint">Fit stocks, variables and flows to observed data using Powell optimisation.</span></span></span>
             {(["simulate", "slider", "sensitivity"] as const).map((kind) => {
               const copy = SIMULATION_RUN_COPY[kind];
               const running = kind === "simulate" && isSimulating;
@@ -1754,15 +1746,15 @@ export function StudioSession({ sessionId, cloudProject }: { sessionId: string; 
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <SimulationPanel key={simulationRuns.at(-1)?.runId ?? "simulation"} view={simulationView} result={simulation} resultStale={Boolean(simulation && (!sameSimulationSettings(simulation.settings, simulationSettings) || (simulationRuns.at(-1)?.modelRevision !== undefined && simulationRuns.at(-1)!.modelRevision !== revision)))} runs={simulationRuns} modelNodes={nodes} modelEdges={edges} open={simulationOpen} onClose={() => { setSimulationOpen(false); setSimulationPlaybackFrame({ nodeIds: [], edgeIds: [] }); }} onPlaybackChange={setSimulationPlaybackFrame} sensitivity={sensitivity} sensitivityStale={Boolean(sensitivity && (sensitivity.modelRevision !== revision || !sameSimulationSettings(sensitivity.settings, simulationSettings)))} sensitivityDisplay={sensitivityDisplay} onSensitivityDisplayChange={setSensitivityDisplay} sensitivityHideZeros={sensitivityHideZeros} onSensitivityHideZerosChange={setSensitivityHideZeros} onRunSensitivity={runSensitivity} chartSelection={chartSelection} onChartSelectionChange={setChartSelection} />
+      <SimulationPanel key={simulationRuns.at(-1)?.runId ?? "simulation"} view={simulationView} result={simulation} resultStale={Boolean(simulation && (!sameSimulationSettings(simulation.settings, simulationSettings) || (simulationRuns.at(-1)?.modelRevision !== undefined && simulationRuns.at(-1)!.modelRevision !== revision)))} runs={simulationRuns} modelNodes={nodes} modelEdges={edges} open={simulationOpen} onClose={() => { setSimulationOpen(false); setSimulationPlaybackFrame({ nodeIds: [], edgeIds: [] }); }} onPlaybackChange={setSimulationPlaybackFrame} sensitivity={sensitivity} sensitivityStale={Boolean(sensitivity && (sensitivity.modelRevision !== revision || !sameSimulationSettings(sensitivity.settings, simulationSettings)))} sensitivityDisplay={sensitivityDisplay} onSensitivityDisplayChange={setSensitivityDisplay} sensitivityHideZeros={sensitivityHideZeros} onSensitivityHideZerosChange={setSensitivityHideZeros} onRunSensitivity={runSensitivity} chartSelection={chartSelection} onChartSelectionChange={setChartSelection} exportGraph={lastSuccessfulSimulationGraph} />
       {estimationOpen && user?.id ? <ParameterEstimationDialog accountId={user.id} projectId={sessionId} snapshot={{ nodes, edges, revision, settings: simulationSettings }} canEdit={cloudProject.canEdit} onClose={() => setEstimationOpen(false)} onGetSnapshot={async () => {
         const graph = await flushCloud();
         if (!graph) throw new Error("Could not confirm the saved model. Resolve the sync error before estimating.");
         return { nodes: graph.nodes, edges: graph.edges, revision: graph.revision, settings: simulationSettings };
-      }} onApply={async result => {
+      }} onApply={async (result, estimationRevision) => {
         const graph = await flushCloud();
         if (!graph || snapshotKey({ nodes: graph.nodes, edges: graph.edges, revision: graph.revision, settings: simulationSettings }) !== snapshotKey(result.snapshot)) throw new Error("The model changed. Run estimation again before applying.");
-        await applyEstimatedParameters(Object.fromEntries(result.parameters.map(p => [p.id, p.estimated])), result.snapshot.revision, result.snapshot.settings);
+        await applyEstimatedParameters(Object.fromEntries(result.parameters.map(p => [p.id, p.estimated])), result.snapshot.revision, result.snapshot.settings, estimationRevision);
         const updated = await flushCloud();
         if (updated) {
           const run = createSimulationRun(simulate(updated.nodes, updated.edges, simulationSettings, {}, REQUIRE_ARROWS), {}, { modelRevision: updated.revision, nodes: updated.nodes });
@@ -2048,7 +2040,7 @@ function ShareDialog({ open, shareUrl, linkCopied, privacy, onCopy, onPrivacyCha
   );
 }
 
-function SimulationPanel({ view, result, resultStale, runs, modelNodes, modelEdges, open, onClose, onPlaybackChange, sensitivity, sensitivityStale, sensitivityDisplay, onSensitivityDisplayChange, sensitivityHideZeros, onSensitivityHideZerosChange, onRunSensitivity, chartSelection, onChartSelectionChange }: { view: "simulate" | "sensitivity"; result: SimulationResult | null; resultStale: boolean; runs: SimulationRun[]; modelNodes: GraphNode[]; modelEdges: GraphEdge[]; open: boolean; onClose: () => void; onPlaybackChange: (frame: SimulationPlaybackFrame) => void; sensitivity: { result: SensitivityResult | { errors: string[] }; targetId: string } | null; sensitivityStale: boolean; sensitivityDisplay: SensitivityDisplay; onSensitivityDisplayChange: (display: SensitivityDisplay) => void; sensitivityHideZeros: boolean; onSensitivityHideZerosChange: (hide: boolean) => void; onRunSensitivity: (targetId?: string) => void; chartSelection: string[] | null; onChartSelectionChange: (ids: string[] | null) => void }) {
+function SimulationPanel({ view, result, resultStale, runs, modelNodes, modelEdges, open, onClose, onPlaybackChange, sensitivity, sensitivityStale, sensitivityDisplay, onSensitivityDisplayChange, sensitivityHideZeros, onSensitivityHideZerosChange, onRunSensitivity, chartSelection, onChartSelectionChange, exportGraph }: { view: "simulate" | "sensitivity"; result: SimulationResult | null; resultStale: boolean; runs: SimulationRun[]; modelNodes: GraphNode[]; modelEdges: GraphEdge[]; open: boolean; onClose: () => void; onPlaybackChange: (frame: SimulationPlaybackFrame) => void; sensitivity: { result: SensitivityResult | { errors: string[] }; targetId: string } | null; sensitivityStale: boolean; sensitivityDisplay: SensitivityDisplay; onSensitivityDisplayChange: (display: SensitivityDisplay) => void; sensitivityHideZeros: boolean; onSensitivityHideZerosChange: (hide: boolean) => void; onRunSensitivity: (targetId?: string) => void; chartSelection: string[] | null; onChartSelectionChange: (ids: string[] | null) => void; exportGraph: SimulationGraph | null }) {
   const [sensitivityTargetId, setSensitivityTargetId] = useState(sensitivity?.targetId ?? "");
   // Only a causal loop diagram replays step by step; a stock-and-flow run shows its whole graph at once, as in Vensim.
   const replays = result?.mode === "cld";
@@ -2258,7 +2250,7 @@ function SimulationPanel({ view, result, resultStale, runs, modelNodes, modelEdg
                 </div>
               </fieldset>
               {selectedIds.length ? (
-                <SimulationChart runs={chartRuns} playbackTime={result.points.at(-1)?.time ?? 0} variables={selectedIds.map((id) => options.find((option) => option.id === id)!)} />
+                <SimulationChart runs={chartRuns} playbackTime={result.points.at(-1)?.time ?? 0} variables={selectedIds.map((id) => options.find((option) => option.id === id)!)} exportGraph={exportGraph} />
               ) : <p className="simulation-empty">Choose at least one variable above to draw the graph.</p>}
             </>;
           })()}
