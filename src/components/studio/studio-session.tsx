@@ -1,6 +1,8 @@
 "use client";
 
 import { ASSISTANT_FEATURE_ENABLED } from "@/lib/product-features";
+import { ParameterEstimationDialog } from "@/components/studio/parameter-estimation-dialog";
+import { snapshotKey } from "@/lib/estimation";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { configureCloudProject, recordStudyEvent, loadCloudProject, loadCloudProjectSettings, watchCloud, type CloudProject } from "@/lib/cloud-projects";
@@ -286,6 +288,7 @@ export function StudioSession({ sessionId, cloudProject }: { sessionId: string; 
   const [learnerPrediction, setLearnerPrediction] = useState("");
   const [simulationExplanation, setSimulationExplanation] = useState("");
   const [simulationOpen, setSimulationOpen] = useState(false);
+  const [estimationOpen, setEstimationOpen] = useState(false);
   /** Sensitivity2All: the last tornado run, the revision and settings it was computed for, and the display choices. */
   const [sensitivity, setSensitivity] = useState<{ result: SensitivityResult | { errors: string[] }; targetId: string; modelRevision: number; settings: SimulationSettings } | null>(null);
   const [sensitivityDisplay, setSensitivityDisplay] = useState<SensitivityDisplay>("mad");
@@ -332,7 +335,7 @@ export function StudioSession({ sessionId, cloudProject }: { sessionId: string; 
   const modelRef = useRef<{ nodes: GraphNode[]; edges: GraphEdge[] }>({ nodes: emptyNodes, edges: emptyEdges });
   const simulationTimerRef = useRef<number | null>(null);
   const interventionAbortRef = useRef<AbortController | null>(null);
-  const { nodes, edges, revision, title: sessionTitle, members, cursors, remoteSelections, remoteNodePreviews, remoteEdgePreviews, recentChanges, addNode, addEdge, moveNodes, formatNodes: formatSessionNodes, updateNode, updateEdge, updateTitle, updateCursor, updateNodePositionPreview, updateEdgeCurvePreview, updateSelection, deleteElements, deleteEdges, saveState, cloudError, flushCloud, importSnapshot, canUndo, canRedo, undo, redo } = useCollaborativeSession(sessionId, cloudProject, user?.id);
+  const { nodes, edges, revision, title: sessionTitle, members, cursors, remoteSelections, remoteNodePreviews, remoteEdgePreviews, recentChanges, addNode, addEdge, moveNodes, formatNodes: formatSessionNodes, updateNode, updateEdge, updateTitle, updateCursor, updateNodePositionPreview, updateEdgeCurvePreview, updateSelection, deleteElements, deleteEdges, saveState, cloudError, flushCloud, importSnapshot, canUndo, canRedo, undo, redo, applyEstimatedParameters } = useCollaborativeSession(sessionId, cloudProject, user?.id);
   /** The unit of time for unit suggestions: chosen at creation, else whatever the model already uses. */
   const modelTimeUnit = simulationSettings.timeUnit ?? inferModelTimeUnit(nodes, edges) ?? DEFAULT_MODEL_SETTINGS.timeUnit;
   const selectedNode = useMemo(() => nodes.find((node) => node.id === selectedId), [nodes, selectedId]);
@@ -1060,6 +1063,7 @@ export function StudioSession({ sessionId, cloudProject }: { sessionId: string; 
     }
 
     function handleHotkey(event: KeyboardEvent) {
+      if (estimationOpen) return;
       if (isTextEntryTarget(event.target)) return;
 
       if (event.key === "Escape") {
@@ -1139,7 +1143,7 @@ export function StudioSession({ sessionId, cloudProject }: { sessionId: string; 
 
     window.addEventListener("keydown", handleHotkey);
     return () => window.removeEventListener("keydown", handleHotkey);
-  }, [activeTool, edgeMenu, editingNodeId, synthesim, exportModel, handleAddVariable, handleFormatNodes, handleRedo, handleUndo, helpOpen, nodeMenu, openImportPicker, shareOpen, simulationOpen, titleEditing, toggleArrowTool]);
+  }, [activeTool, edgeMenu, editingNodeId, synthesim, exportModel, handleAddVariable, handleFormatNodes, handleRedo, handleUndo, helpOpen, nodeMenu, openImportPicker, shareOpen, simulationOpen, estimationOpen, titleEditing, toggleArrowTool]);
 
   function openEdgeEditor(edgeId: string, position: { x: number; y: number }, mode: EdgeMenu["mode"] = "edit") {
     const edge = edges.find((item) => item.id === edgeId);
@@ -1587,6 +1591,7 @@ export function StudioSession({ sessionId, cloudProject }: { sessionId: string; 
           </span>
           <Button size="sm" variant="secondary" onClick={openShareDialog}>Share</Button>
           <div className="studio-run-group" role="group" aria-label="Simulation runs">
+            <span className="t-tt-wrap"><Button type="button" variant="ghost" size="sm" className="studio-estimate-button t-tt-trigger" aria-label="Estimate parameters" aria-describedby="studio-tooltip-estimate" onClick={() => { setSimulationOpen(false); if (synthesim) stopSynthesim(); setEstimationOpen(true); }}>Estimate</Button><span className="t-tt" id="studio-tooltip-estimate" role="tooltip"><span>Estimate parameters</span><span className="tooltip-hint">Fit stocks, variables and flows to observed data using Powell optimisation.</span></span></span>
             {(["simulate", "slider", "sensitivity"] as const).map((kind) => {
               const copy = SIMULATION_RUN_COPY[kind];
               const running = kind === "simulate" && isSimulating;
@@ -1750,6 +1755,20 @@ export function StudioSession({ sessionId, cloudProject }: { sessionId: string; 
         </DialogContent>
       </Dialog>
       <SimulationPanel key={simulationRuns.at(-1)?.runId ?? "simulation"} view={simulationView} result={simulation} resultStale={Boolean(simulation && (!sameSimulationSettings(simulation.settings, simulationSettings) || (simulationRuns.at(-1)?.modelRevision !== undefined && simulationRuns.at(-1)!.modelRevision !== revision)))} runs={simulationRuns} modelNodes={nodes} modelEdges={edges} open={simulationOpen} onClose={() => { setSimulationOpen(false); setSimulationPlaybackFrame({ nodeIds: [], edgeIds: [] }); }} onPlaybackChange={setSimulationPlaybackFrame} sensitivity={sensitivity} sensitivityStale={Boolean(sensitivity && (sensitivity.modelRevision !== revision || !sameSimulationSettings(sensitivity.settings, simulationSettings)))} sensitivityDisplay={sensitivityDisplay} onSensitivityDisplayChange={setSensitivityDisplay} sensitivityHideZeros={sensitivityHideZeros} onSensitivityHideZerosChange={setSensitivityHideZeros} onRunSensitivity={runSensitivity} chartSelection={chartSelection} onChartSelectionChange={setChartSelection} />
+      {estimationOpen && user?.id ? <ParameterEstimationDialog accountId={user.id} projectId={sessionId} snapshot={{ nodes, edges, revision, settings: simulationSettings }} canEdit={cloudProject.canEdit} onClose={() => setEstimationOpen(false)} onGetSnapshot={async () => {
+        const graph = await flushCloud();
+        if (!graph) throw new Error("Could not confirm the saved model. Resolve the sync error before estimating.");
+        return { nodes: graph.nodes, edges: graph.edges, revision: graph.revision, settings: simulationSettings };
+      }} onApply={async result => {
+        const graph = await flushCloud();
+        if (!graph || snapshotKey({ nodes: graph.nodes, edges: graph.edges, revision: graph.revision, settings: simulationSettings }) !== snapshotKey(result.snapshot)) throw new Error("The model changed. Run estimation again before applying.");
+        await applyEstimatedParameters(Object.fromEntries(result.parameters.map(p => [p.id, p.estimated])), result.snapshot.revision, result.snapshot.settings);
+        const updated = await flushCloud();
+        if (updated) {
+          const run = createSimulationRun(simulate(updated.nodes, updated.edges, simulationSettings, {}, REQUIRE_ARROWS), {}, { modelRevision: updated.revision, nodes: updated.nodes });
+          setSimulation(run); setSimulationRuns([run]); setSimulationDiagnostics({ revision: updated.revision, diagnostics: simulationIssueDiagnostics(run.issues) });
+        }
+      }} /> : null}
       <HotkeysDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
 
     </div>

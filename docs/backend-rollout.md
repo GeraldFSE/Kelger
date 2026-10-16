@@ -1,10 +1,25 @@
 # Kelger backend rollout
 
-Current status (2026-10-12): the linked InsForge project is **Kelger** in
-ap-southeast (`https://94ziew7a.ap-southeast.insforge.app`). It has the same
-project ID as the backend previously referred to as Nodal; it is not a separate
-empty replacement. Existing accounts and project data remain in place. The
-local CLI link, `.env.local`, and hosted app all point to this backend.
+Current local setup (2026-10-16): this directory links to **kelger**, project
+`8f620726-7284-4855-91cd-dabf912fa79e`, in ap-southeast
+(`https://f6xawdxq.ap-southeast.insforge.app`). The CLI link and `.env.local`
+point to this project; hosted frontend environment settings are separate.
+The account already contained this backend, so no replacement project was created.
+
+All 14 repository migrations, through `20261016130000_parameter-estimation.sql`,
+are applied. The five pending migrations were first applied to a schema-only
+verification branch, checked, and merged after reviewing a conflict-free preview.
+The app uses the project anon key; CLI/admin credentials remain outside tracked
+files. No existing model was used as a write-test fixture.
+
+Run `pnpm verify:backend` for SDK connectivity, anonymous denial, RPC grants,
+RLS and realtime configuration checks. `pnpm verify:backend --rehearse` is allowed
+only while linked to a disposable backend branch. It uses real SDK signup and
+password sign-in, creates a synthetic model, checks application/replay/rollback and
+conflict handling, and removes the test project. Delete the disposable branch
+afterwards to remove its synthetic account. It does not verify browser login.
+The main project blocks SQL identity impersonation and unrestricted SQL execution;
+leave these protections enabled.
 
 Historical migration filenames and schema identifiers retain their original
 names. Product-level realtime channels were migrated to the `kelger:` prefix

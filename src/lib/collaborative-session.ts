@@ -9,6 +9,10 @@ import { applyRemoteEdgeDeletion, applyRemoteNodeDeletion } from "@/lib/collabor
 import { changedFields, changedNodePositions } from "@/lib/model-editing";
 import { isOwnPresence } from "@/lib/presence-identity";
 import { modelImportContent } from "@/lib/session-file";
+import { listSimulationParameters } from "@/lib/simulation";
+import { snapshotKey } from "@/lib/estimation";
+import { parseModelSettings } from "@/lib/model-settings";
+import type { SimulationSettings } from "@/lib/simulation";
 
 import type { GraphEdge, GraphNode } from "@/lib/demo-model";
 import { clampCanvasPoint } from "@/lib/canvas";
@@ -84,6 +88,8 @@ type SessionOperation = {
   nodePositions?: Array<{ nodeId: string; position: { x: number; y: number } }>;
   position?: { x: number; y: number };
   nodePatch?: NodePatch;
+  parameterValues?: Record<string, number>;
+  expectedModelSettings?: unknown;
   edge?: GraphEdge;
   edgeId?: string;
   edgeIds?: string[];
@@ -259,6 +265,7 @@ function summarizeOperation(operation: SessionOperation, bySelf: boolean): Recen
   if (operation.node) nodeIds.add(operation.node.id);
   if (operation.nodeId) nodeIds.add(operation.nodeId);
   for (const id of operation.nodeIds ?? []) nodeIds.add(id);
+  for (const id of Object.keys(operation.parameterValues ?? {})) nodeIds.add(id);
   for (const move of operation.nodePositions ?? []) nodeIds.add(move.nodeId);
   if (operation.edge) linkIds.add(operation.edge.id);
   if (operation.edgeId) linkIds.add(operation.edgeId);
@@ -356,9 +363,9 @@ export function useCollaborativeSession(sessionId: string, cloudProject: CloudPr
       // Buffering reduces server revisions. Use the last acknowledged revision,
       // not the optimistic UI counter. Never overwrite a remote conflict with a snapshot.
       if (operation.kind === "import_snapshot" && remoteConflict.current) throw new Error("REVISION_CONFLICT: reload before replacing the model");
-      const rebased = { ...operation, baseRevision: acknowledgedRevision.current, revision: acknowledgedRevision.current + 1 };
+      const rebased = operation.kind === "estimate_parameters" ? operation : { ...operation, baseRevision: acknowledgedRevision.current, revision: acknowledgedRevision.current + 1 };
       const saved = await saveCloudOperation(rebased, acknowledgedRevision.current,
-        next => cloudRpc<number>("studio_apply_operation", { project_id: sessionId, operation: cloudOperation(next) }),
+        next => cloudRpc<number>(next.kind === "estimate_parameters" ? "studio_apply_parameter_estimates" : "studio_apply_operation", { project_id: sessionId, operation: cloudOperation(next) }),
         () => loadCloudRevision(sessionId));
       acknowledgedRevision.current = saved.revision;
       // The database also emits this invalidation, but publish once the RPC is
@@ -637,6 +644,31 @@ export function useCollaborativeSession(sessionId: string, cloudProject: CloudPr
     commitSnapshot(nextNodes, edges, operation.revision, operation.timestamp);
     publishOperation(operation);
   }, [commitSnapshot, fallbackSnapshot, publishOperation, recordLocalHistory, sessionId]);
+
+  /** One strict, atomic operation and one undo entry for an accepted fit. */
+  const applyEstimatedParameters = useCallback(async (parameterValues: Record<string, number>, expectedRevision: number, expectedSettings?: SimulationSettings) => {
+    if (!cloudProject.canEdit) throw new Error("This project is read-only.");
+    const graph = await flushCloud();
+    if (!graph) throw new Error("Could not confirm the saved model.");
+    const serverSettings = parseModelSettings(graph.modelSettings);
+    if (expectedSettings && serverSettings && (serverSettings.initialTime !== expectedSettings.initialTime || serverSettings.finalTime !== expectedSettings.finalTime || serverSettings.timeStep !== expectedSettings.timeStep || serverSettings.timeUnit !== expectedSettings.timeUnit)) throw new Error("The model time settings changed. Run estimation again.");
+    const current = snapshotRef.current ?? fallbackSnapshot;
+    // Buffered edits can advance the optimistic counter more often than the server.
+    // Compare graph content as well as the authoritative revision, not that counter.
+    const keySettings = { initialTime: 0, finalTime: 1, timeStep: 1, savePer: 1 };
+    if (graph.revision !== expectedRevision || snapshotKey({ ...current, revision: expectedRevision, settings: keySettings }) !== snapshotKey({ ...graph, revision: expectedRevision, settings: keySettings })) throw new Error("The model changed. Run estimation again before applying parameters.");
+    const candidates = new Set(listSimulationParameters(graph.nodes, graph.edges).parameters.map(p => p.id));
+    const entries = Object.entries(parameterValues);
+    if (!entries.length || entries.length > 30 || entries.some(([id, value]) => !candidates.has(id) || !Number.isFinite(value))) throw new Error("Choose valid numeric parameters.");
+    const nextNodes = graph.nodes.map(node => parameterValues[node.id] === undefined ? node : { ...node, equation: String(parameterValues[node.id]), value: String(parameterValues[node.id]) });
+    const operation = createOperation({ id: createId("op"), sessionId, kind: "estimate_parameters", parameterValues, expectedModelSettings: graph.modelSettings ?? {}, revision: expectedRevision + 1, senderId: clientIdRef.current, timestamp: new Date().toISOString() }, expectedRevision);
+    recordLocalHistory();
+    seenOperationsRef.current.add(operation.id);
+    commitSnapshot(nextNodes, graph.edges, operation.revision, operation.timestamp);
+    publishOperation(operation);
+    await saveBuffer.flush();
+    if (cloudFailed.current) throw new Error("Could not apply the parameters to the saved model. Your local draft is retained.");
+  }, [cloudProject.canEdit, flushCloud, sessionId, recordLocalHistory, commitSnapshot, publishOperation, saveBuffer, fallbackSnapshot]);
 
   const updateEdge = useCallback((edgeId: string, edgePatch: EdgePatch) => {
     const { nodes, edges } = snapshotRef.current ?? fallbackSnapshot;
@@ -1247,6 +1279,7 @@ export function useCollaborativeSession(sessionId: string, cloudProject: CloudPr
     moveNodes,
     formatNodes,
     updateNode,
+    applyEstimatedParameters,
     updateCursor,
     updateNodePositionPreview,
     updateSelection,

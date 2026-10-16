@@ -62,7 +62,7 @@ beforeEach(() => {
   vi.stubGlobal("BroadcastChannel", RecordingChannel);
   window.localStorage.clear();
   let revision = 7;
-  cloud.cloudRpc.mockImplementation(async (name: string) => (name === "studio_apply_operation" ? ++revision : undefined));
+  cloud.cloudRpc.mockImplementation(async (name: string) => (["studio_apply_operation", "studio_apply_parameter_estimates"].includes(name) ? ++revision : undefined));
   cloud.loadCloudRevision.mockImplementation(async () => revision);
   cloud.loadCloudProject.mockImplementation(async () => project({ revision }));
 });
@@ -74,6 +74,36 @@ afterEach(() => {
 });
 
 describe("cloud-only collaborative session", () => {
+  it("applies all fitted parameters as one strict operation and one undoable edit", async () => {
+    const parameter = { ...rate, equation: "2", value: "2" };
+    const second = { ...parameter, id: "second", label: "Second", equation: "3", value: "3" };
+    const original = project({ nodes: [stock, parameter, second] });
+    cloud.loadCloudProject.mockResolvedValue(original);
+    const { result } = await mount(original);
+    await act(async () => { await result.current.applyEstimatedParameters({ rate: 4, second: 5 }, 7); });
+    const calls = cloud.cloudRpc.mock.calls.filter(([name]) => name === "studio_apply_parameter_estimates");
+    expect(calls).toHaveLength(1);
+    expect(calls[0][1]).toMatchObject({ project_id: "p1", operation: { kind: "estimate_parameters", baseRevision: 7, parameterValues: { rate: 4, second: 5 } } });
+    expect(result.current.nodes.find(n => n.id === "rate")?.equation).toBe("4");
+    expect(result.current.nodes.find(n => n.id === "second")?.equation).toBe("5");
+    act(() => { expect(result.current.undo()).toBe(true); });
+    expect(result.current.nodes.find(n => n.id === "rate")?.equation).toBe("2");
+    expect(result.current.nodes.find(n => n.id === "second")?.equation).toBe("3");
+    act(() => { expect(result.current.redo()).toBe(true); });
+    expect(result.current.nodes.find(n => n.id === "rate")?.equation).toBe("4");
+    expect(result.current.nodes.find(n => n.id === "second")?.equation).toBe("5");
+  });
+
+  it("rejects stale fits and read-only application before making a parameter write", async () => {
+    const original = project({ nodes: [stock, { ...rate, equation: "2" }] });
+    cloud.loadCloudProject.mockResolvedValue({ ...original, revision: 8 });
+    const editable = await mount(original);
+    await act(async () => { await expect(editable.result.current.applyEstimatedParameters({ rate: 4 }, 7)).rejects.toThrow(/model changed/); });
+    editable.unmount();
+    const readonly = await mount({ ...original, canEdit: false });
+    await act(async () => { await expect(readonly.result.current.applyEstimatedParameters({ rate: 4 }, 7)).rejects.toThrow(/read-only/); });
+    expect(cloud.cloudRpc.mock.calls.some(([name]) => name === "studio_apply_parameter_estimates")).toBe(false);
+  });
   it("opens on the cloud project's model and reports offline without a realtime client", async () => {
     const { result } = await mount();
     expect(result.current.nodes).toEqual([stock]);
