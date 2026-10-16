@@ -1,10 +1,49 @@
 # Kelger backend rollout
 
-Current status (2026-10-12): the linked InsForge project is **Kelger** in
-ap-southeast (`https://94ziew7a.ap-southeast.insforge.app`). It has the same
-project ID as the backend previously referred to as Nodal; it is not a separate
-empty replacement. Existing accounts and project data remain in place. The
-local CLI link, `.env.local`, and hosted app all point to this backend.
+Current local setup (2026-10-16): this directory links to **kelger**, project
+`8f620726-7284-4855-91cd-dabf912fa79e`, in ap-southeast
+(`https://f6xawdxq.ap-southeast.insforge.app`). The CLI link and `.env.local`
+point to this project; hosted frontend environment settings are separate.
+The account already contained this backend, so no replacement project was created.
+
+All 19 repository migrations, through `20261016150255_shared-estimation-sync.sql`,
+are applied. Parameter application and personal estimation workspaces were first
+tested on schema-only verification branches and merged after reviewing
+conflict-free previews. Observed table data, parameter selections and bounds,
+optimiser settings and last fitted parameter values are account/project-scoped
+cloud data, with normalised rows, RLS, serial idempotent saves and revision checks.
+Parameter drafts and fitted summaries are scoped to an observed series ID. The
+two series-scope migrations were rehearsed on a disposable schema-only backend
+before applying the same migration files to the parent. SDK tests verified
+independent bounds/fits, empty new series and sign-out/sign-in restoration. Old
+workspace-wide writes are rejected after upgrading a workspace to version 2.
+The app uses the project anon key; CLI/admin credentials remain outside tracked
+files. No existing model was used as a write-test fixture.
+
+Shared estimation uses `20261016150255_shared-estimation-sync.sql`, rehearsed on a
+disposable schema-only branch and applied to the linked parent on 2026-10-16.
+It makes the owner's workspace canonical
+for project readers/editors, adds bounded result/provenance chunks, version 3 RPCs,
+and `estimation_changed` realtime notifications. Other personal recovery rows remain
+intact. Apply operations include a shared-estimation revision guard in addition to
+the model revision/time settings. Real SDK checks passed for two authenticated users,
+full graph restoration, both realtime events, private access denial and stale
+application rejection. The synthetic project and backend branch were removed.
+Other deployments must apply the migration before running the new frontend.
+
+Run `pnpm verify:backend` for SDK connectivity, anonymous denial, RPC grants,
+RLS and realtime configuration checks. `pnpm verify:backend --rehearse` is allowed
+only while linked to a disposable backend branch. It uses real SDK signup and
+password sign-in, creates a synthetic model, checks application/replay/rollback,
+cloud estimation restoration after sign-out/sign-in, conflicts, two-user shared
+inputs/full graphs, realtime notifications and stale-apply denial, then removes the
+test project. Delete the disposable branch afterwards
+to remove its synthetic accounts. It does not verify browser login. For an
+isolated SDK test without repointing the running app, set
+`INSFORGE_VERIFY_ENV_FILE` to a private env file containing the branch URL/anon
+key; the script requires its backend to match the current CLI link.
+The main project blocks SQL identity impersonation and unrestricted SQL execution;
+leave these protections enabled.
 
 Historical migration filenames and schema identifiers retain their original
 names. Product-level realtime channels were migrated to the `kelger:` prefix

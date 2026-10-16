@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 describe("model operation metadata", () => {
   it("maps every operation kind to its stored operation type", () => {
     const expected: Record<ModelOperationKind, string> = {
-      add_node: "node/add", move_node: "node/move", move_nodes: "nodes/move", format_nodes: "nodes/move", update_node: "node/update",
+      add_node: "node/add", move_node: "node/move", move_nodes: "nodes/move", format_nodes: "nodes/move", update_node: "node/update", estimate_parameters: "parameters/update",
       add_edge: "edge/add", update_edge: "edge/update", update_title: "session/update", delete_nodes: "node/delete", delete_edges: "edge/delete", import_snapshot: "model/import",
     };
     for (const [kind, type] of Object.entries(expected)) expect(operationTypeForKind(kind as ModelOperationKind)).toBe(type);

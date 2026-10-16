@@ -13,6 +13,7 @@ export type ModelOperationKind =
   | "move_nodes"
   | "format_nodes"
   | "update_node"
+  | "estimate_parameters"
   | "add_edge"
   | "update_edge"
   | "update_title"
@@ -23,6 +24,7 @@ export type ModelOperationKind =
 export type ModelOperationType =
   | "node/add"
   | "node/update"
+  | "parameters/update"
   | "node/move"
   | "node/delete"
   | "edge/add"
@@ -43,6 +45,8 @@ export function operationTypeForKind(kind: ModelOperationKind): ModelOperationTy
       return "nodes/move";
     case "update_node":
       return "node/update";
+    case "estimate_parameters":
+      return "parameters/update";
     case "add_edge":
       return "edge/add";
     case "update_edge":

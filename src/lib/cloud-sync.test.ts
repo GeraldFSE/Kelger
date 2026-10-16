@@ -36,6 +36,14 @@ it("bounds contention retries and leaves authorization/network failures visible"
   }
 });
 
+it("never rebases fitted parameters onto a model that was not fitted", async () => {
+  const send = vi.fn().mockRejectedValue(new Error("REVISION_CONFLICT"));
+  const read = vi.fn();
+  await expect(saveCloudOperation({ ...operation, kind: "estimate_parameters" }, 3, send, read)).rejects.toThrow("REVISION_CONFLICT");
+  expect(send).toHaveBeenCalledTimes(1); expect(read).not.toHaveBeenCalled();
+  expect(send.mock.calls[0][0].baseRevision).toBe(0);
+});
+
 it("converges two concurrent writers in each of five independent project groups", async () => {
   const groups = Array.from({ length: 5 }, (_, index) => {
     let revision = 0;
