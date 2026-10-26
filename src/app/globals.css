@@ -1499,7 +1499,8 @@ button {
 .studio-app .graph-measure-line { vector-effect: non-scaling-stroke; }
 .studio-app .react-flow__selection,
 .studio-app .react-flow__nodesselection-rect { border: 2px dotted #111; background: rgba(17,17,17,.05); }
-.studio-app .remote-cursor-overlay { position: absolute; z-index: 1002; inset: 0; overflow: hidden; pointer-events: none; }
+/* Keep collaborator cursors above the canvas, but below modal backdrops and dialogs. */
+.studio-app .remote-cursor-overlay { position: absolute; z-index: 20; inset: 0; overflow: hidden; pointer-events: none; }
 .studio-app .remote-cursor { position: absolute; z-index: 1; width: 0; height: 0; pointer-events: none; will-change: left, top; }
 .studio-app .remote-cursor.is-offscreen { z-index: 2; }
 .studio-app .remote-cursor-arrow { position: absolute; top: 0; left: 0; display: block; width: 21px; height: 28px; overflow: visible; filter: drop-shadow(0 2px 3px rgba(31,31,31,.22)); }
