@@ -21,6 +21,7 @@ import { AssistantPanel, type GuideTurn } from "@/components/studio/assistant-pa
 import { flowIdFromValve, GraphCanvas } from "@/components/studio/graph-canvas";
 import { SensitivityTornado } from "@/components/studio/sensitivity-tornado";
 import { SimulationChart } from "@/components/studio/simulation-chart";
+import { ChartVariablePicker } from "@/components/studio/chart-variable-picker";
 import { ShadowVariableDialog } from "@/components/studio/shadow-variable-dialog";
 import { SimulationSection } from "@/components/studio/simulation-section";
 import { Badge } from "@/components/ui/badge";
@@ -58,7 +59,7 @@ import { DEFAULT_TASK_VERSION, getStudyCondition } from "@/lib/study-environment
 import { cn } from "@/lib/utils";
 import { placeNodeInViewport, type VisibleCanvasBounds } from "@/lib/node-placement";
 import { LOOP_DIRECTIONS, loopArrowGeometry, type LoopDirection } from "@/lib/loop-marker";
-import { chartValues, chartVariableOptions, defaultChartSelection, type ChartVariable } from "@/lib/chart-variables";
+import { chartValues, chartVariableOptions, defaultChartSelection } from "@/lib/chart-variables";
 import { createShadowNode, dependentShadowIds, equivalentArrows, shadowDisplayLabel, shadowOriginal, shadowTargets, type ShadowTarget } from "@/lib/shadow-variables";
 
 type ContextPanel = "inspector" | "issues" | "assistant";
@@ -2226,29 +2227,8 @@ function SimulationPanel({ view, result, resultStale, runs, modelNodes, modelEdg
             // As in Vensim, any variable on the diagram can be graphed after a run; stocks are shown until the learner chooses.
             const options = chartVariableOptions(modelNodes, modelEdges).filter((option) => chartValues(result, option));
             const selectedIds = (chartSelection ?? defaultChartSelection(options)).filter((id) => options.some((option) => option.id === id));
-            const toggle = (id: string) => onChartSelectionChange(selectedIds.includes(id) ? selectedIds.filter((selected) => selected !== id) : [...selectedIds, id]);
-            const groups: Array<[ChartVariable["kind"], string]> = [["stock", "Stocks"], ["flow", "Flows"], ["variable", "Variables"]];
             return <>
-              <fieldset className="chart-variable-picker">
-                <legend>Variables to graph <span>{selectedIds.length} of {options.length}</span></legend>
-                <div className="chart-variable-groups">
-                  {groups.map(([kind, title]) => options.some((option) => option.kind === kind) ? (
-                    <div key={kind} className="chart-variable-group" role="group" aria-label={title}>
-                      <span className="chart-variable-group-title">{title}</span>
-                      {options.filter((option) => option.kind === kind).map((option) => (
-                        <label key={option.id} className="chart-variable-option">
-                          <input type="checkbox" checked={selectedIds.includes(option.id)} onChange={() => toggle(option.id)} />
-                          <span>{option.label}{option.units ? <small> {option.units}</small> : null}</span>
-                        </label>
-                      ))}
-                    </div>
-                  ) : null)}
-                </div>
-                <div className="chart-variable-actions">
-                  <Button type="button" size="sm" variant="ghost" onClick={() => onChartSelectionChange(null)} disabled={chartSelection === null}>Stocks only</Button>
-                  <Button type="button" size="sm" variant="ghost" onClick={() => onChartSelectionChange([])} disabled={!selectedIds.length}>Clear</Button>
-                </div>
-              </fieldset>
+              <ChartVariablePicker options={options} selectedIds={selectedIds} onChange={onChartSelectionChange} />
               {selectedIds.length ? (
                 <SimulationChart runs={chartRuns} playbackTime={result.points.at(-1)?.time ?? 0} variables={selectedIds.map((id) => options.find((option) => option.id === id)!)} exportGraph={exportGraph} />
               ) : <p className="simulation-empty">Choose at least one variable above to draw the graph.</p>}

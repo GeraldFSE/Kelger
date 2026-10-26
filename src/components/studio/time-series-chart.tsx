@@ -2,6 +2,7 @@
 
 import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { chartValueDomain } from "@/lib/chart-value-domain";
 
 export type ChartPoint = { time: number; value: number; end?: number; label?: string };
 export type TimeSeriesLine = {
@@ -26,13 +27,10 @@ export function TimeSeriesChart({ lines, timeDomain, timeUnit, playbackTime, lab
   const visible = lines.filter(line => !hidden.includes(line.key));
   const [start, end] = timeDomain, duration = Math.max(end - start, 1e-12), through = playbackTime ?? end;
   const low = start + view.start * duration, high = low + view.span * duration;
-  let min = 0, max = 1;
-  for (const line of visible) for (const point of [...line.points, ...(line.markers ?? [])]) {
-    if (point.time <= through) { min = Math.min(min, point.value); max = Math.max(max, point.value); }
-  }
-  const magnitude = Math.max(Math.abs(min), Math.abs(max), 1), bottom = min / magnitude, range = max / magnitude - bottom;
+  const [min, max] = chartValueDomain(visible, [low, high]);
+  const range = max - min;
   const x = (time: number) => LEFT + (time - low) / (high - low) * PW;
-  const y = (value: number) => TOP + PH - (value / magnitude - bottom) / range * PH;
+  const y = (value: number) => TOP + PH - (value - min) / range * PH;
   const hoveredLine = visible.find(line => line.key === hover?.key);
   const hoveredPoint = hover && hoveredLine ? (hover.markers ? hoveredLine.markers : hoveredLine.points)?.[hover.index] : undefined;
   const hoverX = hoveredPoint ? x(markerTime(hoveredPoint)) : 0, hoverY = hoveredPoint ? y(hoveredPoint.value) : 0;
@@ -86,7 +84,7 @@ export function TimeSeriesChart({ lines, timeDomain, timeUnit, playbackTime, lab
         <defs><clipPath id={clipId}><rect x={LEFT} y={TOP - 4} width={PW} height={PH + 8} /></clipPath></defs>
         {[0, 1, 2, 3, 4].map(i => <g key={i}>
           <line x1={LEFT} x2={W - RIGHT} y1={TOP + PH * i / 4} y2={TOP + PH * i / 4} stroke="#e5e5e5" />
-          <text x={LEFT - 8} y={TOP + PH * i / 4 + 4} textAnchor="end" fontSize="10" fill="#666">{new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format((max / magnitude - range * i / 4) * magnitude)}</text>
+          <text x={LEFT - 8} y={TOP + PH * i / 4 + 4} textAnchor="end" fontSize="10" fill="#666">{new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(max - range * i / 4)}</text>
           <text x={LEFT + PW * i / 4} y={H - 12} textAnchor="middle" fontSize="10" fill="#666">{number.format(low + (high - low) * i / 4)}</text>
         </g>)}
         <g clipPath={`url(#${clipId})`}>

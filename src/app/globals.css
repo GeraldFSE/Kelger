@@ -3420,10 +3420,16 @@ button {
   .estimation-footer { align-items: flex-start; flex-direction: column; gap: 8px; }
 }
 
-/* Results graph: choose which diagram variables to draw, as in Vensim. */
-.chart-variable-picker { display: grid; gap: 8px; margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--mist); border-radius: 10px; }
-.chart-variable-picker legend { padding: 0 4px; font-size: 12px; font-weight: 600; color: var(--ink); }
-.chart-variable-picker legend span { margin-left: 6px; font-weight: 400; color: var(--ink-soft); }
+/* Results graph: keep the detailed variable list tucked away until requested. */
+.chart-variable-accordion { margin: 0 0 12px; overflow: hidden; border: 1px solid var(--mist); border-radius: 10px; }
+.chart-variable-accordion > summary { display: grid; grid-template-columns: max-content minmax(0, 1fr) 16px; align-items: center; gap: 8px; min-height: 42px; padding: 8px 12px; cursor: pointer; list-style: none; }
+.chart-variable-accordion > summary::-webkit-details-marker { display: none; }
+.chart-variable-accordion > summary:focus-visible { outline: 2px solid var(--ink); outline-offset: -3px; border-radius: 9px; }
+.chart-variable-accordion-title { font-size: 12px; font-weight: 600; color: var(--ink); }
+.chart-variable-accordion-count { font-size: 12px; color: var(--ink-soft); }
+.chart-variable-accordion-caret { color: var(--ink-soft); transition: transform 160ms ease; }
+.chart-variable-accordion[open] .chart-variable-accordion-caret { transform: rotate(180deg); }
+.chart-variable-picker { display: grid; gap: 8px; padding: 0 12px 10px; }
 .chart-variable-groups { display: grid; gap: 8px; max-height: 180px; overflow-y: auto; }
 .chart-variable-group { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 .chart-variable-group-title { flex-basis: 100%; font-size: 11px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: var(--ink-soft); }
@@ -3432,6 +3438,7 @@ button {
 .chart-variable-option input:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .chart-variable-option small { color: var(--ink-soft); font-size: 11px; }
 .chart-variable-actions { display: flex; gap: 4px; }
+@media (prefers-reduced-motion: reduce) { .chart-variable-accordion-caret { transition: none; } }
 
 /* Unit issues stand out in red in the Issues panel, labelled "Unit error" / "Unit note". */
 .issue-item.issue-item--units { border-color: #f0c4bf; border-left: 3px solid #b42318; background: #fdf3f2; }
