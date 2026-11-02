@@ -61,12 +61,18 @@ The first migration should add:
 - a unique key on `studio_simulation_runs (session_id, id)` and an index on `(session_id, occurred_at, id)` for bounded run reads;
 - an index on `studio_research_events (session_id, occurred_at, id)` and `(condition, event_type, occurred_at)` for facilitator exports;
 - foreign keys from nodes, edges, operations, simulation runs, and research events to `studio_projects`;
-- foreign keys from both edge endpoints to `studio_nodes`, with edge rows deleted when either endpoint is deleted;
+- deferred endpoint constraint triggers accepting nodes or (for causal arrows only) flow edges in the same project, with deletion cascades in both directions;
 - checks for non-empty labels, finite coordinates, valid node kinds, valid polarity, and valid connection styles.
 
 Keep the current-revision update on `studio_projects` inside the same transaction as the entity mutation and operation insert. A server-side mutation or RPC should reject a stale `base_revision`, or return a structured conflict for the client to reconcile.
 
 ## Mutation shape
+
+Migration `20261102090000_arrows-from-flows.sql` extends the target-flow contract
+to `from_node_id`. A source flow must remain a flow while arrows refer to it;
+physical flows still join nodes. Node deletion cascades to attached flows and
+their incoming/outgoing arrows. No RLS grants or permission-checked RPCs change.
+See [flow rollout and compatibility](flow-import-migration.md).
 
 The UI operation should map directly to one persistence command:
 

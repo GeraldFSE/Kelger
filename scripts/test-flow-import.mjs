@@ -11,10 +11,13 @@ const fixture = {
   })),
   edges: [
     { id: "arrow", from: "rate", to: "flow", kind: "causal" },
+    { id: "outgoing", from: "flow", to: "rate", kind: "causal", curve: 40, polarity: "+" },
     { id: "flow", from: "source", to: "stock", kind: "flow" },
   ],
 };
-const imported = process.argv[2] ? JSON.parse(readFileSync(process.argv[2], "utf8")) : fixture;
+const printSql = process.argv.includes("--print-sql");
+const inputPath = process.argv.slice(2).find((arg) => arg !== "--print-sql");
+const imported = inputPath ? JSON.parse(readFileSync(inputPath, "utf8")) : fixture;
 const literal = (value) => `'${JSON.stringify(value).replaceAll("'", "''")}'::jsonb`;
 const project = `flow-test-${randomUUID()}`;
 const pass = "FLOW_IMPORT_REHEARSAL_OK";
@@ -36,6 +39,7 @@ begin
   for model in select value from jsonb_array_elements(jsonb_build_array(
     ${literal(imported)},
     jsonb_set(${literal(imported)}, '{edges}', (select jsonb_agg(value order by ordinal desc) from jsonb_array_elements(${literal(imported.edges)}) with ordinality a(value,ordinal))),
+    jsonb_set(${literal(fixture)}, '{edges}', (select jsonb_agg(value order by ordinal desc) from jsonb_array_elements(${literal(fixture.edges)}) with ordinality a(value,ordinal))),
     ${literal(fixture)}
   )) loop
     set constraints all deferred;
@@ -62,11 +66,20 @@ begin
   -- targeting another flow must still fail with a foreign-key violation.
   insert into public.studio_nodes values ('${project}-other','foreign',
     '{"id":"foreign","kind":"stock","label":"Foreign","x":0,"y":0}'::jsonb);
+  insert into public.studio_nodes values ('${project}-other','boundary',
+    '{"id":"boundary","kind":"cloud","label":"Boundary","x":0,"y":0}'::jsonb);
+  insert into public.studio_edges values ('${project}-other','foreign-flow','boundary','foreign',
+    '{"id":"foreign-flow","kind":"flow","from":"boundary","to":"foreign"}'::jsonb);
   for edge in select value from jsonb_array_elements('[
     {"id":"bad","from":"stock","to":"missing","kind":"causal"},
     {"id":"bad","from":"stock","to":"foreign","kind":"causal"},
     {"id":"bad","from":"stock","to":"arrow","kind":"causal"},
-    {"id":"bad","from":"stock","to":"flow","kind":"flow"}
+    {"id":"bad","from":"stock","to":"flow","kind":"flow"},
+    {"id":"bad","from":"missing","to":"rate","kind":"causal"},
+    {"id":"bad","from":"foreign","to":"rate","kind":"causal"},
+    {"id":"bad","from":"foreign-flow","to":"rate","kind":"causal"},
+    {"id":"bad","from":"arrow","to":"rate","kind":"causal"},
+    {"id":"bad","from":"flow","to":"source","kind":"flow"}
   ]'::jsonb) loop
     begin
       insert into public.studio_edges values ('${project}',edge->>'id',edge->>'from',edge->>'to',edge);
@@ -79,6 +92,23 @@ begin
     raise exception 'Referenced flow was allowed to become a causal arrow';
   exception when foreign_key_violation then null;
   end;
+
+  -- Isolate source integrity: no incoming arrow may mask a broken source check.
+  delete from public.studio_edges where session_id='${project}' and id='arrow';
+  begin
+    update public.studio_edges set data=jsonb_set(data,'{kind}','"causal"') where session_id='${project}' and id='flow';
+    raise exception 'Source flow was allowed to change kind';
+  exception when foreign_key_violation then null;
+  end;
+  delete from public.studio_edges where session_id='${project}' and id='flow';
+  if exists(select 1 from public.studio_edges where session_id='${project}') then
+    raise exception 'Deleting a source flow left outgoing arrows';
+  end if;
+  for edge in select value from jsonb_array_elements(${literal(fixture.edges)}) loop
+    set constraints all deferred;
+    insert into public.studio_edges values ('${project}',edge->>'id',edge->>'from',edge->>'to',edge);
+  end loop;
+  set constraints all immediate;
 
   -- Target-node deletion must cascade through its incoming flow to causal arrows.
   delete from public.studio_nodes where session_id='${project}' and id='stock';
@@ -94,6 +124,7 @@ begin
   end if;
   raise exception '${pass}: imports, reversed order, exact edge data, invalid targets, and cascades passed; all writes rolled back';
 end $test$;`;
+if (printSql) { console.log(sql); process.exit(0); }
 const result = spawnSync("npx", ["-y", "@insforge/cli", "db", "query", sql, "--json"], { encoding: "utf8" });
 const output = `${result.stdout ?? ""}\n${result.stderr ?? ""}`;
 if (result.status !== 0 && output.includes(`${pass}:`)) {
