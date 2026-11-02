@@ -1479,6 +1479,11 @@ button {
 .studio-app .system-node-handle--auto { opacity: 0 !important; pointer-events: none; }
 .studio-app .react-flow__node-valve { pointer-events: none; }
 .studio-app .graph-valve-anchor { box-sizing: border-box; }
+.studio-app .flow-valve-choose { position: absolute; inset: 0; border: 0; background: transparent; pointer-events: auto; cursor: pointer; }
+.studio-app .flow-valve-choose:focus-visible { outline: 2px solid #111; outline-offset: 2px; }
+.studio-app .flow-source-handle { pointer-events: auto; }
+.studio-app .flow-valve-drag { inset: 0; width: 100%; height: 100%; transform: none; border: 0; border-radius: 0; opacity: 0; pointer-events: auto; }
+.studio-app .graph-valve-anchor:hover .flow-source-handle, .studio-app .graph-valve-anchor:focus-within .flow-source-handle { opacity: 1; }
 /* Simulate on each slider change: sliders under constants, axis-free sparklines on computed elements. */
 .studio-app .synthesim-slider { position: absolute; z-index: 6; display: grid; gap: 1px; pointer-events: auto; }
 .studio-app .synthesim-slider input[type="range"] { width: 100%; margin: 0; accent-color: var(--ink); cursor: pointer; }

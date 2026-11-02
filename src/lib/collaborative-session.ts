@@ -223,10 +223,10 @@ function normalizeSnapshot(input: unknown, fallback: SessionSnapshot): SessionSn
   const edges: GraphEdge[] = [];
   const edgeIds = new Set<string>();
   const edgePairs = new Set<string>();
-  // A causal arrow may end on a flow edge (its target is the flow's id), so flows are indexed first.
+  // Causal arrows may start/end on flow edges by ID, so flows are indexed first.
   const flowIds = new Set(input.edges.filter((value) => isGraphEdge(value) && value.kind === "flow" && nodeIds.has(value.from) && nodeIds.has(value.to)).map((value) => (value as GraphEdge).id));
   for (const value of input.edges) {
-    if (!isGraphEdge(value) || edgeIds.has(value.id) || !nodeIds.has(value.from) || !(nodeIds.has(value.to) || (value.kind !== "flow" && flowIds.has(value.to)))) continue;
+    if (!isGraphEdge(value) || edgeIds.has(value.id) || value.from === value.to || !(nodeIds.has(value.from) || (value.kind !== "flow" && flowIds.has(value.from))) || !(nodeIds.has(value.to) || (value.kind !== "flow" && flowIds.has(value.to)))) continue;
     const pair = `${value.from}→${value.to}`;
     if (edgePairs.has(pair)) continue;
     edgeIds.add(value.id);

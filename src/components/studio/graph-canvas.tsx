@@ -21,6 +21,7 @@ import {
   SelectionMode,
   ViewportPortal,
   useReactFlow,
+  useUpdateNodeInternals,
   useViewport,
   type Connection,
   type Edge,
@@ -41,7 +42,7 @@ import { getPresenceTextColor, type RemoteCursor, type RemoteNodePreview, type R
 import { getNodeLayout } from "@/lib/node-layout";
 import { clampLoopSize, loopArrowGeometry, loopSizeFromDrag } from "@/lib/loop-marker";
 import { shadowDisplayLabel } from "@/lib/shadow-variables";
-import { flowLanes, getFlowLayout, getValveAdornment } from "@/lib/flow-layout";
+import { flowLanes, flowSourceBounds, getFlowLayout, getValveAdornment } from "@/lib/flow-layout";
 import { arrowWithClearance, curveAfterDrag, polarityAnchor } from "@/lib/arrow-curve";
 import { sparklinePoints, type SliderRange } from "@/lib/synthesim";
 import type { VisibleCanvasBounds } from "@/lib/node-placement";
@@ -115,7 +116,7 @@ type SystemNodeData = {
 };
 
 type FlowNode = Node<SystemNodeData, "system">;
-type ValveFlowNode = Node<Record<string, never>, "valve">;
+type ValveFlowNode = Node<{ label: string; sourceBounds: { x: number; y: number; width: number; height: number }; onChoose: (position: { x: number; y: number }) => void }, "valve">;
 type CanvasNode = FlowNode | ValveFlowNode;
 type FlowEdge = Edge<{ kind?: GraphEdge["kind"]; polarity?: GraphEdge["polarity"]; connectionStyle?: GraphEdge["connectionStyle"]; curve?: number; onCurveChange?: (id: string, curve: number) => void; onCurvePreview?: (id: string | null, curve?: number) => void; remoteSelectionColor?: string }>;
 
@@ -407,9 +408,15 @@ export const VALVE_NODE_PREFIX = "valve:";
 export const valveNodeId = (edgeId: string) => `${VALVE_NODE_PREFIX}${edgeId}`;
 export const flowIdFromValve = (nodeId: string) => nodeId.startsWith(VALVE_NODE_PREFIX) ? nodeId.slice(VALVE_NODE_PREFIX.length) : null;
 
-function ValveNode({ width, height }: NodeProps<ValveFlowNode>) {
+function ValveNode({ id, width = 0, height = 0, data }: NodeProps<ValveFlowNode>) {
+  const bounds = data.sourceBounds;
+  const updateNodeInternals = useUpdateNodeInternals();
+  useEffect(() => { updateNodeInternals(id); }, [id, bounds.x, bounds.y, bounds.width, bounds.height, updateNodeInternals]);
   return (
-    <div className="graph-valve-anchor" style={{ width, height }} aria-hidden="true">
+    <div className="graph-valve-anchor" style={{ width, height }}>
+      <button type="button" className="flow-valve-choose nodrag nopan" aria-label={`Select flow ${data.label}`} onClick={(event) => { event.stopPropagation(); const rect = event.currentTarget.getBoundingClientRect(); data.onChoose({ x: rect.right, y: rect.bottom }); }} />
+      <Handle type="source" position={Position.Right} id="source" className="flow-valve-drag" aria-label={`Connect from ${data.label}`} onClick={(event) => { event.stopPropagation(); data.onChoose({ x: event.clientX, y: event.clientY }); }} />
+      {[Position.Top, Position.Left, Position.Right, Position.Bottom].map((side) => <Handle key={side} type="source" position={side} id={`source-${side}`} aria-label={`Connect from ${data.label}`} className="system-node-handle flow-source-handle" style={{ left: width / 2 + bounds.x + (side === Position.Left ? -bounds.width / 2 : side === Position.Right ? bounds.width / 2 : 0), top: height / 2 + bounds.y + (side === Position.Top ? -bounds.height / 2 : side === Position.Bottom ? bounds.height / 2 : 0), transform: "translate(-50%, -50%)" }} />)}
       <Handle type="target" position={Position.Top} id="target-top" className="system-node-handle system-node-handle--auto" />
       <Handle type="target" position={Position.Left} id="target-left" className="system-node-handle system-node-handle--auto" />
       <Handle type="target" position={Position.Right} id="target-right" className="system-node-handle system-node-handle--auto" />
@@ -882,15 +889,16 @@ function GraphCanvasInner({ onFlowLabelSave, onFlowEditStart, synthesim, onEdgeC
       width,
       height,
       measured: { width, height },
-      data: {},
+      data: { label: edge.label || "Flow", sourceBounds: flowSourceBounds(edge.label || "Flow", layout.valveHorizontal, layout.labelSide), onChoose: (position) => onEdgeSelect?.(edge.id, position) },
       draggable: false,
       selectable: false,
       focusable: false,
       connectable: true,
     }];
-  }), [displayPositions, edges, lanes, nodeMap]);
+  }), [displayPositions, edges, lanes, nodeMap, onEdgeSelect]);
   const canvasNodes = useMemo<CanvasNode[]>(() => [...flowNodes, ...valveNodes], [flowNodes, valveNodes]);
   const valveCenters = useMemo(() => new Map(valveNodes.map((node) => [flowIdFromValve(node.id)!, { x: node.position.x + (node.width ?? 0) / 2, y: node.position.y + (node.height ?? 0) / 2 }])), [valveNodes]);
+  const rateCenters = useMemo(() => new Map(valveNodes.map((node) => [flowIdFromValve(node.id)!, { x: node.position.x + (node.width ?? 0) / 2 + node.data.sourceBounds.x, y: node.position.y + (node.height ?? 0) / 2 + node.data.sourceBounds.y }])), [valveNodes]);
 
   const reportSelectedNodePosition = useCallback(() => {
     if (!onSelectedNodePositionChange) return;
@@ -946,13 +954,14 @@ function GraphCanvasInner({ onFlowLabelSave, onFlowEditStart, synthesim, onEdgeC
     // Pipes and arrows leave and enter on the sides that face each other, so a straight line joins them directly.
     const handles = flowHandles(displayPositions.get(edge.from) ? { ...nodeMap.get(edge.from)!, ...displayPositions.get(edge.from) } : nodeMap.get(edge.from), displayPositions.get(edge.to) ? { ...nodeMap.get(edge.to)!, ...displayPositions.get(edge.to) } : nodeMap.get(edge.to));
     const intoFlow = edge.kind !== "flow" && flowEdgeIds.has(edge.to);
+    const fromFlow = edge.kind !== "flow" && flowEdgeIds.has(edge.from);
     // An arrow into a flow re-routes as the node and the valve move relative to each other, like a pipe does.
     const valve = intoFlow ? valveCenters.get(edge.to) : undefined;
-    const arrowHandles = intoFlow ? flowHandles(displayPositions.get(edge.from) ? { ...nodeMap.get(edge.from)!, ...displayPositions.get(edge.from) } : nodeMap.get(edge.from), valve) : {};
+    const arrowHandles = intoFlow || fromFlow ? flowHandles(fromFlow ? rateCenters.get(edge.from) : displayPositions.get(edge.from) ?? nodeMap.get(edge.from), intoFlow ? valve : displayPositions.get(edge.to) ?? nodeMap.get(edge.to)) : {};
     const remoteCurve = Object.values(remoteEdgePreviews).filter((preview) => preview.edgeId === edge.id).sort((a, b) => b.updatedAt - a.updatedAt)[0]?.curve;
     return {
       id: edge.id,
-      source: edge.from,
+      source: fromFlow ? valveNodeId(edge.from) : edge.from,
       target: intoFlow ? valveNodeId(edge.to) : edge.to,
       ...handles,
       ...arrowHandles,
@@ -969,7 +978,7 @@ function GraphCanvasInner({ onFlowLabelSave, onFlowEditStart, synthesim, onEdgeC
     };
   // Recreate the edge descriptors while nodes are being dragged so React Flow
   // recalculates every connected path for a multi-node drag frame.
-  }), [editingFlowId, finishFlowRename, startFlowRename, displayPositions, edges, errorEdgeIds, flowEdgeIds, highlightedEdgeIds, lanes, nodeMap, onEdgeCurveChange, onEdgeCurvePreview, remoteEdgePreviews, remoteSelections, selectedEdgeIds, simulationEdgeIds, valveCenters]);
+  }), [editingFlowId, finishFlowRename, startFlowRename, displayPositions, edges, errorEdgeIds, flowEdgeIds, highlightedEdgeIds, lanes, nodeMap, onEdgeCurveChange, onEdgeCurvePreview, remoteEdgePreviews, remoteSelections, selectedEdgeIds, simulationEdgeIds, valveCenters, rateCenters]);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => setSelectedEdgeIds(new Set(selectedEdgeId ? [selectedEdgeId] : [])));
@@ -1169,7 +1178,15 @@ function GraphCanvasInner({ onFlowLabelSave, onFlowEditStart, synthesim, onEdgeC
         connectionMode={ConnectionMode.Loose}
         connectionLineType={ConnectionLineType.SmoothStep}
         connectionLineStyle={{ stroke: "#111111", strokeWidth: 1.5 }}
-        isValidConnection={(connection) => { const target = connection.target ? (flowIdFromValve(connection.target) ?? connection.target) : ""; return Boolean(connection.source && target && connection.source !== target && !connection.source.startsWith(VALVE_NODE_PREFIX) && !edges.some((edge) => edge.from === connection.source && edge.to === target)); }}
+        isValidConnection={(connection) => {
+          const source = connection.source ? (flowIdFromValve(connection.source) ?? connection.source) : "";
+          const target = connection.target ? (flowIdFromValve(connection.target) ?? connection.target) : "";
+          return Boolean(source && target && source !== target
+            && !(flowEdgeIds.has(source) && nodeMap.get(target)?.kind === "cloud")
+            && !(flowEdgeIds.has(target) && nodeMap.get(source)?.kind === "cloud")
+            && nodeMap.get(target)?.kind !== "shadow"
+            && !edges.some((edge) => edge.from === source && edge.to === target));
+        }}
         snapToGrid
         snapGrid={[GRID_SIZE, GRID_SIZE]}
         selectionOnDrag

@@ -18,8 +18,9 @@ const cloud: GraphNode = { id: "source", label: "Source", kind: "cloud", x: 2200
 const edges: GraphEdge[] = [
   { id: "inflow", from: "source", to: "deer", kind: "flow" },
   { id: "link", from: "births", to: "deer", kind: "causal" },
-  // An information arrow into a flow ends on an edge id, not a node: not drawn.
+  // Information arrows use edge IDs at either end and resolve to valve positions.
   { id: "into-flow", from: "births", to: "inflow", kind: "causal" },
+  { id: "from-flow", from: "inflow", to: "births", kind: "causal" },
 ];
 
 let setViewport: (transform: [number, number, number], width: number, height: number) => void = () => {};
@@ -75,10 +76,10 @@ describe("fixed-scale canvas overview", () => {
     expect(svg.querySelectorAll(".react-flow__minimap-node")).toHaveLength(4);
   });
 
-  it("draws flows and links between nodes, skipping arrows that end on a flow", () => {
+  it("draws flows and links, resolving arrows that end on a flow", () => {
     const { svg } = renderMap();
     expect(svg.querySelectorAll(".canvas-minimap-flow")).toHaveLength(1);
-    expect(svg.querySelectorAll(".canvas-minimap-link")).toHaveLength(1);
+    expect(svg.querySelectorAll(".canvas-minimap-link")).toHaveLength(3);
     const flow = svg.querySelector(".canvas-minimap-flow")!;
     expect(["x1", "y1", "x2", "y2"].map((name) => Number(flow.getAttribute(name)))).toEqual([cloud.x, cloud.y, stock.x, stock.y]);
   });

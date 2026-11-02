@@ -4,6 +4,15 @@ Studio collaboration is operation-based. Each client can add, move, update, or d
 
 ## Current behavior
 
+Causal arrows can carry flow edge IDs in either endpoint. Snapshot normalization
+indexes physical flows before resolving arrows, independent of row order.
+Patches retain those IDs; local deletion and remote application remove arrows
+entering or leaving deleted flows, including flows removed with a node. Reconnect
+loads the authoritative snapshot with the same endpoint rules. No operation or
+file schema version changes. Upgrade all clients before collaborative editing
+of flow-sourced arrows; older clients discard those arrows during snapshot loading.
+See [rollout precautions](flow-import-migration.md).
+
 ```mermaid
 flowchart LR
     Edit[Add, move, rename, or link] --> Local[Apply locally]

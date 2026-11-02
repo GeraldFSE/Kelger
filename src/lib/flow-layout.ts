@@ -8,6 +8,14 @@ const ALIGN_TOLERANCE = 12;
 /** Gap between neighbouring pipes that join the same two stocks, in canvas px. */
 export const FLOW_LANE_SPACING = 34;
 
+/** Rate-name bounds for outgoing information links, using the label's 12px monospace metrics. */
+export function flowSourceBounds(label: string, horizontal: boolean, side: "before" | "after" = "after") {
+  const width = Math.min(220, Math.max(24, label.length * 7.2 + 12));
+  const height = Math.max(1, Math.ceil((label.length * 7.2) / (width - 12))) * 15.6 + 6;
+  const sign = side === "before" ? -1 : 1;
+  return { width, height, x: horizontal ? 0 : sign * (23 + width / 2), y: horizontal ? sign * (21 + height / 2) : 0 };
+}
+
 /**
  * Arrow targets match the valve, independently of the rate-name length. The
  * name goes below (or right of) the valve, or above (or left of) it when the

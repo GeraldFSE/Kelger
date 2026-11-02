@@ -28,9 +28,9 @@ function aliases(nodes: GraphNode[], edges: GraphEdge[]) {
   return map;
 }
 
-/** The node an arrow's influence comes from: a shadow stands for its original; a Time shadow or an orphan has none. */
-function arrowSource(edge: GraphEdge, nodes: GraphNode[]): GraphNode | undefined {
-  const source = nodes.find((candidate) => candidate.id === edge.from);
+/** The node or flow supplying information: a shadow stands for its original; a Time shadow or an orphan has none. */
+function arrowSource(edge: GraphEdge, nodes: GraphNode[], edges: GraphEdge[]) {
+  const source = nodes.find((candidate) => candidate.id === edge.from) ?? edges.find((candidate) => candidate.id === edge.from && candidate.kind === "flow");
   if (source?.kind !== "shadow") return source;
   return nodes.find((candidate) => candidate.id === source.shadowOf && (candidate.kind === "stock" || candidate.kind === "variable"));
 }
@@ -85,16 +85,16 @@ export function structuralNetFlow(stock: GraphNode, nodes: GraphNode[], edges: G
   return outflowText ? `${inflowText || "0"} - ${outflowText}` : inflowText;
 }
 
-/** Causes shown for a variable: the nodes whose causal arrows point into it, then anything else its equation reads. */
+/** Causes shown for a variable: the nodes and flows whose causal arrows point into it, then anything else its equation reads. */
 export function variableCauses(node: GraphNode, nodes: GraphNode[], edges: GraphEdge[]): Cause[] {
   const seen = new Set<string>([node.id]);
   const inputs: Cause[] = [];
   for (const edge of edges) {
     if (edge.kind === "flow" || edge.to !== node.id || seen.has(edge.from)) continue;
-    const source = arrowSource(edge, nodes);
+    const source = arrowSource(edge, nodes, edges);
     if (!source || source.kind === "cloud" || source.kind === "loop") continue;
     seen.add(source.id);
-    inputs.push({ id: source.id, label: source.label.trim() || source.id, role: "input" });
+    inputs.push({ id: source.id, label: source.label?.trim() || source.id, role: "input" });
   }
   const extra = equationCauses(node.equation ?? node.value, nodes, edges).filter((cause) => {
     const key = cause.id ?? cause.label;
@@ -105,16 +105,16 @@ export function variableCauses(node: GraphNode, nodes: GraphNode[], edges: Graph
   return [...inputs, ...extra];
 }
 
-/** Causes shown for a flow: the stocks and variables whose causal arrows point into it, then anything else its rate equation reads. */
+/** Causes shown for a flow: stocks, variables and other flows pointing into it, then anything else its rate equation reads. */
 export function flowCauses(flow: GraphEdge, nodes: GraphNode[], edges: GraphEdge[]): Cause[] {
   const seen = new Set<string>([flow.id]);
   const inputs: Cause[] = [];
   for (const edge of edges) {
     if (edge.kind === "flow" || edge.to !== flow.id || seen.has(edge.from)) continue;
-    const source = arrowSource(edge, nodes);
+    const source = arrowSource(edge, nodes, edges);
     if (!source || source.kind === "cloud" || source.kind === "loop") continue;
     seen.add(source.id);
-    inputs.push({ id: source.id, label: source.label.trim() || source.id, role: "input" });
+    inputs.push({ id: source.id, label: source.label?.trim() || source.id, role: "input" });
   }
   const extra = equationCauses(flow.equation, nodes, edges).filter((cause) => {
     const key = cause.id ?? cause.label;

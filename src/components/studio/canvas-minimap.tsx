@@ -6,6 +6,7 @@ import { Panel, useStore, type ReactFlowState } from "@xyflow/react";
 import type { GraphEdge, GraphNode } from "@/lib/demo-model";
 import { CANVAS_HEIGHT, CANVAS_WIDTH } from "@/lib/canvas";
 import { getNodeLayout } from "@/lib/node-layout";
+import { flowLanes, getFlowLayout } from "@/lib/flow-layout";
 
 /** Matches the 3:2 minimap box in globals.css (150×100, 120×80 on small screens). */
 const MINIMAP_SIZE = { width: 150, height: 100 };
@@ -18,11 +19,20 @@ const selectHeight = (state: ReactFlowState) => state.height;
 /** Shapes depend only on the model, so panning and zooming redraw just the view frame. */
 const MiniMapModel = memo(function MiniMapModel({ nodes, edges }: { nodes: GraphNode[]; edges: GraphEdge[] }) {
   const nodeById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
+  const positions = useMemo(() => {
+    const result = new Map<string, { x: number; y: number }>(nodeById);
+    const lanes = flowLanes(edges);
+    for (const flow of edges.filter((edge) => edge.kind === "flow")) {
+      const source = nodeById.get(flow.from), target = nodeById.get(flow.to);
+      if (source && target) result.set(flow.id, getFlowLayout(source, target, lanes.get(flow.id)));
+    }
+    return result;
+  }, [edges, nodeById]);
   return (
     <g>
       {edges.map((edge) => {
-        const from = nodeById.get(edge.from);
-        const to = nodeById.get(edge.to);
+        const from = positions.get(edge.from);
+        const to = positions.get(edge.to);
         if (!from || !to) return null;
         return <line key={edge.id} className={edge.kind === "flow" ? "canvas-minimap-flow" : "canvas-minimap-link"} x1={from.x} y1={from.y} x2={to.x} y2={to.y} />;
       })}

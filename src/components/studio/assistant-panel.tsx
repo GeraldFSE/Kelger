@@ -293,7 +293,7 @@ export function AssistantPanel({ thread, contextRequest, loading: requestLoading
               </li>
             ))}
             {highlightedEdges.map((edge) => (
-              <li key={edge.id} className="flex min-w-0 max-w-full"><HighlightChip icon={<ArrowRight size={11} aria-hidden="true" />} kind={edge.kind === "flow" ? "flow" : "link"} label={edgeName(edge, nodes)} onRemove={() => onRemoveHighlight(edge.id, "edge")}>{edgeName(edge, nodes)}</HighlightChip></li>
+              <li key={edge.id} className="flex min-w-0 max-w-full"><HighlightChip icon={<ArrowRight size={11} aria-hidden="true" />} kind={edge.kind === "flow" ? "flow" : "link"} label={edgeName(edge, nodes, request?.edges)} onRemove={() => onRemoveHighlight(edge.id, "edge")}>{edgeName(edge, nodes, request?.edges)}</HighlightChip></li>
             ))}
           </ul>
         ) : null}
@@ -349,8 +349,8 @@ function cleanLabel(label: string) {
 }
 
 /** Arrows are named by their endpoints ("Inventory → Order rate", with the sign for causal links). */
-export function edgeName(edge: GraphEdge, nodes: GraphNode[]) {
-  const name = (id: string) => cleanLabel(nodes.find((node) => node.id === id)?.label ?? "");
+export function edgeName(edge: GraphEdge, nodes: GraphNode[], edges: GraphEdge[] = []) {
+  const name = (id: string) => cleanLabel(nodes.find((node) => node.id === id)?.label ?? edges.find((candidate) => candidate.id === id && candidate.kind === "flow")?.label ?? "");
   const from = name(edge.from);
   const to = name(edge.to);
   const own = edge.label?.trim();

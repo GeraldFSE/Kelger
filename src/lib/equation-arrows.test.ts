@@ -46,14 +46,14 @@ describe("equations read only what arrows bring in (Vensim's convention)", () =>
     expect(missingArrowIssues([...nodes, copy], [{ id: "a", from: "copy", to: "orders" }])).toEqual([]);
   });
 
-  it("checks flow rates, accepts older arrows into the flow's stock, and never asks for an arrow from a flow", () => {
+  it("checks flow rates, accepts older arrows into the stock, and requires arrows from flows", () => {
     const nodes = [node("stock", "stock", { initialValue: 1 }), node("cloud", "cloud"), node("rate", "variable", { equation: "2" }), node("reader", "variable", { equation: "Fill * 2" })];
     const flow: GraphEdge = { id: "fill", from: "cloud", to: "stock", kind: "flow", label: "Fill", equation: "rate" };
-    expect(missingArrowIssues(nodes, [flow]).map((issue) => issue.linkIds)).toEqual([["fill"]]);
-    expect(missingArrowIssues(nodes, [flow, { id: "a", from: "rate", to: "fill" }])).toEqual([]);
-    expect(missingArrowIssues(nodes, [flow, { id: "a", from: "rate", to: "stock" }])).toEqual([]);
-    // "reader" uses the flow Fill: Kelger cannot draw an arrow from a flow, so no note is raised.
-    expect(missingArrowIssues(nodes, [flow, { id: "a", from: "rate", to: "fill" }]).some((issue) => issue.nodeIds.includes("reader"))).toBe(false);
+    expect(missingArrowIssues(nodes, [flow]).map((issue) => issue.linkIds)).toEqual([["fill"], ["fill"]]);
+    const output: GraphEdge = { id: "output", from: "fill", to: "reader" };
+    expect(missingArrowIssues(nodes, [flow, output, { id: "a", from: "rate", to: "fill" }])).toEqual([]);
+    expect(missingArrowIssues(nodes, [flow, output, { id: "a", from: "rate", to: "stock" }])).toEqual([]);
+    expect(missingArrowIssues(nodes, [flow, { id: "a", from: "rate", to: "fill" }]).some((issue) => issue.nodeIds.includes("reader"))).toBe(true);
   });
 
   it("covers the control variables too, through their hidden copies", () => {

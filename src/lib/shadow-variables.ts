@@ -38,7 +38,7 @@ export type ShadowIssue = {
 
 export const isShadow = (node: GraphNode | undefined): node is GraphNode => node?.kind === "shadow";
 
-/** Elements a shadow may show, alphabetically and case-insensitively as in Vensim's list. Flows are left out: Kelger draws no arrows from a flow. */
+/** Elements a shadow may show, alphabetically and case-insensitively. Shadows remain stock/variable aliases; rates connect directly from their valves. */
 export function shadowTargets(nodes: GraphNode[]): ShadowTarget[] {
   const targets: ShadowTarget[] = nodes
     .filter((node) => (node.kind === "stock" || node.kind === "variable") && node.label.trim())

@@ -1,4 +1,5 @@
 import type { ChatMessage } from "@/lib/ai-provider";
+import { feedbackAdjacency } from "@/lib/feedback-graph";
 import type { GuideRequest } from "@/lib/guide";
 import type { GraphEdge, GraphNode } from "@/lib/demo-model";
 import { inferDiagramMode, type Diagnostic } from "@/lib/model-diagnostics";
@@ -91,14 +92,13 @@ function plural(count: number, noun: string) {
 
 /** Whether any causal path returns to its start: the model has at least one feedback loop. */
 function hasClosedLoop(nodes: GraphNode[], edges: GraphEdge[]) {
-  const adjacency = new Map<string, string[]>(nodes.map((node) => [node.id, []]));
-  for (const edge of edges) adjacency.get(edge.from)?.push(edge.to);
-  return nodes.some((start) => {
+  const adjacency = feedbackAdjacency(nodes, edges);
+  return [...adjacency.keys()].some((id) => {
     const seen = new Set<string>();
-    const queue = [...(adjacency.get(start.id) ?? [])];
+    const queue = [...(adjacency.get(id) ?? [])];
     while (queue.length) {
       const current = queue.shift()!;
-      if (current === start.id) return true;
+      if (current === id) return true;
       if (seen.has(current)) continue;
       seen.add(current);
       queue.push(...(adjacency.get(current) ?? []));

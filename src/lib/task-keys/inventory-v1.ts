@@ -1,4 +1,5 @@
 import type { GraphEdge, GraphNode } from "@/lib/demo-model";
+import { feedbackAdjacency } from "@/lib/feedback-graph";
 import type { TaskLeakPatterns } from "@/lib/guide-leak";
 import { inferDiagramMode, type Diagnostic } from "@/lib/model-diagnostics";
 
@@ -152,8 +153,7 @@ export function diagnoseInventoryTask(nodes: GraphNode[], edges: GraphEdge[]): D
   }
 
   // Adjustment loop: some path must leave the inventory stock and return to it.
-  const adjacency = new Map<string, string[]>(nodes.map((node) => [node.id, []]));
-  for (const edge of edges) adjacency.get(edge.from)?.push(edge.to);
+  const adjacency = feedbackAdjacency(nodes, edges);
   if (!reaches(inventory.id, inventory.id, adjacency)) {
     const orders = roles.get("orders");
     diagnostics.push({

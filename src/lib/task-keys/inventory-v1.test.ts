@@ -15,6 +15,16 @@ const orders = node("ord", "Order rate", "variable");
 const delay = node("del", "Delivery delay", "variable");
 
 describe("diagnoseInventoryTask", () => {
+  it("follows a rate's outgoing information arrow through an adjustment loop", () => {
+    const edges: GraphEdge[] = [
+      { id: "deliveries", from: "sup", to: "inv", kind: "flow" },
+      { id: "sales", from: "inv", to: "cus", kind: "flow" },
+      { id: "inv-sales", from: "inv", to: "sales" },
+      { id: "sales-orders", from: "sales", to: "ord" },
+      { id: "orders-deliveries", from: "ord", to: "deliveries" },
+    ];
+    expect(diagnoseInventoryTask([inventory, supplier, customers, orders, delay], edges)).toEqual([]);
+  });
   it("asks for an inventory stock first once the model is in stock-and-flow mode", () => {
     const result = diagnoseInventoryTask([node("x", "Demand", "variable"), node("c", "Customers", "cloud")], []);
     expect(result.map((diagnostic) => diagnostic.code)).toEqual(["task:missing_inventory_stock"]);

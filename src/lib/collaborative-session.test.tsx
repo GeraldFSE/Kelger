@@ -75,6 +75,19 @@ afterEach(() => {
 });
 
 describe("cloud-only collaborative session", () => {
+  it("retains flow-sourced arrows on load, patches them and deletes them with their flow locally", async () => {
+    const boundary: GraphNode = { ...stock, id: "cloud", kind: "cloud" };
+    const flow: GraphEdge = { id: "flow", from: "cloud", to: "stock", kind: "flow", equation: "1" };
+    const arrow: GraphEdge = { id: "information", from: "flow", to: "rate", curve: 20 };
+    const original = project({ nodes: [stock, rate, boundary], edges: [arrow, flow] });
+    cloud.loadCloudProject.mockResolvedValue(original);
+    const { result } = await mount(original);
+    expect(result.current.edges).toEqual([arrow, flow]);
+    act(() => result.current.updateEdge(arrow.id, { curve: 50 }));
+    expect(result.current.edges.find((edge) => edge.id === arrow.id)?.curve).toBe(50);
+    act(() => result.current.deleteEdges([flow.id]));
+    expect(result.current.edges).toEqual([]);
+  });
   it("applies all fitted parameters as one strict operation and one undoable edit", async () => {
     const parameter = { ...rate, equation: "2", value: "2" };
     const second = { ...parameter, id: "second", label: "Second", equation: "3", value: "3" };

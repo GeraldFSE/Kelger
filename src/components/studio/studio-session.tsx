@@ -484,7 +484,10 @@ export function StudioSession({ sessionId, cloudProject }: { sessionId: string; 
     if (!liveHighlight) return;
     const endpointIds = liveHighlight.edgeIds.flatMap((edgeId) => {
       const edge = edges.find((item) => item.id === edgeId);
-      return edge ? [edge.from, edge.to] : [];
+      return edge ? [edge.from, edge.to].flatMap((id) => {
+        const flow = edges.find((candidate) => candidate.id === id && candidate.kind === "flow");
+        return flow ? [flow.from, flow.to] : [id];
+      }) : [];
     });
     const nodeIds = [...new Set([...liveHighlight.nodeIds, ...endpointIds])];
     if (!nodeIds.length) return;
@@ -793,10 +796,15 @@ export function StudioSession({ sessionId, cloudProject }: { sessionId: string; 
   function createConnection(from: string, to: string, _position: { x: number; y: number }, mode: "link" | "flow") {
     void _position;
     const sourceNode = nodes.find((node) => node.id === from);
+    const sourceFlow = !sourceNode && mode === "link" ? edges.find((edge) => edge.id === from && edge.kind === "flow") : undefined;
     const targetNode = nodes.find((node) => node.id === to);
     // A causal arrow may end on a flow's valve: an information link into the rate.
     const targetFlow = !targetNode && mode === "link" ? edges.find((edge) => edge.id === to && edge.kind === "flow") : undefined;
-    if (!sourceNode || (!targetNode && !targetFlow)) return;
+    if ((!sourceNode && !sourceFlow) || (!targetNode && !targetFlow)) return;
+    if (from === to || (sourceFlow && targetNode?.kind === "cloud")) {
+      announce(from === to ? "Choose two different elements to create an arrow" : "A cloud cannot receive information from a flow");
+      return;
+    }
     // As in Vensim, a shadow only gives: its causes live with the original.
     if (targetNode?.kind === "shadow") {
       setPendingLinkId(null);
@@ -805,7 +813,7 @@ export function StudioSession({ sessionId, cloudProject }: { sessionId: string; 
       return;
     }
     // Any variable or stock may inform a rate (Inventory → Sales is the classic case); a cloud has no value to offer.
-    if (targetFlow && sourceNode.kind === "cloud") {
+    if (targetFlow && sourceNode?.kind === "cloud") {
       announce("A cloud has no value, so it cannot inform a flow");
       return;
     }
@@ -842,7 +850,7 @@ export function StudioSession({ sessionId, cloudProject }: { sessionId: string; 
       addEdge({ id: `${from}-${to}`, from, to });
       setPendingLinkId(null);
       setActiveTool("select");
-      note(sourceNode.kind === "flow" || targetNode.kind === "flow"
+      note(sourceNode?.kind === "flow" || targetNode.kind === "flow"
         ? "Physical flow connection added; direction controls inflow or outflow"
         : "Connection added");
       return;
@@ -850,7 +858,7 @@ export function StudioSession({ sessionId, cloudProject }: { sessionId: string; 
 
     const equivalent = equivalentArrows(nodes, edges, from, to);
     if (equivalent.length) {
-      const sourceLabel = sourceNode.kind === "shadow" ? shadowOriginal(sourceNode, nodes)?.label ?? sourceNode.label : sourceNode.label;
+      const sourceLabel = sourceNode?.kind === "shadow" ? shadowOriginal(sourceNode, nodes)?.label ?? sourceNode.label : sourceNode?.label ?? sourceFlow?.label;
       const targetLabel = targetNode?.label ?? targetFlow?.label ?? "the target";
       setDuplicateArrow({ from, to, existingIds: equivalent.map((edge) => edge.id), label: `${sourceLabel} → ${targetLabel}` });
       setPendingLinkId(null);
@@ -933,7 +941,7 @@ export function StudioSession({ sessionId, cloudProject }: { sessionId: string; 
   }
 
   function handleConnect(connection: Connection) {
-    const source = connection.source;
+    const source = connection.source ? (flowIdFromValve(connection.source) ?? connection.source) : null;
     const target = connection.target ? (flowIdFromValve(connection.target) ?? connection.target) : null;
     if (!source || !target || source === target) return;
     const targetElement = document.querySelector<HTMLElement>(`.react-flow__node[data-id="${target}"]`);
@@ -1144,8 +1152,12 @@ export function StudioSession({ sessionId, cloudProject }: { sessionId: string; 
   function openEdgeEditor(edgeId: string, position: { x: number; y: number }, mode: EdgeMenu["mode"] = "edit") {
     const edge = edges.find((item) => item.id === edgeId);
     if (!edge) return;
-    if (activeTool === "link" && pendingLinkId && edge.kind === "flow" && mode === "edit") {
-      createConnection(pendingLinkId, edge.id, { x: position.x + 16, y: position.y + 16 }, "link");
+    if (activeTool === "link" && edge.kind === "flow" && mode === "edit") {
+      if (pendingLinkId) createConnection(pendingLinkId, edge.id, { x: position.x + 16, y: position.y + 16 }, "link");
+      else {
+        setPendingLinkId(edge.id);
+        announce(`Now choose a variable, stock or another flow to receive information from ${edge.label || "this flow"}`);
+      }
       return;
     }
     const isAssistantErrorEdge = (ASSISTANT_FEATURE_ENABLED && studyCondition === "integrated_ai") && assistantErrorEdgeIds.includes(edgeId);
@@ -2671,7 +2683,8 @@ function InspectorPanel({ node, errors, unitIssues = [], equationIssues = [], un
 }
 
 function EdgeInspectorPanel({ edge, errors, nodes, edges = [] }: { edge: GraphEdge; errors: string[]; nodes: GraphNode[]; edges?: GraphEdge[] }) {
-  const source = nodes.find((node) => node.id === edge.from)?.label ?? edge.from;
+  const sourceFlow = edges.find((candidate) => candidate.id === edge.from && candidate.kind === "flow");
+  const source = nodes.find((node) => node.id === edge.from)?.label ?? (sourceFlow ? `${sourceFlow.label?.trim() || "Flow"} (flow)` : edge.from);
   const targetFlow = edges.find((candidate) => candidate.id === edge.to && candidate.kind === "flow");
   const target = nodes.find((node) => node.id === edge.to)?.label ?? (targetFlow ? `${targetFlow.label?.trim() || "Flow"} (flow)` : edge.to);
   return (

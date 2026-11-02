@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { edgeName } from "@/components/studio/assistant-panel";
-import type { GraphNode } from "@/lib/demo-model";
+import type { GraphEdge, GraphNode } from "@/lib/demo-model";
 
 const nodes: GraphNode[] = [
   { id: "inv", label: "Inventory", kind: "stock", x: 0, y: 0, detail: "" },
@@ -10,6 +10,10 @@ const nodes: GraphNode[] = [
 ];
 
 describe("edgeName", () => {
+  it("names flow sources and targets using their rate labels", () => {
+    const flow: GraphEdge = { id: "f", from: "sup", to: "inv", kind: "flow", label: "Deliveries" };
+    expect(edgeName({ id: "a", from: "f", to: "ord", polarity: "+" }, nodes, [flow])).toBe("Deliveries → Order rate +");
+  });
   it("names a causal link by its endpoints and sign", () => {
     expect(edgeName({ id: "e", from: "inv", to: "ord", polarity: "-" }, nodes)).toBe("Inventory → Order rate -");
     expect(edgeName({ id: "e", from: "inv", to: "ord" }, nodes)).toBe("Inventory → Order rate");

@@ -1,5 +1,12 @@
 # SFD simulation: semantics, functions, delays and tests
 
+Causal information arrows may start at a flow edge and end at a variable, stock
+or another flow. They expose the rate in the target's Causes and satisfy the
+missing-information-arrow check. They never transfer material: stock accounting
+uses physical flows, and equation evaluation/dependencies remain equation-driven.
+Older models reading rates without arrows still parse; strict Studio runs now
+ask for the missing arrow. Engine runs without `requireArrows` remain unchanged.
+
 The engine is a deterministic, Vensim-style stock-and-flow simulator scoped to
 the P0 inventory task. It is not full Vensim parity and there is no `.mdl`
 import. This page is the contract: what the engine computes, which functions

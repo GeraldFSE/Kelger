@@ -10,11 +10,12 @@ export function applyRemoteNodeDeletion(nodes: GraphNode[], edges: GraphEdge[], 
     edges: edges.filter((edge) => !deletedNodes.has(edge.from)
       && !deletedNodes.has(edge.to)
       && !removedEdges.has(edge.id)
+      && !removedEdges.has(edge.from)
       && !removedEdges.has(edge.to)),
   };
 }
 
 export function applyRemoteEdgeDeletion(edges: GraphEdge[], edgeIds: string[]) {
   const deletedEdges = new Set(edgeIds);
-  return edges.filter((edge) => !deletedEdges.has(edge.id) && !deletedEdges.has(edge.to));
+  return edges.filter((edge) => !deletedEdges.has(edge.id) && !deletedEdges.has(edge.from) && !deletedEdges.has(edge.to));
 }
