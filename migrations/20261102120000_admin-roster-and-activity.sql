@@ -38,7 +38,7 @@ $$;
 
 create or replace function public.studio_admin_overview(user_offset integer default 0, project_offset integer default 0)
 returns jsonb language plpgsql security definer
-set search_path = pg_catalog, public, auth, pg_temp as $$
+set search_path = pg_catalog, public, pg_temp as $$
 declare
   result jsonb;
   account_rows jsonb;

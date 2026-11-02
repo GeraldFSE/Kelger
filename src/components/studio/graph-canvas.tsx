@@ -1175,7 +1175,10 @@ function GraphCanvasInner({ onFlowLabelSave, onFlowEditStart, synthesim, onEdgeC
         onDelete={({ nodes: deletedNodes, edges: deletedEdges }) => onDelete?.(deletedNodes.map((node) => node.id), deletedEdges.map((edge) => edge.id))}
         onPaneClick={handlePaneClick}
         onMove={handleViewportMove}
-        connectionMode={ConnectionMode.Loose}
+        // Edges are directional: only start from a source handle and finish at
+        // a target handle. Loose mode lets React Flow normalize a target-first
+        // drag by swapping the endpoints, which can reverse the requested link.
+        connectionMode={ConnectionMode.Strict}
         connectionLineType={ConnectionLineType.SmoothStep}
         connectionLineStyle={{ stroke: "#111111", strokeWidth: 1.5 }}
         isValidConnection={(connection) => {
