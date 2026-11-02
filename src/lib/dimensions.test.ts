@@ -81,6 +81,21 @@ describe("checkModelDimensions rules", () => {
   const people = node("Population", "people", "100");
   const rate = node("Fraction", "1/year", "0.1");
 
+  it("checks dollars per person per year with a parenthesised denominator", () => {
+    expect(parseUnits("dollar/(people*year)")).toEqual({ dollar: 1, people: -1, year: -1 });
+    expect(parseUnits(" DOLLAR / ( People * YEAR ) ")).toEqual(parseUnits("dollar/people/year"));
+    const cost = node("CostPerPerson", "dollar/(people*year)", "100");
+    expect(checkModelDimensions([
+      people,
+      cost,
+      node("AnnualCost", "dollar/year", "Population * CostPerPerson"),
+      node("RecoveredCost", "dollar/(people*year)", "AnnualCost / Population"),
+    ], [], "year")).toEqual([]);
+    expect(errorsOf([people, cost, node("WrongCost", "dollar", "Population * CostPerPerson")])).toEqual([
+      "WrongCost: the equation works out to dollar/year, but the units are dollar.",
+    ]);
+  });
+
   it.each(["dmnl", "DMNL", "Dmnl", "dMnL", "  DmNl  "])("treats %j as dimensionless throughout the units check", (spelling) => {
     expect(parseUnits(spelling)).toEqual({});
     expect(parseUnits(`${spelling}/YEAR`)).toEqual({ year: -1 });

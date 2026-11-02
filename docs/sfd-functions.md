@@ -315,7 +315,9 @@ before time bounds existed infer the model time unit from their own units.
   - Unit names are exact apart from case: `Contact` is not `Contacts`, `Month`
     is not `Months`, `People` equals `people`. `1`, `dmnl` and `dimensionless`
     are dimensionless. Units may use `*`, `/`, integer `^` powers and
-    parentheses (`people/(month*contact)`).
+    parentheses (`people/(month*contact)`). For example, `dollar/(people*year)`
+    means dollars per person per year: multiplying by `people` gives
+    `dollar/year`, not `dollar`. Case and surrounding spaces do not affect this.
   - A lookup that reads a dimensioned input (`WITH LOOKUP(Time, …)`) is a
     warning, as in Vensim; it does not stop the run.
 - Every equation is checked the way units are derived by hand: multiply and
