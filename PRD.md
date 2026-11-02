@@ -105,6 +105,7 @@ The assistant is retained, temporarily hidden, and eventually shared by all user
 The current admin UI must:
 
 - List authorised projects across accounts, with bounded pagination and realtime refresh.
+- Provide an admin-only, paginated account roster and project activity view using existing account, saved-operation and consented simulation records. Do not present this historical activity as live online presence, system performance benchmarks, or measured usability.
 - Remove study-group selectors and assessed learning-score forms.
 - Show a single operational totals column, not three condition columns.
 - Keep task-version editing and owner-consent status.

@@ -213,6 +213,7 @@ Highlighting is never colour-only. A highlighted node gains a black outline plus
 The admin page is a quiet study-operations table. Use `project` everywhere in the interface.
 
 - Show projects across accounts with task-version and recording-consent information.
+- Show a paginated admin-only account roster and project activity from existing records. Label saved activity as historical; do not imply global live presence or system performance monitoring.
 - Do not show study-group selectors or assessed learning-score forms.
 - State that assistant access is universal when released; keep the global pause separate from the temporary release hide.
 - Do not enable additional UX data collection until the protocol is approved.

@@ -8,13 +8,16 @@ export function isOwnPresence(id: string, clientId: string, accountId?: string) 
 
 export function displayCollaborators(members: Collaborator[], user: AuthUser | null): Collaborator[] {
   const self = user ? [{ id: user.id, label: user.name, avatar: user.avatar, color: user.color, isSelf: true }] : [];
-  const seen = new Set(user ? [user.id] : []);
-  const others = members.filter(member => !member.isSelf && member.id !== user?.id).filter(member => {
+  const byIdentity = new Map<string, Collaborator>();
+  for (const member of members) {
+    if (member.isSelf || member.id === user?.id || member.accountId === user?.id) continue;
     const identity = member.accountId ? `account:${member.accountId}` : `connection:${member.id}`;
-    if (seen.has(identity) || (member.accountId && seen.has(member.accountId))) return false;
-    seen.add(identity);
-    if (member.accountId) seen.add(member.accountId);
-    return true;
-  });
-  return [...self, ...others];
+    const current = byIdentity.get(identity);
+    // InsForge's initial roster uses the account ID, while Kelger's profile
+    // broadcast uses a per-tab ID. Keep one avatar and prefer the richer profile.
+    const hasProfileIdentity = !!member.accountId && member.id !== member.accountId;
+    const currentHasProfileIdentity = !!current?.accountId && current.id !== current.accountId;
+    if (!current || (hasProfileIdentity && !currentHasProfileIdentity)) byIdentity.set(identity, member);
+  }
+  return [...self, ...byIdentity.values()];
 }

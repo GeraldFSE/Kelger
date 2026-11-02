@@ -4,7 +4,7 @@ import { requireStudioAdmin } from "@/lib/admin-server";
 
 export const metadata = {
   title: "Admin | Kelger",
-  description: "Manage projects and the user-experience pilot.",
+  description: "Review Kelger accounts, projects and operational activity.",
 };
 
 export default async function AdminPage() {

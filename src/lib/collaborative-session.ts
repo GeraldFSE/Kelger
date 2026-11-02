@@ -295,6 +295,7 @@ function memberFromPresence(member: { presenceId?: string; type?: string }): Col
   const id = member.presenceId ?? createId("anonymous");
   return {
     id,
+    ...(member.type === "user" ? { accountId: id } : {}),
     label: member.type === "anonymous" ? `Guest ${id.slice(-4)}` : `Member ${id.slice(-4)}`,
     color: colorForId(id),
     avatar: defaultPresenceAvatar(id),
