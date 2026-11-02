@@ -1,6 +1,7 @@
 import type { GraphEdge, GraphNode } from "@/lib/demo-model";
 import { expressionReferences, parseExpression } from "@/lib/equation";
 import { BUILTIN_IDENTIFIERS, normalizeIdentifier } from "@/lib/sim-model";
+import { shadowOriginal } from "@/lib/shadow-variables";
 
 /**
  * The "Causes" column of the equation editor: which model elements an
@@ -28,11 +29,11 @@ function aliases(nodes: GraphNode[], edges: GraphEdge[]) {
   return map;
 }
 
-/** The node or flow supplying information: a shadow stands for its original; a Time shadow or an orphan has none. */
+/** The node, flow or built-in supplying information; an orphaned shadow has none. */
 function arrowSource(edge: GraphEdge, nodes: GraphNode[], edges: GraphEdge[]) {
   const source = nodes.find((candidate) => candidate.id === edge.from) ?? edges.find((candidate) => candidate.id === edge.from && candidate.kind === "flow");
   if (source?.kind !== "shadow") return source;
-  return nodes.find((candidate) => candidate.id === source.shadowOf && (candidate.kind === "stock" || candidate.kind === "variable"));
+  return shadowOriginal(source, nodes);
 }
 
 /** Elements an expression references, in order of first use; an unparseable expression yields no causes. */
@@ -92,7 +93,7 @@ export function variableCauses(node: GraphNode, nodes: GraphNode[], edges: Graph
   for (const edge of edges) {
     if (edge.kind === "flow" || edge.to !== node.id || seen.has(edge.from)) continue;
     const source = arrowSource(edge, nodes, edges);
-    if (!source || source.kind === "cloud" || source.kind === "loop") continue;
+    if (!source || source.kind === "cloud" || source.kind === "loop" || seen.has(source.id)) continue;
     seen.add(source.id);
     inputs.push({ id: source.id, label: source.label?.trim() || source.id, role: "input" });
   }
@@ -112,7 +113,7 @@ export function flowCauses(flow: GraphEdge, nodes: GraphNode[], edges: GraphEdge
   for (const edge of edges) {
     if (edge.kind === "flow" || edge.to !== flow.id || seen.has(edge.from)) continue;
     const source = arrowSource(edge, nodes, edges);
-    if (!source || source.kind === "cloud" || source.kind === "loop") continue;
+    if (!source || source.kind === "cloud" || source.kind === "loop" || seen.has(source.id)) continue;
     seen.add(source.id);
     inputs.push({ id: source.id, label: source.label?.trim() || source.id, role: "input" });
   }

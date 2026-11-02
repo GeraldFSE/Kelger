@@ -1,11 +1,37 @@
 import { describe, expect, it } from "vitest";
 
-import { equationCauses, stockCauses, structuralNetFlow } from "@/lib/equation-causes";
+import { equationCauses, flowCauses, variableCauses, stockCauses, structuralNetFlow } from "@/lib/equation-causes";
 import { inventoryTaskEdges, inventoryTaskNodes } from "@/lib/inventory-task-model";
+import { BUILTIN_SHADOW_TARGETS, createShadowNode } from "@/lib/shadow-variables";
+import { normalizeIdentifier } from "@/lib/sim-model";
 
 const inventory = inventoryTaskNodes.find((node) => node.id === "inventory")!;
 
 describe("equation causes", () => {
+  it.each(BUILTIN_SHADOW_TARGETS)("offers connected hidden $label as a selectable input for variables and rates", (builtin) => {
+    const shadow = createShadowNode({ ...builtin, kind: "builtin" }, { x: 0, y: 0 }, "hidden");
+    const copy = { ...shadow, id: "hidden-copy" };
+    const variable = { ...inventory, id: "target", kind: "variable" as const, equation: builtin.label };
+    const flow = { id: "rate", kind: "flow" as const, from: "source", to: "stock", equation: builtin.label };
+    const nodes = [shadow, copy, variable];
+    const input = { id: builtin.id, label: builtin.label, role: "input" };
+    const arrows = (to: string) => [
+      { id: "first", from: shadow.id, to },
+      { id: "second", from: copy.id, to },
+    ];
+    expect(variableCauses(variable, nodes, arrows(variable.id))).toEqual([input]);
+    expect(flowCauses(flow, nodes, [flow, ...arrows(flow.id)])).toEqual([input]);
+    // The editor inserts the canonical label, never the shadow ID or angle brackets.
+    expect(normalizeIdentifier(input.label)).toBe(builtin.label.toLowerCase().replaceAll(" ", "_"));
+    expect(variableCauses(variable, nodes, [])).toEqual([]);
+  });
+
+  it("keeps orphaned hidden variables out of selectable inputs", () => {
+    const target = { ...inventory, id: "target", kind: "variable" as const, equation: "1" };
+    const orphan = createShadowNode({ id: "gone", label: "Gone", kind: "variable" }, { x: 0, y: 0 }, "hidden");
+    expect(variableCauses(target, [target, orphan], [{ id: "arrow", from: orphan.id, to: target.id }])).toEqual([]);
+  });
+
   it("lists the elements an equation reads, by label, skipping builtins and unknowns marked", () => {
     expect(equationCauses("MIN(Customer_demand, Inventory / TIME_STEP)", inventoryTaskNodes, inventoryTaskEdges)).toEqual([
       { id: "customer-demand", label: "Customer demand", role: "reference" },
