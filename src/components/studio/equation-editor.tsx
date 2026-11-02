@@ -18,9 +18,13 @@ export function EquationEditor({ idPrefix, name, nameLabel = "Variable name", hi
   const inputsRef = useRef<HTMLDivElement>(null);
   const roleLabel: Record<Cause["role"], string> = { self: "this variable", stock: "this stock", inflow: "inflow", outflow: "outflow", input: "connected input", reference: "", unknown: "not in the model" };
 
-  /** Inserts the cause's identifier (underscore form) at the caret, padded with spaces where needed. */
+  /** Insert the displayed name when it is readable syntax; retain aliases for punctuation-bearing labels. */
+  const inputName = (cause: Cause) => /^[a-z_][a-z_0-9]*(?:\s+[a-z_0-9]+)*$/i.test(cause.label.trim())
+    ? cause.label.trim().replace(/\s+/g, " ") : normalizeIdentifier(cause.label) || normalizeIdentifier(cause.id ?? "");
+
+  /** Inserts the input at the caret, padded with spaces where needed. */
   function insertCause(cause: Cause) {
-    const identifier = normalizeIdentifier(cause.label) || normalizeIdentifier(cause.id ?? "");
+    const identifier = inputName(cause);
     if (!identifier) return;
     const field = equationRef.current;
     // Input insertion is part of editing: keep the draft and its selection until the user leaves.
@@ -67,7 +71,7 @@ export function EquationEditor({ idPrefix, name, nameLabel = "Variable name", hi
           {causes.length ? <ul>{causes.map((cause) => <li key={`${cause.role}:${cause.id ?? cause.label}`}>
             {cause.role === "unknown"
               ? <span className="equation-editor-cause is-unknown">{cause.label}</span>
-              : <button type="button" className="equation-editor-cause" title={`Insert ${normalizeIdentifier(cause.label)} into the equation`} onPointerDown={(event) => { if (event.button === 0) event.preventDefault(); }} onClick={() => insertCause(cause)}>{cause.label}</button>}
+              : <button type="button" className="equation-editor-cause" title={`Insert ${inputName(cause)} into the equation`} onPointerDown={(event) => { if (event.button === 0) event.preventDefault(); }} onClick={() => insertCause(cause)}>{cause.label}</button>}
             {roleLabel[cause.role] ? <small> · {roleLabel[cause.role]}</small> : null}
           </li>)}</ul> : <p className="inspector-field-help">Nothing yet. Names used in the equation appear here.</p>}
         </div> : null}

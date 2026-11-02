@@ -31,7 +31,7 @@ it.each(["", "cancer_progression-"])("inserts into %j without blur-saving an inc
   await user.click(field);
   field.setSelectionRange(initial.length, initial.length);
   await user.click(screen.getByRole("button", { name: "Cancer deaths" }));
-  const expected = initial ? `${initial} cancer_deaths` : "cancer_deaths";
+  const expected = initial ? `${initial} Cancer deaths` : "Cancer deaths";
   await waitFor(() => expect(field.value).toBe(expected));
   expect(document.activeElement).toBe(field);
   expect(commit).not.toHaveBeenCalled();
@@ -54,10 +54,10 @@ it("replaces selected text and supports keyboard input insertion without prematu
   expect(commit).not.toHaveBeenCalled();
   await user.keyboard("{Enter}");
   await waitFor(() => expect(document.activeElement).toBe(field));
-  expect(field.value).toBe("cancer_deaths / 2");
+  expect(field.value).toBe("Cancer deaths / 2");
   expect(commit).not.toHaveBeenCalled();
   await user.keyboard("{Enter}");
-  expect(commit).toHaveBeenCalledExactlyOnceWith("cancer_deaths / 2");
+  expect(commit).toHaveBeenCalledExactlyOnceWith("Cancer deaths / 2");
 });
 
 it("still saves and validates when leaving the input list without inserting", async () => {

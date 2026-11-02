@@ -90,7 +90,10 @@ reference model's bounds (0–6 months, step 1/16). Import also moves the whole 
 Click a flow arrow and edit its **Rate equation** and **Units**. On a variable,
 use the inspector's **Variable equation** and **Units**. Stocks have an initial
 level and units; the connected rates determine accumulation. Names containing
-spaces are referenced with underscores (`Order_rate`). Equations and unit
+spaces can be typed as displayed (`Order rate`) or with underscores (`Order_rate`),
+case-insensitively. Operators delimit names: `test variable + other variable`.
+Repeated spaces, tabs and line breaks within a name are treated as one space.
+Names containing punctuation still use their underscore aliases. Equations and unit
 strings are included in JSON export/import. Dependencies come from the
 equations, not from node order or arrow direction.
 

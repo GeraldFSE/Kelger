@@ -66,13 +66,15 @@ export function parseExpression(input: string): Expression {
   if (!input.trim()) throw new EquationError("empty", "Expression is empty");
   const text = normalizeSyntax(input);
   const tokens: string[] = [];
-  const pattern = /\s*(\d+(?:\.\d*)?(?:e[+-]?\d+)?|\.\d+(?:e[+-]?\d+)?|[a-z_][a-z_0-9]*|<=|>=|<>|!=|==|[+\-*/^<>=(),])/iy;
+  // A run of words is one variable name; operators and parentheses delimit it.
+  // Normalize spaces just like model labels, keeping legacy underscore equations valid.
+  const pattern = /\s*(\d+(?:\.\d*)?(?:e[+-]?\d+)?|\.\d+(?:e[+-]?\d+)?|[a-z_][a-z_0-9]*(?:\s+[a-z_0-9]+)*|<=|>=|<>|!=|==|[+\-*/^<>=(),])/iy;
   let position = 0;
   while (position < text.trimEnd().length) {
     pattern.lastIndex = position;
     const match = pattern.exec(text);
     if (!match) throw new EquationError("syntax", `Unsupported expression near “${text.slice(position, position + 15)}”`);
-    tokens.push(match[1] === "==" ? "=" : match[1] === "!=" ? "<>" : match[1]);
+    tokens.push(match[1] === "==" ? "=" : match[1] === "!=" ? "<>" : match[1].replace(/\s+/g, "_"));
     position = pattern.lastIndex;
   }
   let cursor = 0;

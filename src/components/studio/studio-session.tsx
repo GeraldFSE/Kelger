@@ -1910,7 +1910,7 @@ function EdgeEditPopover({ edge, position, isPhysicalConnection, isFlowConnectio
           idPrefix={`flow-${edge.id}`}
           nameLabel="Flow name"
           equationLabel="Rate equation"
-          equationDetails={<><span>Use an input’s name with underscores, for example <code>deer * actual_death_fraction</code>.</span><span><code>STEP(10, 5)</code> returns 0 before time 5, then 10.</span><span><code>PULSE(5, 1)</code> returns 1 from time 5 for one time unit, and 0 otherwise.</span><span><code>DELAY3(orders, delay)</code> smooths and delays orders through three stages.</span></>}
+          equationDetails={<><span>Use an input’s name as shown, for example <code>deer * actual death fraction</code>. Underscores also work.</span><span><code>STEP(10, 5)</code> returns 0 before time 5, then 10.</span><span><code>PULSE(5, 1)</code> returns 1 from time 5 for one time unit, and 0 otherwise.</span><span><code>DELAY3(orders, delay)</code> smooths and delays orders through three stages.</span></>}
           name={flowLabel}
           onNameChange={(label) => { setFlowLabel(label); onChange({ label }); }}
           unitsField={<>
@@ -2595,7 +2595,7 @@ function InspectorPanel({ node, errors, unitIssues = [], equationIssues = [], un
           onEquationCommit={commitEquation}
           equationHelp={node.kind === "stock"
             ? (structuralFlow ? "Leave blank to use connected inflows minus outflows. Enter an equation to override." : "Connect flows or enter inflows minus outflows.")
-            : "Reference other elements by name with underscores for spaces (order_rate), plus TIME, + − × ÷, and functions such as MIN, IF THEN ELSE, STEP, PULSE, DELAY3 or WITH LOOKUP."}
+            : "Reference other elements by their displayed names (order rate); underscores also work (order_rate). Use TIME, + − × ÷, and functions such as MIN, IF THEN ELSE, STEP, PULSE, DELAY3 or WITH LOOKUP."}
           equationIssues={equationIssues}
           causes={node.kind === "stock" ? stockCauses(node, nodes, edges) : node.kind === "variable" ? variableCauses({ ...node, equation: equationDraft }, nodes, edges) : equationCauses(equationDraft, nodes, edges)}
           showCauses={node.kind === "stock" || (node.kind === "variable" ? variableCauses({ ...node, equation: equationDraft }, nodes, edges).length > 0 : equationCauses(equationDraft, nodes, edges).length > 0)}
