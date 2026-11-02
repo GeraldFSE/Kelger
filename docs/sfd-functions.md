@@ -295,7 +295,7 @@ with a one-click "Use …" fix (`src/lib/unit-suggestions.ts`). Projects created
 before time bounds existed infer the model time unit from their own units.
 
 - Stock `kg` -> flow `kg/day`; stock `people` -> flow `people/year`.
-- Use `dmnl` for dimensionless values; `1/year` for a fractional annual rate.
+- Use `dmnl` for dimensionless values; spelling is case-insensitive (`DMNL`, `Dmnl`, and `dMnL` also work). Surrounding whitespace is ignored. `DMNL/year` is equivalent to `1/year` for a fractional annual rate.
 - Addition/subtraction require matching known dimensions. Products, quotients,
   powers, roots and time functions propagate dimensions. Exponents and
   logarithm arguments must be dimensionless (`TIME / TIME_STEP`, not `TIME`).

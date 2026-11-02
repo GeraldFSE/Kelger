@@ -81,6 +81,22 @@ describe("checkModelDimensions rules", () => {
   const people = node("Population", "people", "100");
   const rate = node("Fraction", "1/year", "0.1");
 
+  it.each(["dmnl", "DMNL", "Dmnl", "dMnL", "  DmNl  "])("treats %j as dimensionless throughout the units check", (spelling) => {
+    expect(parseUnits(spelling)).toEqual({});
+    expect(parseUnits(`${spelling}/YEAR`)).toEqual({ year: -1 });
+    expect(parseUnits(`People * (${spelling})`)).toEqual({ people: 1 });
+    const fraction = node("Share", spelling, "0.2");
+    expect(checkModelDimensions([
+      people,
+      fraction,
+      node("Affected", "People", "Population * Share"),
+      node("AnnualFraction", `${spelling}/year`, "0.1"),
+      node("AnnualCount", "people/year", "Population * AnnualFraction"),
+    ], [], "year")).toEqual([]);
+    // Case-insensitivity must not hide a real dimensional mismatch.
+    expect(errorsOf([people, node("Wrong", spelling, "Population")])).toHaveLength(1);
+  });
+
   it("lets a bare number take its context in a sum but keeps it dimensionless in a product or quotient", () => {
     expect(errorsOf([people, node("More", "people", "Population + 5")])).toEqual([]);
     expect(errorsOf([people, node("Births", "people/year", "Population * 0.1")])).toEqual(["Births: the equation works out to people, but the units are people/year."]);
