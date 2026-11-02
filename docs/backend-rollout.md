@@ -51,9 +51,17 @@ with `20261012131850_kelger-realtime-channels.sql` and
 `20261012132016_fix-kelger-admin-subscription.sql`.
 
 Security: `studio_profiles.is_admin` is not browser-writable. `studio_identity`
-provisions it from the authenticated, verified email allowlist. Admin checks
-recheck both the protected flag and verified identity. Only the requested
-account can qualify. Local prototype credentials do not grant cloud admin access.
+provisions it from the authenticated account and the exact three-address email
+allowlist. Admin checks recheck both the protected flag and allowlisted identity.
+The linked Kelger project has email verification disabled, so the allowlist does
+not depend on the `email_verified` column. Local prototype credentials do not
+grant cloud admin access.
+
+On 2026-11-02, `20261102142213_fix-admin-allowlist-verification-gate.sql` was
+applied to Kelger after the `tkl48leon@gmail.com` account was found with
+`email_verified=false`; the previous gate therefore hid the Admin menu despite
+the address being allowlisted. The migration preserves the three-address
+allowlist for both identity provisioning and server-side authorization.
 Project owner/shared users can edit; admin can read all projects. Owner identity,
 revision, assignments and roles can only change through checked database RPCs.
 
@@ -85,8 +93,9 @@ registers and verifies the requested email. Platform login is not an app account
 ## Try it
 
 1. Open `/studio` and create/verify an app account. Device-only logins were
-   removed on 2026-10-12 and are not migrated. The verified allowlisted account is provisioned as admin
-   when the app checks `studio_identity`; no manual role edit is needed.
+   removed on 2026-10-12 and are not migrated. An allowlisted account is
+   provisioned as admin when the app checks `studio_identity`; no manual role
+   edit is needed.
 2. Create a private project, add nodes/flows, wait for Saved, then reload.
    Equations and units must survive. Clear a unit/equation and reload again.
    Old local-only models (removed 2026-10-12) are moved by exporting their
