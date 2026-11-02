@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { cn } from "@/lib/utils";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 export function AccountTabs({ active }: { active: "account" | "analytics" }) {
   return (
@@ -11,18 +12,21 @@ export function AccountTabs({ active }: { active: "account" | "analytics" }) {
   );
 }
 
-export function AdminTabs({ active }: { active: "admin" | "analytics" }) {
+export function AdminTabs({ active, onChange, children }: { active: "admin" | "analytics"; onChange: (value: string) => void; children: React.ReactNode }) {
   return (
-    <nav className="analytics-tabs" aria-label="Administration navigation">
-      <Link aria-current={active === "admin" ? "page" : undefined} className={cn(active === "admin" && "is-active")} href="/admin">Administration</Link>
-      <Link aria-current={active === "analytics" ? "page" : undefined} className={cn(active === "analytics" && "is-active")} href="/admin/analytics">Analytics</Link>
-    </nav>
+    <Tabs value={active} onValueChange={onChange} className="space-y-0">
+      <TabsList aria-label="Administration sections" className="w-full">
+        <TabsTrigger value="admin">Administration</TabsTrigger>
+        <TabsTrigger value="analytics">Analytics</TabsTrigger>
+      </TabsList>
+      {children}
+    </Tabs>
   );
 }
 
 export function AnalyticsMetric({ label, value, detail }: { label: string; value: string | number; detail: string }) {
   return (
-    <article className="analytics-metric">
+    <article className="admin-activity-metric">
       <span>{label}</span>
       <strong>{value}</strong>
       <small>{detail}</small>

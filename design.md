@@ -9,7 +9,7 @@ The product has one public landing surface and one signed-in product:
 - `/` introduces UTC2704, the user-experience pilot, and what the project is testing.
 - `/studio` is the modelling product. A learner creates or opens a project, builds a causal loop diagram or stock-and-flow diagram, and runs a local simulation.
 - `/account/analytics` is a signed-in, local-only summary of the learner's available project activity.
-- `/admin` is an admin-only operations console for reviewing all projects, task versions, recording consent and global assistant availability.
+- `/admin` is an admin-only operations console for reviewing all projects, task versions and recording consent.
 - `/admin/analytics` is a live operational overview supporting the UX pilot, without study-group comparisons.
 
 The product term is **project**. Use it in headings, buttons, helper text, empty states, toasts, admin copy, and documentation. Technical identifiers such as `sessionId` may remain in routes and compatibility storage keys where changing them would break existing projects.
@@ -215,7 +215,7 @@ The admin page is a quiet study-operations table. Use `project` everywhere in th
 - Show projects across accounts with task-version and recording-consent information.
 - Show a paginated admin-only account roster and project activity from existing records. Label saved activity as historical; do not imply global live presence or system performance monitoring.
 - Do not show study-group selectors or assessed learning-score forms.
-- State that assistant access is universal when released; keep the global pause separate from the temporary release hide.
+- Do not show assistant-access controls in the admin console for this pilot.
 - Do not enable additional UX data collection until the protocol is approved.
 - Avoid decorative dashboards and preserve existing project permissions.
 

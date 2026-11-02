@@ -56,7 +56,7 @@ Do not repurpose historical pre-test, post-test, model-quality, sensitivity-reas
 
 - `/`: public UTC2704 programme/product introduction, never a duplicate dashboard.
 - `/studio`: authenticated project list and modelling workspace.
-- `/admin`: admin-only cross-account project review, task/version setup, recording status and global assistant controls.
+- `/admin`: admin-only cross-account project review, task/version setup and recording status.
 - `/admin/analytics`: admin-only single-cohort operational overview supporting UX investigation, not group comparison.
 - Account analytics stays an operational summary, not an assessment of learning.
 
@@ -109,7 +109,7 @@ The current admin UI must:
 - Remove study-group selectors and assessed learning-score forms.
 - Show a single operational totals column, not three condition columns.
 - Keep task-version editing and owner-consent status.
-- Clearly distinguish “temporarily hidden in this release” from the backend's global pause setting.
+- Do not expose assistant-access controls in the admin console for this pilot.
 - Show UX survey/task-evaluation collection as not yet implemented, pending the approved protocol.
 
 Compatibility: existing `no_ai`, `external_ai` and `integrated_ai` values may remain in historical storage, migrations and exports. They are retired group labels, not current entitlements. The existing assistant wire/storage value `integrated_ai` is used uniformly for current sessions. Old assignments must not restrict access when the assistant is released.
