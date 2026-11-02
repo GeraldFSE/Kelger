@@ -34,7 +34,7 @@ describe("flow alignment", () => {
     expect(getFlowLayout(node(0, 0), node(100, 400)).valveHorizontal).toBe(true);
   });
   it("keeps cloud geometry independent of its hidden name", () => {
-    expect(getNodeLayout({ ...node(0, 0, "cloud"), label: "A long source name" })).toEqual({ width: 112, height: 56 });
+    expect(getNodeLayout({ ...node(0, 0, "cloud"), label: "A long source name" })).toEqual({ width: 80, height: 40 });
   });
 });
 

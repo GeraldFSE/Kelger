@@ -4,7 +4,7 @@ import { loopMarkerSize } from "@/lib/loop-marker";
 export const LABEL_LINE_HEIGHT = 17;
 
 /** Unlabelled sources/sinks, large enough to meet the pipe cleanly. */
-export const CLOUD_SIZE = { width: 112, height: 56 } as const;
+export const CLOUD_SIZE = { width: 80, height: 40 } as const;
 
 export function getNodeLayout(node: GraphNode) {
   if (node.kind === "cloud") return { ...CLOUD_SIZE };
