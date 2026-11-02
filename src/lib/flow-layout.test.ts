@@ -34,7 +34,7 @@ describe("flow alignment", () => {
     expect(getFlowLayout(node(0, 0), node(100, 400)).valveHorizontal).toBe(true);
   });
   it("keeps cloud geometry independent of its hidden name", () => {
-    expect(getNodeLayout({ ...node(0, 0, "cloud"), label: "A long source name" })).toEqual({ width: 56, height: 28 });
+    expect(getNodeLayout({ ...node(0, 0, "cloud"), label: "A long source name" })).toEqual({ width: 28, height: 14 });
   });
 });
 
@@ -79,7 +79,9 @@ describe("parallel flows between the same stocks (Vensim's Thu Flu)", () => {
   it("keeps a lane inside both ends, even next to a small cloud", () => {
     const cloud: GraphNode = { id: "c", label: "", kind: "cloud", x: 400, y: 224, detail: "" };
     const layout = getFlowLayout(cloud, infected, 3);
-    expect(layout.y - 224).toBeLessThanOrEqual(CLOUD_SIZE.height / 2 - 8);
+    // This compact cloud has no room for a lane offset: keep the pipe centred.
+    expect(layout.sourceY).toBe(cloud.y);
+    expect(layout.y).toBe(224);
   });
 
   it("moves vertical pipes sideways: right of travel is west going down and east going up", () => {
