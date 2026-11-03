@@ -9,8 +9,7 @@ The product has one public landing surface and one signed-in product:
 - `/` introduces UTC2704, the user-experience pilot, and what the project is testing.
 - `/studio` is the modelling product. A learner creates or opens a project, builds a causal loop diagram or stock-and-flow diagram, and runs a local simulation.
 - `/account/analytics` is a signed-in, local-only summary of the learner's available project activity.
-- `/admin` is an admin-only operations console for reviewing all projects, task versions and recording consent.
-- `/admin/analytics` is a live operational overview supporting the UX pilot, without study-group comparisons.
+- `/admin` is the single admin-only operations console for reviewing projects, creators, latest editors, accounts and activity indicators.
 
 The product term is **project**. Use it in headings, buttons, helper text, empty states, toasts, admin copy, and documentation. Technical identifiers such as `sessionId` may remain in routes and compatibility storage keys where changing them would break existing projects.
 
@@ -212,18 +211,19 @@ Highlighting is never colour-only. A highlighted node gains a black outline plus
 
 The admin page is a quiet study-operations table. Use `project` everywhere in the interface.
 
-- Show projects across accounts with task-version and recording-consent information.
-- Show a paginated admin-only account roster and project activity from existing records. Label saved activity as historical; do not imply global live presence or system performance monitoring.
+- Show projects across accounts with creator, creation date, access, latest editor and recent activity.
+- Show a paginated admin-only account roster and recent project activity from existing records. Do not imply global live presence or system performance monitoring.
+- Do not show task versions, recording status, or saved-edit totals in the admin interface.
 - Do not show study-group selectors or assessed learning-score forms.
 - Do not show assistant-access controls in the admin console for this pilot.
 - Do not enable additional UX data collection until the protocol is approved.
 - Avoid decorative dashboards and preserve existing project permissions.
 
-The shared site navigation keeps the brand at left and the current user's avatar at right. The avatar menu is the single entry point for Projects, Account, Analytics, Admin, and Sign out; do not add duplicate Account or Back links beside it.
+The shared site navigation keeps the brand at left and the current user's avatar at right. The avatar menu is the single entry point for Projects, Account, Admin, and Sign out; do not add duplicate Account or Back links beside it.
 
-## Analytics at `/account/analytics` and `/admin/analytics`
+## Analytics at `/account/analytics`
 
-Analytics is intentionally operational rather than decorative. The account view summarizes projects, model elements, revisions, sharing, and element mix available on the current device. The admin view pools operational activity into one column and identifies missing UX instruments honestly. Historical learning scores are not UX ratings.
+Analytics is intentionally operational rather than decorative. The account view summarizes projects, model elements, revisions, sharing, and element mix available on the current device. Admin activity indicators live on `/admin` alongside the project and account tables. Historical learning scores are not UX ratings.
 
 - Use the same quiet panel, metric, bar, and list language as the rest of the product.
 - Never imply cross-device or research-grade measurement while the data comes from browser storage.

@@ -1,7 +1,6 @@
 import Link from "next/link";
 
 import { cn } from "@/lib/utils";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 export function AccountTabs({ active }: { active: "account" | "analytics" }) {
   return (
@@ -9,18 +8,6 @@ export function AccountTabs({ active }: { active: "account" | "analytics" }) {
       <Link aria-current={active === "account" ? "page" : undefined} className={cn(active === "account" && "is-active")} href="/account">Account</Link>
       <Link aria-current={active === "analytics" ? "page" : undefined} className={cn(active === "analytics" && "is-active")} href="/account/analytics">Analytics</Link>
     </nav>
-  );
-}
-
-export function AdminTabs({ active, onChange, children }: { active: "admin" | "analytics"; onChange: (value: string) => void; children: React.ReactNode }) {
-  return (
-    <Tabs value={active} onValueChange={onChange} className="space-y-0">
-      <TabsList aria-label="Administration sections" className="w-full">
-        <TabsTrigger value="admin">Administration</TabsTrigger>
-        <TabsTrigger value="analytics">Analytics</TabsTrigger>
-      </TabsList>
-      {children}
-    </Tabs>
   );
 }
 

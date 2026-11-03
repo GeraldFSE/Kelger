@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, FolderOpen, Home, LogOut, Shield, UserRound } from "lucide-react";
+import { FolderOpen, Home, LogOut, Shield, UserRound } from "lucide-react";
 
 import { useAuth } from "@/app/providers";
 import { useAdminAccess } from "@/lib/admin-access";
@@ -43,7 +43,6 @@ export function UserMenu() {
         <DropdownMenuItem asChild><Link href="/"><Home aria-hidden="true" size={15} strokeWidth={1.8} />Landing page</Link></DropdownMenuItem>
         <DropdownMenuItem asChild><Link href="/studio"><FolderOpen aria-hidden="true" size={15} strokeWidth={1.8} />Projects</Link></DropdownMenuItem>
         <DropdownMenuItem asChild><Link href="/account"><UserRound aria-hidden="true" size={15} strokeWidth={1.8} />Account</Link></DropdownMenuItem>
-        {isAdmin ? <DropdownMenuItem asChild><Link href="/admin/analytics"><BarChart3 aria-hidden="true" size={15} strokeWidth={1.8} />Study analytics</Link></DropdownMenuItem> : null}
         {isAdmin ? <DropdownMenuItem asChild><Link href="/admin"><Shield aria-hidden="true" size={15} strokeWidth={1.8} />Admin</Link></DropdownMenuItem> : null}
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => void handleSignOut()}><LogOut aria-hidden="true" size={15} strokeWidth={1.8} />Sign out</DropdownMenuItem>

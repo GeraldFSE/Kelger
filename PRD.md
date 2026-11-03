@@ -56,8 +56,7 @@ Do not repurpose historical pre-test, post-test, model-quality, sensitivity-reas
 
 - `/`: public UTC2704 programme/product introduction, never a duplicate dashboard.
 - `/studio`: authenticated project list and modelling workspace.
-- `/admin`: admin-only cross-account project review, task/version setup and recording status.
-- `/admin/analytics`: admin-only single-cohort operational overview supporting UX investigation, not group comparison.
+- `/admin`: the single admin-only cross-account project and account review page, with its activity indicators.
 - Account analytics stays an operational summary, not an assessment of learning.
 
 Admin access remains enforced by the database-backed admin identity and server route guards. Non-admins must not see admin links. Other owners' private projects remain read-only for admin review unless a separate permission change is explicitly requested.
@@ -108,7 +107,7 @@ The current admin UI must:
 - Provide an admin-only, paginated account roster and project activity view using existing account, saved-operation and consented simulation records. Do not present this historical activity as live online presence, system performance benchmarks, or measured usability.
 - Remove study-group selectors and assessed learning-score forms.
 - Show a single operational totals column, not three condition columns.
-- Keep task-version editing and owner-consent status.
+- Show project creator, creation date, access, latest editor and recent activity. Do not show task versions, recording status, or saved-edit totals in the admin interface.
 - Do not expose assistant-access controls in the admin console for this pilot.
 - Show UX survey/task-evaluation collection as not yet implemented, pending the approved protocol.
 

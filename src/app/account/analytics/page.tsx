@@ -10,5 +10,5 @@ export const metadata: Metadata = {
 
 export default async function AccountAnalyticsPage() {
   await requireStudioAdmin();
-  redirect("/admin/analytics");
+  redirect("/admin");
 }
