@@ -19,9 +19,8 @@ export function EquationEditor({ idPrefix, name, nameLabel = "Variable name", hi
   const missingInputs = new Set(missingEquationInputs(equation, causes));
   const roleLabel: Record<Cause["role"], string> = { self: "this variable", stock: "this stock", inflow: "inflow", outflow: "outflow", input: "connected input", reference: "", unknown: "not in the model" };
 
-  /** Insert the displayed name when it is readable syntax; retain aliases for punctuation-bearing labels. */
-  const inputName = (cause: Cause) => /^[a-z_][a-z_0-9]*(?:\s+[a-z_0-9]+)*$/i.test(cause.label.trim())
-    ? cause.label.trim().replace(/\s+/g, " ") : normalizeIdentifier(cause.label) || normalizeIdentifier(cause.id ?? "");
+  /** Show and insert the same canonical snake_case reference. */
+  const inputName = (cause: Cause) => normalizeIdentifier(cause.label) || normalizeIdentifier(cause.id ?? "");
 
   /** Inserts the input at the caret, padded with spaces where needed. */
   function insertCause(cause: Cause) {
@@ -71,8 +70,8 @@ export function EquationEditor({ idPrefix, name, nameLabel = "Variable name", hi
           <span className="equation-editor-causes-title">Inputs <span className="equation-input-hint">· click to insert</span></span>
           {causes.length ? <ul>{causes.map((cause, index) => <li key={`${cause.role}:${cause.id ?? cause.label}`}>
             {cause.role === "unknown"
-              ? <span className="equation-editor-cause is-unknown">{cause.label}</span>
-              : <button type="button" className={cn("equation-editor-cause", missingInputs.has(cause) && "is-missing")} aria-describedby={missingInputs.has(cause) ? `${idPrefix}-missing-input-${index}` : undefined} title={`Insert ${inputName(cause)} into the equation`} onPointerDown={(event) => { if (event.button === 0) event.preventDefault(); }} onClick={() => insertCause(cause)}>{cause.label}</button>}
+              ? <span className="equation-editor-cause is-unknown">{inputName(cause)}</span>
+              : <button type="button" className={cn("equation-editor-cause", missingInputs.has(cause) && "is-missing")} aria-describedby={missingInputs.has(cause) ? `${idPrefix}-missing-input-${index}` : undefined} title={`Insert ${inputName(cause)} into the equation`} onPointerDown={(event) => { if (event.button === 0) event.preventDefault(); }} onClick={() => insertCause(cause)}>{inputName(cause)}</button>}
             {missingInputs.has(cause) ? <small id={`${idPrefix}-missing-input-${index}`} className="equation-input-missing"> · Not used in equation</small> : roleLabel[cause.role] ? <small> · {roleLabel[cause.role]}</small> : null}
           </li>)}</ul> : <p className="inspector-field-help">Nothing yet. Names used in the equation appear here.</p>}
         </div> : null}

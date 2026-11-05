@@ -8,20 +8,31 @@ import { checkExpression } from "@/lib/simulation";
 
 afterEach(cleanup);
 
+it.each(["stock", "inflow", "outflow", "input", "reference"] as const)("shows and inserts snake_case for a %s", async (role) => {
+  const user = userEvent.setup();
+  const change = vi.fn();
+  render(<EquationEditor idPrefix="snake" name="Rate" hideName onNameChange={() => {}} unitsField={null} prefix="=" equationLabel="Rate equation" equation="" onEquationChange={change} onEquationCommit={() => {}} causes={[{ id: "progression", label: "Cancer Progression", role }]} />);
+  const input = screen.getByRole("button", { name: "cancer_progression" });
+  expect(screen.queryByText("Cancer Progression")).toBeNull();
+  expect(input.title).toBe("Insert cancer_progression into the equation");
+  await user.click(input);
+  expect(change).toHaveBeenCalledExactlyOnceWith("cancer_progression");
+});
+
 it("updates missing-input highlighting from the draft and clears it on insertion", async () => {
   const user = userEvent.setup();
   const commit = vi.fn();
   render(<Editor initial="Time" onCommit={commit} />);
-  const deaths = screen.getByRole("button", { name: "Cancer deaths" });
+  const deaths = screen.getByRole("button", { name: "cancer_deaths" });
   expect(deaths.classList.contains("is-missing")).toBe(true);
-  expect(screen.getByRole("button", { name: "Time" }).classList.contains("is-missing")).toBe(false);
+  expect(screen.getByRole("button", { name: "time" }).classList.contains("is-missing")).toBe(false);
   const description = deaths.getAttribute("aria-describedby")!;
   expect(document.getElementById(description)?.textContent).toContain("Not used in equation");
   const field = screen.getByRole("textbox", { name: "Equation" });
   await user.clear(field);
   await user.click(deaths);
   await waitFor(() => expect(deaths.classList.contains("is-missing")).toBe(false));
-  expect(screen.getByRole("button", { name: "Time" }).classList.contains("is-missing")).toBe(true);
+  expect(screen.getByRole("button", { name: "time" }).classList.contains("is-missing")).toBe(true);
   expect(commit).not.toHaveBeenCalled();
 });
 
@@ -47,8 +58,8 @@ it.each(["", "cancer_progression-"])("inserts into %j without blur-saving an inc
   const field = screen.getByRole("textbox", { name: "Equation" }) as HTMLTextAreaElement;
   await user.click(field);
   field.setSelectionRange(initial.length, initial.length);
-  await user.click(screen.getByRole("button", { name: "Cancer deaths" }));
-  const expected = initial ? `${initial} Cancer deaths` : "Cancer deaths";
+  await user.click(screen.getByRole("button", { name: "cancer_deaths" }));
+  const expected = initial ? `${initial} cancer_deaths` : "cancer_deaths";
   await waitFor(() => expect(field.value).toBe(expected));
   expect(document.activeElement).toBe(field);
   expect(commit).not.toHaveBeenCalled();
@@ -67,14 +78,14 @@ it("replaces selected text and supports keyboard input insertion without prematu
   await user.click(field);
   field.setSelectionRange(0, "cancer_progression".length);
   await user.tab();
-  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Cancer deaths" }));
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "cancer_deaths" }));
   expect(commit).not.toHaveBeenCalled();
   await user.keyboard("{Enter}");
   await waitFor(() => expect(document.activeElement).toBe(field));
-  expect(field.value).toBe("Cancer deaths / 2");
+  expect(field.value).toBe("cancer_deaths / 2");
   expect(commit).not.toHaveBeenCalled();
   await user.keyboard("{Enter}");
-  expect(commit).toHaveBeenCalledExactlyOnceWith("Cancer deaths / 2");
+  expect(commit).toHaveBeenCalledExactlyOnceWith("cancer_deaths / 2");
 });
 
 it("still saves and validates when leaving the input list without inserting", async () => {

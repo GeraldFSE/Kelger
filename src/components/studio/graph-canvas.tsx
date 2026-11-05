@@ -181,7 +181,7 @@ function intervalOverlap(startA: number, endA: number, startB: number, endB: num
   return Math.max(0, Math.min(endA, endB) - Math.max(startA, startB));
 }
 
-function SystemNode({ data, selected }: NodeProps<FlowNode>) {
+function SystemNode({ data, selected, positionAbsoluteX, positionAbsoluteY }: NodeProps<FlowNode>) {
   const { graphNode } = data;
   const { screenToFlowPosition } = useReactFlow();
   // Loop markers resize from one dot; the preview grows about the centre and the size is saved on release.
@@ -343,7 +343,14 @@ function SystemNode({ data, selected }: NodeProps<FlowNode>) {
             }
           }}
         />
-      ) : <span className="graph-node-label">{data.displayLabel ?? graphNode.label}</span>}
+      ) : <>
+        <span className={`graph-node-label ${graphNode.kind !== "loop" ? "graph-node-label-placeholder" : ""}`}>{data.displayLabel ?? graphNode.label}</span>
+        {graphNode.kind !== "loop" ? <EdgeLabelRenderer>
+          <div aria-hidden="true" className={`graph-node graph-node--${graphNode.kind} graph-name-overlay`} style={{ width, height, left: positionAbsoluteX, top: positionAbsoluteY }}>
+            <span className="graph-node-label model-name-halo">{data.displayLabel ?? graphNode.label}</span>
+          </div>
+        </EdgeLabelRenderer> : null}
+      </>}
       {/* Elements show only their name on the diagram, as in Vensim; values and equations live in the equation editor. */}
     </div>
   );
@@ -496,8 +503,8 @@ function FlowPipeEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, 
               <path d="M2 2 L15 11 L2 20 Z M28 2 L15 11 L28 20 Z" fill="#ffffff" stroke={stroke} strokeWidth={outer} strokeLinejoin="round" />
             </svg>
           )}
-          {data?.label ? <span onDoubleClick={(event) => { event.stopPropagation(); data.onStartRename?.(id); }} className="flow-valve-label nodrag nopan" style={{ left: adornment.labelLeft, top: adornment.labelTop, transform: adornment.labelTransform, color: data.errorHighlighted ? "#b42318" : "#111111" }}>{data.isEditing ? <Textarea ref={inputRef} className="flow-name-input nodrag nopan" aria-label="Flow name" rows={1} value={draft ?? data.name ?? ""} onChange={(event) => setDraft(event.target.value)} onBlur={() => finishRename(true)} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()} onKeyDown={(event) => { event.stopPropagation(); if (event.key === "Enter") { event.preventDefault(); finishRename(true); } if (event.key === "Escape") { event.preventDefault(); finishRename(false); } }} /> : data.label}</span> : null}
         </div>
+        {data?.label ? <span onDoubleClick={(event) => { event.stopPropagation(); data.onStartRename?.(id); }} className="flow-valve-label model-name-halo nodrag nopan" style={{ left: labelX - adornment.width / 2 + adornment.labelLeft, top: labelY - adornment.height / 2 + adornment.labelTop, transform: adornment.labelTransform, color: data.errorHighlighted ? "#b42318" : "#111111" }}>{data.isEditing ? <Textarea ref={inputRef} className="flow-name-input nodrag nopan" aria-label="Flow name" rows={1} value={draft ?? data.name ?? ""} onChange={(event) => setDraft(event.target.value)} onBlur={() => finishRename(true)} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()} onKeyDown={(event) => { event.stopPropagation(); if (event.key === "Enter") { event.preventDefault(); finishRename(true); } if (event.key === "Escape") { event.preventDefault(); finishRename(false); } }} /> : data.label}</span> : null}
       </EdgeLabelRenderer>
     </>
   );
@@ -565,11 +572,13 @@ function CausalArrowEdge({ id, sourceX, sourceY, targetX, targetY, markerEnd, da
 
   return (
     <>
-      <BaseEdge id={id} path={path} style={{ stroke, strokeWidth: data?.strokeWidth ?? 1.6, strokeDasharray: data?.errorHighlighted ? "7 4" : undefined }} />
+      <BaseEdge id={id} path={path} style={{ opacity: 0 }} />
       <EdgeLabelRenderer>
-        {/* Paint only the head above valves and opaque rate labels. Reusing the
-            curve preserves its exact endpoint and marker orientation while the
-            underlying BaseEdge keeps its existing hit area and pipe ordering. */}
+        {/* Paint the whole arrow in the foreground, including over selected
+            nodes and pipes. The invisible BaseEdge retains the hit area. */}
+        <svg className="causal-arrow-foreground" width="1" height="1" aria-hidden="true" focusable="false">
+          <path d={path} fill="none" stroke={stroke} strokeWidth={data?.strokeWidth ?? 1.6} strokeDasharray={data?.errorHighlighted ? "7 4" : undefined} strokeLinecap="round" />
+        </svg>
         <svg className="causal-arrow-head" width="1" height="1" aria-hidden="true" focusable="false">
           <path d={path} fill="none" stroke="none" markerEnd={markerEnd} />
         </svg>

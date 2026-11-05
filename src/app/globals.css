@@ -1390,21 +1390,23 @@ button {
 .studio-app .flow-valve-label { pointer-events: auto; }
 .studio-app .flow-name-input { width: 180px; min-height: 30px; padding: 4px 6px; font: inherit; resize: none; }
 .studio-app .flow-valve svg { display: block; overflow: visible; }
-/* Heads and polarity signs share the foreground layer above rate labels (z-index 3). */
-.studio-app .causal-arrow-head { position: absolute; left: 0; top: 0; z-index: 4; overflow: visible; pointer-events: none; }
+/* Lines sit above selected model shapes (z-index 1000/1001), names above
+   lines, and heads/signs above names. All remain below editor panels. */
+.studio-app .causal-arrow-foreground { position: absolute; left: 0; top: 0; z-index: 2000; overflow: visible; pointer-events: none; }
+.studio-app .causal-arrow-head { position: absolute; left: 0; top: 0; z-index: 2004; overflow: visible; pointer-events: none; }
 /* Causal arrow midpoint: a small circle to bend the arrow, with the polarity sign beside it. */
-.studio-app .causal-arrow-mid { position: absolute; display: grid; place-items: center; pointer-events: none; }
+.studio-app .causal-arrow-mid { position: absolute; z-index: 2006; display: grid; place-items: center; pointer-events: none; }
 .studio-app .causal-arrow-curve-handle { position: relative; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: transparent; cursor: grab; pointer-events: auto; touch-action: none; opacity: .65; transition: opacity 150ms ease, transform 150ms ease; }
 .studio-app .causal-arrow-curve-handle::before { content: ""; position: absolute; inset: 6px; border: 1.5px solid #8a8a8a; border-radius: 50%; background: #fff; }
 .studio-app .causal-arrow-mid.is-dragging .causal-arrow-curve-handle { cursor: grabbing; }
 .studio-app .react-flow__edge:hover .causal-arrow-curve-handle, .studio-app .causal-arrow-mid.is-selected .causal-arrow-curve-handle, .studio-app .causal-arrow-curve-handle:focus-visible { opacity: 1; border-color: var(--ink); transform: scale(1.15); }
 .studio-app .causal-arrow-mid.is-dragging .causal-arrow-curve-handle { cursor: grabbing; opacity: 1; border-color: var(--ink); }
 .studio-app .causal-arrow-curve-handle:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-.studio-app .causal-arrow-polarity { position: absolute; left: 0; top: 0; z-index: 4; padding: 0 2px; border-radius: 4px; background: rgba(255,255,255,.9); font-family: var(--font-utility), monospace; font-size: 17px; font-weight: 700; line-height: 1; pointer-events: none; }
+.studio-app .causal-arrow-polarity { position: absolute; left: 0; top: 0; z-index: 2005; padding: 0 2px; border-radius: 4px; background: rgba(255,255,255,.9); font-family: var(--font-utility), monospace; font-size: 17px; font-weight: 700; line-height: 1; pointer-events: none; }
 .studio-app .causal-arrow-label { position: absolute; padding: 0 5px; border-radius: 5px; background: rgba(255,255,255,.96); font-family: var(--font-utility), monospace; font-size: 20px; font-weight: 700; line-height: 1.2; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .studio-app .causal-arrow-curve-handle { transition: none; } }
 .studio-app .flow-polarity { font-family: var(--font-utility), monospace; font-size: 20px; font-weight: 700; }
-.studio-app .flow-valve-label { position: absolute; z-index: 3; width: max-content; max-width: 220px; padding: 3px 6px; border-radius: 5px; background: #fff; font-family: var(--font-utility), monospace; font-size: 12px; font-weight: 600; line-height: 1.3; white-space: normal; overflow-wrap: anywhere; text-align: center; }
+.studio-app .flow-valve-label { position: absolute; z-index: 2003; width: max-content; max-width: 220px; padding: 3px 6px; border-radius: 5px; background: transparent; font-family: var(--font-utility), monospace; font-size: 12px; font-weight: 600; line-height: 1.3; white-space: normal; overflow-wrap: anywhere; text-align: center; }
 .studio-app .react-flow__edge.is-flow-edge .react-flow__edge-path { stroke-linecap: butt; }
 
 .studio-app .graph-node { position: relative; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .28rem; border: 1.5px solid #878787; background: #f8f8f8; color: var(--ink); outline: none; padding: .65rem 1.35rem; user-select: none; transition: border-color 180ms ease, background 180ms ease, box-shadow 180ms ease; }
@@ -1472,6 +1474,13 @@ button {
 .studio-app .react-flow__edge.is-error-highlighted .react-flow__edge-path { stroke: #b42318; stroke-width: 3.2; stroke-dasharray: 7 4; }
 .studio-app .react-flow__edge.is-error-highlighted .react-flow__edge-text { fill: #b42318; font-weight: 700; }
 .studio-app .graph-node-label { max-width: 100%; color: var(--ink); font-family: var(--font-display), sans-serif; font-size: 14px; font-weight: 600; letter-spacing: -.04em; line-height: 1.15; overflow-wrap: anywhere; text-align: center; white-space: pre-line; }
+/* Only letters cover the causal line; node shapes stay below it. Portal copies
+   use React Flow's live absolute position so dragging and zoom remain aligned. */
+.studio-app .graph-node-label-placeholder { visibility: hidden; }
+.studio-app .graph-name-overlay { position: absolute; z-index: 2003; background: transparent; border-color: transparent; box-shadow: none; clip-path: none; pointer-events: none; }
+.studio-app .model-name-halo { -webkit-text-stroke: 4px #fff; paint-order: stroke fill; }
+.studio-app .model-name-halo textarea { -webkit-text-stroke: 0; }
+.studio-app .react-flow__node:has(.graph-node-inline-input) { z-index: 2003 !important; }
 .studio-app .graph-node-value { color: #666666; font-family: var(--font-utility), monospace; font-size: 11px; line-height: 1; }
 .studio-app .graph-node-inline-input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 1.7rem !important; resize: none; border: 1px solid var(--signal-deep); border-radius: 7px; background: #fff; padding: .25rem .25rem; color: var(--ink); font-family: var(--font-display), sans-serif; font-size: 12px; font-weight: 600; letter-spacing: -.03em; line-height: 1.15; outline: none; overflow: hidden; text-align: center; white-space: pre-wrap; box-shadow: 0 0 0 3px rgba(148,148,148,.13); }
 .studio-app .graph-node-inline-input:focus { border-color: var(--signal-deep); box-shadow: 0 0 0 3px rgba(148,148,148,.16); }
