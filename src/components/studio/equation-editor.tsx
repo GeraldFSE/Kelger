@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { normalizeIdentifier } from "@/lib/sim-model";
-import type { Cause } from "@/lib/equation-causes";
+import { missingEquationInputs, type Cause } from "@/lib/equation-causes";
 
 /** Vensim-style equation editor chrome: name and units rows, an "=" equation block and a Causes column. */
 export function EquationEditor({ idPrefix, name, nameLabel = "Variable name", hideName = false, equationLabel, equationDetails, onNameChange, unitsField, prefix, equation, placeholder, onEquationChange, onEquationCommit, equationHelp, equationIssues = [], causes, showCauses = true, children }: { idPrefix: string; name: string; nameLabel?: string; hideName?: boolean; equationLabel?: string; equationDetails?: ReactNode; onNameChange: (label: string) => void; unitsField: ReactNode; prefix: string; equation: string; placeholder?: string; onEquationChange: (value: string) => void; onEquationCommit: () => void; equationHelp?: ReactNode; equationIssues?: string[]; causes: Cause[]; showCauses?: boolean; children?: ReactNode }) {
@@ -16,6 +16,7 @@ export function EquationEditor({ idPrefix, name, nameLabel = "Variable name", hi
   const [helpDismissed, setHelpDismissed] = useState(false);
   const equationRef = useRef<HTMLTextAreaElement>(null);
   const inputsRef = useRef<HTMLDivElement>(null);
+  const missingInputs = new Set(missingEquationInputs(equation, causes));
   const roleLabel: Record<Cause["role"], string> = { self: "this variable", stock: "this stock", inflow: "inflow", outflow: "outflow", input: "connected input", reference: "", unknown: "not in the model" };
 
   /** Insert the displayed name when it is readable syntax; retain aliases for punctuation-bearing labels. */
@@ -68,11 +69,11 @@ export function EquationEditor({ idPrefix, name, nameLabel = "Variable name", hi
         </div>
         {showCauses ? <div ref={inputsRef} className="equation-editor-causes" aria-label="Equation inputs">
           <span className="equation-editor-causes-title">Inputs <span className="equation-input-hint">· click to insert</span></span>
-          {causes.length ? <ul>{causes.map((cause) => <li key={`${cause.role}:${cause.id ?? cause.label}`}>
+          {causes.length ? <ul>{causes.map((cause, index) => <li key={`${cause.role}:${cause.id ?? cause.label}`}>
             {cause.role === "unknown"
               ? <span className="equation-editor-cause is-unknown">{cause.label}</span>
-              : <button type="button" className="equation-editor-cause" title={`Insert ${inputName(cause)} into the equation`} onPointerDown={(event) => { if (event.button === 0) event.preventDefault(); }} onClick={() => insertCause(cause)}>{cause.label}</button>}
-            {roleLabel[cause.role] ? <small> · {roleLabel[cause.role]}</small> : null}
+              : <button type="button" className={cn("equation-editor-cause", missingInputs.has(cause) && "is-missing")} aria-describedby={missingInputs.has(cause) ? `${idPrefix}-missing-input-${index}` : undefined} title={`Insert ${inputName(cause)} into the equation`} onPointerDown={(event) => { if (event.button === 0) event.preventDefault(); }} onClick={() => insertCause(cause)}>{cause.label}</button>}
+            {missingInputs.has(cause) ? <small id={`${idPrefix}-missing-input-${index}`} className="equation-input-missing"> · Not used in equation</small> : roleLabel[cause.role] ? <small> · {roleLabel[cause.role]}</small> : null}
           </li>)}</ul> : <p className="inspector-field-help">Nothing yet. Names used in the equation appear here.</p>}
         </div> : null}
       </div>

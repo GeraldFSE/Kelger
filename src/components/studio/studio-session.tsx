@@ -2588,7 +2588,7 @@ function InspectorPanel({ node, errors, unitIssues = [], equationIssues = [], un
               : <p className="inspector-field-help" id={`units-help-${node.id}`}>{node.kind === "stock" ? "What this stock measures, e.g. deer or dollars." : "Use kg/day for a rate or dmnl for a dimensionless value."}</p>}
           </>}
           prefix={node.kind === "stock" ? "= INTEG (" : "="}
-          equationLabel={node.kind === "stock" ? "Net rate" : "Equation"}
+          equationLabel="Rate equation"
           equation={equationDraft}
           placeholder={node.kind === "stock" ? (structuralFlow || "inflow - outflow") : "10 or Demand * 0.2"}
           onEquationChange={setEquationDraft}

@@ -565,8 +565,14 @@ function CausalArrowEdge({ id, sourceX, sourceY, targetX, targetY, markerEnd, da
 
   return (
     <>
-      <BaseEdge id={id} path={path} markerEnd={markerEnd} style={{ stroke, strokeWidth: data?.strokeWidth ?? 1.6, strokeDasharray: data?.errorHighlighted ? "7 4" : undefined }} />
+      <BaseEdge id={id} path={path} style={{ stroke, strokeWidth: data?.strokeWidth ?? 1.6, strokeDasharray: data?.errorHighlighted ? "7 4" : undefined }} />
       <EdgeLabelRenderer>
+        {/* Paint only the head above valves and opaque rate labels. Reusing the
+            curve preserves its exact endpoint and marker orientation while the
+            underlying BaseEdge keeps its existing hit area and pipe ordering. */}
+        <svg className="causal-arrow-head" width="1" height="1" aria-hidden="true" focusable="false">
+          <path d={path} fill="none" stroke="none" markerEnd={markerEnd} />
+        </svg>
         <div className={`causal-arrow-mid ${selected ? "is-selected" : ""} ${dragCurve !== null ? "is-dragging" : ""}`} style={{ transform: `translate(-50%, -50%) translate(${apexX}px, ${apexY}px)` }}>
           <button type="button" className="causal-arrow-curve-handle nodrag nopan" aria-label="Adjust arrow curve" title="Drag to curve · arrow keys to adjust · 0 to straighten" onPointerDown={startCurveDrag} onPointerMove={moveCurveDrag} onPointerUp={(event) => finishCurveDrag(event, true)} onPointerCancel={(event) => finishCurveDrag(event, false)} onLostPointerCapture={(event) => finishCurveDrag(event, false)} onMouseDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()} onKeyDown={(event) => {
             event.stopPropagation();

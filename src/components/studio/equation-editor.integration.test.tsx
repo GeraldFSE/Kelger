@@ -8,6 +8,23 @@ import { checkExpression } from "@/lib/simulation";
 
 afterEach(cleanup);
 
+it("updates missing-input highlighting from the draft and clears it on insertion", async () => {
+  const user = userEvent.setup();
+  const commit = vi.fn();
+  render(<Editor initial="Time" onCommit={commit} />);
+  const deaths = screen.getByRole("button", { name: "Cancer deaths" });
+  expect(deaths.classList.contains("is-missing")).toBe(true);
+  expect(screen.getByRole("button", { name: "Time" }).classList.contains("is-missing")).toBe(false);
+  const description = deaths.getAttribute("aria-describedby")!;
+  expect(document.getElementById(description)?.textContent).toContain("Not used in equation");
+  const field = screen.getByRole("textbox", { name: "Equation" });
+  await user.clear(field);
+  await user.click(deaths);
+  await waitFor(() => expect(deaths.classList.contains("is-missing")).toBe(false));
+  expect(screen.getByRole("button", { name: "Time" }).classList.contains("is-missing")).toBe(true);
+  expect(commit).not.toHaveBeenCalled();
+});
+
 function Editor({ initial, onCommit }: { initial: string; onCommit: (value: string) => void }) {
   const [draft, setDraft] = useState(initial);
   const [issues, setIssues] = useState<string[]>([]);

@@ -1,11 +1,31 @@
 import { describe, expect, it } from "vitest";
 
-import { equationCauses, flowCauses, variableCauses, stockCauses, structuralNetFlow } from "@/lib/equation-causes";
+import { equationCauses, flowCauses, variableCauses, stockCauses, structuralNetFlow, missingEquationInputs, type Cause } from "@/lib/equation-causes";
 import { inventoryTaskEdges, inventoryTaskNodes } from "@/lib/inventory-task-model";
 import { BUILTIN_SHADOW_TARGETS, createShadowNode } from "@/lib/shadow-variables";
 import { normalizeIdentifier } from "@/lib/sim-model";
 
 const inventory = inventoryTaskNodes.find((node) => node.id === "inventory")!;
+
+describe("missing connected inputs", () => {
+  const factor: Cause = { id: "factor", label: "Recovery Factor", role: "input" };
+  const population: Cause = { id: "population", label: "Primary Cancer Population", role: "input" };
+  const causes = [factor, population];
+  it("flags only inputs absent from the equation, including an empty draft", () => {
+    expect(missingEquationInputs("Recovery Factor", causes)).toEqual([population]);
+    expect(missingEquationInputs("", causes)).toEqual(causes);
+    expect(missingEquationInputs("RECOVERY_FACTOR * population", causes)).toEqual([]);
+    expect(missingEquationInputs("Recovery Factor Extra", causes)).toEqual(causes);
+  });
+  it("reads nested references and does not confuse function names with inputs", () => {
+    expect(missingEquationInputs("MAX(Recovery Factor, 0) * Primary Cancer Population", causes)).toEqual([]);
+    expect(missingEquationInputs("MAX(1, 2)", [{ id: "max", label: "MAX", role: "input" }])).toHaveLength(1);
+  });
+  it("does not flag structural stock roles or infer missing inputs from unfinished syntax", () => {
+    expect(missingEquationInputs("0", [{ ...population, role: "stock" }])).toEqual([]);
+    expect(missingEquationInputs("Recovery Factor *", causes)).toEqual([]);
+  });
+});
 
 describe("equation causes", () => {
   it.each(BUILTIN_SHADOW_TARGETS)("offers connected hidden $label as a selectable input for variables and rates", (builtin) => {

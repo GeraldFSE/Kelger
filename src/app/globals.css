@@ -1390,6 +1390,8 @@ button {
 .studio-app .flow-valve-label { pointer-events: auto; }
 .studio-app .flow-name-input { width: 180px; min-height: 30px; padding: 4px 6px; font: inherit; resize: none; }
 .studio-app .flow-valve svg { display: block; overflow: visible; }
+/* Heads share the transformed label layer, above the rate label (z-index 3). */
+.studio-app .causal-arrow-head { position: absolute; left: 0; top: 0; z-index: 4; overflow: visible; pointer-events: none; }
 /* Causal arrow midpoint: a small circle to bend the arrow, with the polarity sign beside it. */
 .studio-app .causal-arrow-mid { position: absolute; display: grid; place-items: center; pointer-events: none; }
 .studio-app .causal-arrow-curve-handle { position: relative; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: transparent; cursor: grab; pointer-events: auto; touch-action: none; opacity: .65; transition: opacity 150ms ease, transform 150ms ease; }
@@ -1742,6 +1744,8 @@ button {
 .equation-editor-cause:hover { text-decoration: underline; }
 .equation-editor-cause:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 2px; }
 .equation-editor-cause.is-unknown { color: #b42318; cursor: default; }
+.equation-editor-cause.is-missing,
+.equation-editor .equation-editor-causes li small.equation-input-missing { color: #b42318; }
 .equation-editor-causes-title { color: #6f6f6f; font-size: .66rem; font-weight: 650; }
 .equation-editor-causes ul { display: grid; gap: .2rem; margin: 0; padding: 0; list-style: none; }
 .equation-editor-causes li { overflow-wrap: anywhere; color: var(--ink); font-family: var(--font-utility), monospace; font-size: .7rem; line-height: 1.35; }

@@ -11,6 +11,16 @@ import { shadowOriginal } from "@/lib/shadow-variables";
 
 export type Cause = { id: string | null; label: string; role: "self" | "stock" | "inflow" | "outflow" | "input" | "reference" | "unknown" };
 
+/** Missing connected inputs in the live draft; incomplete syntax is not evidence of a missing input. */
+export function missingEquationInputs(expression: string, causes: Cause[]): Cause[] {
+  let references: Set<string>;
+  try { references = new Set(expression.trim() ? expressionReferences(parseExpression(expression)) : []); }
+  catch { return []; }
+  return causes.filter((cause) => cause.role === "input"
+    && !references.has(normalizeIdentifier(cause.label))
+    && !(cause.id && references.has(normalizeIdentifier(cause.id))));
+}
+
 function aliases(nodes: GraphNode[], edges: GraphEdge[]) {
   const map = new Map<string, { id: string; label: string }>();
   for (const node of nodes) {
