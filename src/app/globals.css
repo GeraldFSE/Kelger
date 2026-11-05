@@ -1390,7 +1390,7 @@ button {
 .studio-app .flow-valve-label { pointer-events: auto; }
 .studio-app .flow-name-input { width: 180px; min-height: 30px; padding: 4px 6px; font: inherit; resize: none; }
 .studio-app .flow-valve svg { display: block; overflow: visible; }
-/* Heads share the transformed label layer, above the rate label (z-index 3). */
+/* Heads and polarity signs share the foreground layer above rate labels (z-index 3). */
 .studio-app .causal-arrow-head { position: absolute; left: 0; top: 0; z-index: 4; overflow: visible; pointer-events: none; }
 /* Causal arrow midpoint: a small circle to bend the arrow, with the polarity sign beside it. */
 .studio-app .causal-arrow-mid { position: absolute; display: grid; place-items: center; pointer-events: none; }
@@ -1400,7 +1400,7 @@ button {
 .studio-app .react-flow__edge:hover .causal-arrow-curve-handle, .studio-app .causal-arrow-mid.is-selected .causal-arrow-curve-handle, .studio-app .causal-arrow-curve-handle:focus-visible { opacity: 1; border-color: var(--ink); transform: scale(1.15); }
 .studio-app .causal-arrow-mid.is-dragging .causal-arrow-curve-handle { cursor: grabbing; opacity: 1; border-color: var(--ink); }
 .studio-app .causal-arrow-curve-handle:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-.studio-app .causal-arrow-polarity { position: absolute; left: 0; top: 0; padding: 0 2px; border-radius: 4px; background: rgba(255,255,255,.9); font-family: var(--font-utility), monospace; font-size: 17px; font-weight: 700; line-height: 1; pointer-events: none; }
+.studio-app .causal-arrow-polarity { position: absolute; left: 0; top: 0; z-index: 4; padding: 0 2px; border-radius: 4px; background: rgba(255,255,255,.9); font-family: var(--font-utility), monospace; font-size: 17px; font-weight: 700; line-height: 1; pointer-events: none; }
 .studio-app .causal-arrow-label { position: absolute; padding: 0 5px; border-radius: 5px; background: rgba(255,255,255,.96); font-family: var(--font-utility), monospace; font-size: 20px; font-weight: 700; line-height: 1.2; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .studio-app .causal-arrow-curve-handle { transition: none; } }
 .studio-app .flow-polarity { font-family: var(--font-utility), monospace; font-size: 20px; font-weight: 700; }
