@@ -62,6 +62,16 @@ applied to Kelger after the `tkl48leon@gmail.com` account was found with
 `email_verified=false`; the previous gate therefore hid the Admin menu despite
 the address being allowlisted. The migration preserves the three-address
 allowlist for both identity provisioning and server-side authorization.
+
+The admin console's overview comes from `studio_admin_overview(user_offset,
+project_offset)`, an admin-only security-definer RPC that returns totals and at
+most 50 account and 50 project rows per page
+(`20261102120000_admin-roster-and-activity.sql`).
+`20261102160150_admin-project-identities-activity.sql` adds creator and
+latest-editor avatars, a saved-edit count and seven-day model changes to each
+project row. Both read existing account, project and saved-operation records
+only; they add no participant telemetry or UX scores, and non-admin callers are
+rejected.
 Project owner/shared users can edit; admin can read all projects. Owner identity,
 revision, assignments and roles can only change through checked database RPCs.
 
