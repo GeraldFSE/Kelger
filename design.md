@@ -8,7 +8,7 @@ The product has one public landing surface and one signed-in product:
 
 - `/` introduces UTC2704, the user-experience pilot, and what the project is testing.
 - `/studio` is the modelling product. A learner creates or opens a project, builds a causal loop diagram or stock-and-flow diagram, and runs a local simulation.
-- `/account/analytics` is a signed-in, local-only summary of the learner's available project activity.
+- `/account` holds the learner's identity and presence settings. There is no learner analytics page; `/account/analytics` and `/admin/analytics` only redirect admins to `/admin`.
 - `/admin` is the single admin-only operations console for reviewing projects, creators, latest editors, accounts and activity indicators.
 
 The product term is **project**. Use it in headings, buttons, helper text, empty states, toasts, admin copy, and documentation. Technical identifiers such as `sessionId` may remain in routes and compatibility storage keys where changing them would break existing projects.
@@ -132,9 +132,9 @@ Header:
 
 - Back button with the tooltip `Back to dashboard`.
 - Editable project title with a visible check/done action.
-- Save state: `Saving` with a spinner during the debounced local write, then `Saved` with a checkmark.
+- Save state: `Saving` with a spinner while changes are being saved to the project, then `Saved` with a checkmark.
 - Connected people in the top-right as small circular avatars. The current user is distinguished by a subtle outline only; do not add a `You` badge unless needed for accessibility.
-- The signed-in user's circular avatar is the final top-right control and opens the shared account menu with Projects, Account, Analytics, Admin, and Sign out.
+- The signed-in user's circular avatar is the final top-right control and opens the shared account menu with Landing page, Projects, Account, Admin (admins only), and Sign out.
 - An `Issues` control with a live count sits before Help; it opens the context panel on the Issues tab. Errors, notes, and tips are distinguished by text and shape (filled `!` disc, dashed rule, dotted rule with `i`), never by hue alone.
 - Help, a restrained overflow menu, Share, and the primary `Simulate` action sit immediately before the account avatar. When the assistant release switch is enabled the studio menu also offers `Export guide trace` with the current turn count; it is disabled when nothing has been recorded.
 - Do not add a row of unrelated controls above the header.
@@ -221,14 +221,13 @@ The admin page is a quiet study-operations table. Use `project` everywhere in th
 
 The shared site navigation keeps the brand at left and the current user's avatar at right. The avatar menu is the single entry point for Projects, Account, Admin, and Sign out; do not add duplicate Account or Back links beside it.
 
-## Analytics at `/account/analytics`
+## Activity indicators at `/admin`
 
-Analytics is intentionally operational rather than decorative. The account view summarizes projects, model elements, revisions, sharing, and element mix available on the current device. Admin activity indicators live on `/admin` alongside the project and account tables. Historical learning scores are not UX ratings.
+There is no separate analytics page: `/account/analytics` and `/admin/analytics` redirect admins to `/admin` (and others to `/studio`). Activity indicators live on `/admin` alongside the project and account tables and are operational rather than decorative. Historical learning scores are not UX ratings.
 
 - Use the same quiet panel, metric, bar, and list language as the rest of the product.
-- Never imply cross-device or research-grade measurement while the data comes from browser storage.
-- Do not add charts that cannot be explained by the underlying local model state.
-- Keep analytics read-only; project-management changes remain in `/admin` and account identity changes remain in `/account`.
+- Never present historical activity as live presence, performance monitoring, or measured usability.
+- Keep indicators read-only; account identity changes remain in `/account`.
 
 ## Motion
 

@@ -11,8 +11,7 @@ The product and linked InsForge project are called **Kelger**. Older storage key
 - `/studio` — signed-in project list (create, open, delete your projects).
 - `/studio/[sessionId]` — collaborative CLD/SFD editor with diagnostics, simulation, sensitivity and parameter estimation.
 - `/account` — display name, avatar, cursor colour and password reset (`/profile` redirects here).
-- `/account/analytics` — read-only summary of your own projects.
-- `/admin` and `/admin/analytics` — admin-only project/account review and pooled operational counts.
+- `/admin` — admin-only project/account review and pooled operational counts. `/admin/analytics` and `/account/analytics` redirect admins here and everyone else to `/studio`.
 
 New to the Studio? Start with the [user guide](./docs/user-guide.md).
 

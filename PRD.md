@@ -57,7 +57,7 @@ Do not repurpose historical pre-test, post-test, model-quality, sensitivity-reas
 - `/`: public UTC2704 programme/product introduction, never a duplicate dashboard.
 - `/studio`: authenticated project list and modelling workspace.
 - `/admin`: the single admin-only cross-account project and account review page, with its activity indicators.
-- Account analytics stays an operational summary, not an assessment of learning.
+- There is no learner-facing analytics page; `/account/analytics` and `/admin/analytics` redirect admins to `/admin`. Activity indicators stay operational, not an assessment of learning.
 
 Admin access remains enforced by the database-backed admin identity and server route guards. Non-admins must not see admin links. Other owners' private projects remain read-only for admin review unless a separate permission change is explicitly requested.
 

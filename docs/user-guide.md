@@ -100,7 +100,4 @@ If your connection drops, the Studio shows an offline state and catches up when 
 
 ## 10. Your account
 
-Open the avatar menu → **Account**.
-
-- **Account** tab — display name, avatar and cursor colour, your sign-in email, and **password reset** (Kelger emails you a secure reset link).
-- **Analytics** tab — a read-only summary of your own projects. It is not a score or assessment.
+Open the avatar menu → **Account** to change your display name, avatar and cursor colour, see your sign-in email, or request a **password reset** (Kelger emails you a secure reset link).

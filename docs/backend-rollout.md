@@ -116,7 +116,7 @@ registers and verifies the requested email. Platform login is not an app account
 4. The project owner enables **Allow study data collection…** in the studio project
    menu. Consent applies to new records, not historical local activity. Run a
    simulation, then enter assessed outcomes under the project's admin controls.
-5. Keep `/admin/analytics` open in another tab. New records invalidate the view
+5. Keep `/admin` open in another tab. New records invalidate the view
    over realtime. Disconnect the network to check the disconnected state; use
    Refresh now after an error. Compare the same task version, not pooled tasks.
 6. With a separate ordinary account, direct visits to `/admin`,
