@@ -6,25 +6,21 @@ The product and linked InsForge project are called **Kelger**. Older storage key
 
 ## Product surfaces
 
-- `/` — public study overview and entry point.
-- `/studio` — signed-in project list.
-- `/studio/[sessionId]` — collaborative CLD/SFD editor, validation, simulation, sensitivity and delay comparisons.
-- `/account` and `/account/analytics` — account settings and a read-only local activity summary.
-- `/admin` and `/admin/analytics` — facilitator routing and study-readiness summaries.
+- `/` — public overview of the UTC2704 UX pilot and entry point into the Studio.
+- `/sign-in`, `/reset-password` — InsForge email/password account access.
+- `/studio` — signed-in project list (create, open, delete your projects).
+- `/studio/[sessionId]` — collaborative CLD/SFD editor with diagnostics, simulation, sensitivity and parameter estimation.
+- `/account` — display name, avatar, cursor colour and password reset (`/profile` redirects here).
+- `/account/analytics` — read-only summary of your own projects.
+- `/admin` and `/admin/analytics` — admin-only project/account review and pooled operational counts.
 
-## Study comparison
+New to the Studio? Start with the [user guide](./docs/user-guide.md).
 
-The same task, editor, collaboration, diagnostics (the live Issues panel), simulation controls, instructions, and time allowance are used in all conditions:
+## Study scope
 
-| Condition | AI access |
-| --- | --- |
-| `no_ai` | Control: no AI support. |
-| `external_ai` | ChatGPT in a separate window; the pilot does not provide model files or screenshots. |
-| `integrated_ai` | Model-aware, step-by-step guidance (next step → hint, one step per turn) grounded in the current graph, revision, structured diagnostics, recent changes, task stage, predictions, and simulation summaries. Relevant nodes and links are highlighted with a text tag, and each turn is traced locally for facilitator export. |
+The pilot is a single-cohort usability study: can participants complete modelling workflows, where do they get stuck, and how do they describe the experience? There are no AI-access groups, random assignment or learning-gain tests. Everyone uses the same released feature set within a round. The methodology is a draft awaiting supervisor approval; see `PRD.md` and `docs/ux-study-transition.md`. Legacy condition values (`no_ai`, `external_ai`, `integrated_ai`) remain only for storage and export compatibility.
 
-The study tests model quality, sensitivity and delay reasoning, error correction, transfer, cognitive load, usefulness, trust, and feasibility. It does not claim an outcome in advance or aim for complete Vensim parity.
-
-The primary study unit is the team assignment. A shared project must not be counted as multiple independent model outcomes; individual post-tests remain individual-level evidence.
+The integrated assistant is built but hidden: `ASSISTANT_FEATURE_ENABLED` in `src/lib/product-features.ts` is `false` until an explicit release request. Saved chats are kept.
 
 ## Run locally
 
@@ -57,14 +53,15 @@ On Gemini the guide delivers each reply through a `highlight_elements` tool call
 
 ### Testing the guide by hand
 
-1. Sign in at `/studio`, create a project, and add a few elements (wait a few seconds after edits before navigating; the local save is debounced).
-2. In `/admin`, set the project's condition to **Integrated AI**; the editor header badge should change.
-3. Use the **Issues** control in the editor header: it lists live diagnostics, and selecting one tags the element on the canvas.
-4. Open the **Guide** tab and click **Ask for a step** — expect a guide turn pointing at something in your model, a `GUIDE` tag on the canvas, and the highlighted names listed with *Focus on canvas* / *Clear highlight*.
-5. Type a follow-up ("what should I do next", "why does inventory keep rising") — the guide receives your recent messages, so replies build on the last one.
-6. Ask a concept question ("what is a balancing loop?") and then ask for the answer outright — expect a next thing to check, never a written-out equation or a numbered list of steps (those are blocked and show the neutral "unavailable" card).
-7. Run **Simulate** — the guide gets a turn about the result automatically.
-8. Studio menu → **Export guide trace** downloads one JSON entry per turn (highlights, provider, model, outcome, `answerRequested`, `failureStage` when unavailable). Switching the project to **External AI** or **No AI** removes the Guide tab.
+The assistant is off in every build until it is released. To try it locally, temporarily set `ASSISTANT_FEATURE_ENABLED = true` in `src/lib/product-features.ts` (do not commit that change), configure a provider above, and restart `pnpm dev`.
+
+1. Sign in at `/studio`, create a project, and add a few elements.
+2. Use the **Issues** control in the editor header: it lists live diagnostics, and selecting one tags the element on the canvas.
+3. Open the **Assistant** panel and press **Next step** (or type a question) — expect a reply pointing at something in your model and a monochrome halo on the highlighted elements.
+4. Type a follow-up ("what should I do next", "why does inventory keep rising") — the guide receives your newest six messages, so replies build on the last one.
+5. Ask a concept question ("what is a balancing loop?") and then ask for the answer outright — expect a next thing to check, never a written-out equation or a numbered list of steps (those are blocked and show the neutral "unavailable" card).
+6. Run **Simulate** — the guide gets a turn about the result automatically.
+7. Studio menu → **Export assistant trace** downloads one JSON entry per turn (highlights, provider, model, outcome, `failureStage` when unavailable).
 
 ### Evaluating the guide prompt
 
@@ -79,21 +76,45 @@ pnpm test
 pnpm build
 ```
 
-`pnpm test` runs Vitest over `src/**/*.test.ts` and `src/**/*.test.tsx`. Domain modules in `src/lib` (simulation, diagnostics, guide contract, prompt builder, leak check, trace, canvas centring, model files) are unit-tested directly without a browser; the guide route is covered end to end with a mocked provider. Integration tests in jsdom with Testing Library cover the cloud sync hook, the InsForge-only auth provider and sign-in page, the project loader, the TIME STEP field and the fixed-scale minimap, with only the InsForge network calls stubbed.
+Run all four before calling a change done. `pnpm test` runs Vitest over `src/**/*.test.ts` and `src/**/*.test.tsx`. Domain modules in `src/lib` (simulation, diagnostics, units, equations, guide contract, prompt builder, leak check, trace, canvas centring, model files) are unit-tested directly; the guide route is covered end to end with a mocked provider. jsdom integration tests with Testing Library cover the cloud sync hook, auth, the project loader, the equation editor, time-bound fields, charts and the minimap, with only InsForge network calls stubbed. `pnpm test:coverage` reports `src/lib` coverage. `pnpm verify:backend` and the scripts in `scripts/` check backend behaviour against a linked InsForge project (see `docs/backend-rollout.md`).
+
+Database changes live in `migrations/` and are applied with the InsForge CLI; see `docs/backend-rollout.md` and `docs/persistence.md` before writing one.
 
 ## Documentation
 
-- [PRD.md](./PRD.md) — current requirements, task pack, study contracts, and delivery plan.
+Start here:
+
+- [docs/user-guide.md](./docs/user-guide.md) — how to use the Studio (draft, pending team review).
+- [PRD.md](./PRD.md) — current requirements, study scope and delivery plan.
 - [design.md](./design.md) — visual system and interaction rules.
-- [AGENTS.md](./AGENTS.md) — repository conventions.
-- [CLAUDE.md](./CLAUDE.md) — implementation context.
+- [AGENTS.md](./AGENTS.md) and [CLAUDE.md](./CLAUDE.md) — repository conventions and implementation context.
+
+Modelling and simulation:
+
+- [docs/sfd-functions.md](./docs/sfd-functions.md) — simulation semantics: time controls, equations, functions, delays, units, issue codes.
+- [docs/shadow-variables.md](./docs/shadow-variables.md) — hidden (shadow) variables.
+- [docs/parameter-estimation.md](./docs/parameter-estimation.md) — the Estimate workflow.
+
+Architecture and backend:
+
 - [docs/architecture.md](./docs/architecture.md) — route and domain boundaries.
-- [docs/persistence.md](./docs/persistence.md) — scalable project/node/edge persistence contract.
-- [docs/collaboration.md](./docs/collaboration.md) — realtime and offline collaboration behavior.
-- [docs/study-environments.md](./docs/study-environments.md) — research rationale and condition enforcement.
-- [docs/guide-samples.md](./docs/guide-samples.md) — recorded guide replies from the MVP prompt against `llama3.2`.
+- [docs/persistence.md](./docs/persistence.md) — project/node/edge persistence contract.
+- [docs/collaboration.md](./docs/collaboration.md) — realtime collaboration and presence.
+- [docs/multi-device-sync.md](./docs/multi-device-sync.md) — reconnect and catch-up across devices.
+- [docs/model-edit-performance.md](./docs/model-edit-performance.md) and [docs/model-patch-save-fix.md](./docs/model-patch-save-fix.md) — edit and save performance notes.
+- [docs/backend-rollout.md](./docs/backend-rollout.md) — InsForge setup, migrations, admin access and security.
+- [docs/flow-import-migration.md](./docs/flow-import-migration.md) — arrows-from-flows migration.
+- [docs/project-deletion.md](./docs/project-deletion.md) — what deleting a project removes.
+- [docs/account-flow-testing.md](./docs/account-flow-testing.md) — account flow test notes.
+
+Study and assistant:
+
+- [docs/ux-study-transition.md](./docs/ux-study-transition.md) — move from the three-condition study to the UX pilot.
+- [docs/study-environments.md](./docs/study-environments.md) — guide design and historical condition notes.
+- [docs/assistance-access.md](./docs/assistance-access.md) and [docs/assistant-history.md](./docs/assistant-history.md) — assistant availability and saved chats.
+- [docs/guide-samples.md](./docs/guide-samples.md) — recorded guide replies.
 - [evals/README.md](./evals/README.md) — automated guide prompt evaluation (`pnpm eval`).
 
-## Technical direction
+## Technical stack
 
-Next.js App Router, TypeScript, React Flow, shadcn/ui patterns, Tailwind CSS, and SVG-first graph rendering form the current frontend. InsForge is the planned backend for authenticated project persistence, collaboration, study assignments, and consented research events. The existing Go/Vite tree is migration reference material, not a required runtime for the web prototype.
+Next.js App Router, TypeScript, React Flow (`@xyflow/react`), shadcn/ui patterns, Tailwind CSS and SVG graph rendering on the frontend; InsForge (`@insforge/sdk`) for auth, project persistence, realtime collaboration and admin RPCs.
