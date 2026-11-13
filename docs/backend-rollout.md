@@ -183,7 +183,7 @@ migrations are applied to the linked Kelger backend.
 
 Deployed to InsForge hosting (Vercel-backed) with
 `npx -y @insforge/cli deployments deploy .` from the repo root:
-**https://kelger-backup.insforge.site** (custom slug set 2026-11-13; the default `https://f6xawdxq.insforge.site` still works) — deployment `a6d317e3`, commit `f7cc2d8`.
+**https://kelger-backup.insforge.site** (custom slug set 2026-11-13; the default `https://f6xawdxq.insforge.site` still works) — deployment `5d5d6876` (2026-11-13), commit `8ef7434`, the first build without the AI guide.
 Persistent deployment env vars are `NEXT_PUBLIC_INSFORGE_URL` and
 `NEXT_PUBLIC_INSFORGE_ANON_KEY` (project `kelger`); the app needs no AI
 provider keys (the AI guide was removed in November 2026). Checked live: `/`
