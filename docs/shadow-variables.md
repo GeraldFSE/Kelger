@@ -39,7 +39,7 @@ unconnected shadow is a note.
 
 Nodes have kind `shadow` and `shadowOf` (the original's id, or one of
 `__time__`, `__time_step__`, `__initial_time__`, `__final_time__`,
-`__saveper__`). Model files, realtime operations and the guide carry the
+`__saveper__`). Model files and realtime operations carry the
 field. Cloud projects need `migrations/20261010120000_shadow-variables.sql`,
 which adds `shadow` to the `studio_nodes` kind check; until it is applied, a
 cloud save of a shadow is rejected by the database. Local projects need

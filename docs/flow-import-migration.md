@@ -42,7 +42,6 @@ derive stock accounting only from physical edges/legacy flow nodes. Synthesim
 uses causal targets, so flow-sourced inputs already suppress constant sliders.
 `sim-model`, `sim-engine` and `simulation` keep their equation/physical-flow
 semantics; CLD-only paths have no flow edges. Shadows remain node aliases.
-Guide JSON preserves raw edge endpoints and its loop summary includes rates.
 The inventory adjustment-loop diagnostic uses those same paths; the frozen
 inventory task's model, equations and approved values remain unchanged.
 The minimap resolves flow endpoints to valve positions; automatic node formatting

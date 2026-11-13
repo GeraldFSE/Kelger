@@ -90,7 +90,7 @@ Structure:
 
 1. Header with the UTC2704 mark, `Research`, `User experience`, and `Open Studio`.
 2. Hero with **Learn systems by making them visible**, one supporting sentence, and two clear links.
-3. Programme bridge explaining why tutoring and modelling belong together.
+3. Programme bridge explaining why systems thinking and modelling belong together.
 4. Describe modelling, simulation and the UX pilot; do not advertise AI-access groups.
 5. Combined vision showing the learner and model as linked ideas.
 6. Research posture explaining what is being built and what will be evaluated.
@@ -136,7 +136,7 @@ Header:
 - Connected people in the top-right as small circular avatars. The current user is distinguished by a subtle outline only; do not add a `You` badge unless needed for accessibility.
 - The signed-in user's circular avatar is the final top-right control and opens the shared account menu with Landing page, Projects, Account, Admin (admins only), and Sign out.
 - An `Issues` control with a live count sits before Help; it opens the context panel on the Issues tab. Errors, notes, and tips are distinguished by text and shape (filled `!` disc, dashed rule, dotted rule with `i`), never by hue alone.
-- Help, a restrained overflow menu, Share, and the primary `Simulate` action sit immediately before the account avatar. When the assistant release switch is enabled the studio menu also offers `Export guide trace` with the current turn count; it is disabled when nothing has been recorded.
+- Help, a restrained overflow menu, Share, and the primary `Simulate` action sit immediately before the account avatar.
 - Do not add a row of unrelated controls above the header.
 
 Canvas:
@@ -155,7 +155,7 @@ Canvas:
 - Flows are drawn as Vensim pipes: a hollow double line leaving and entering on the sides that face each other, a valve (two triangles meeting at a point, pinched perpendicular to the pipe: an hourglass on a horizontal pipe, a bowtie on a vertical one) at the midpoint with the rate name beneath it, and a filled arrowhead where the pipe enters the stock or cloud. Causal arrows keep the single line and polarity label. Layering: node shapes sit below causal arrows (even when selected); every arrow line is painted in a foreground layer above shapes and pipes, model and rate names above lines (transparent background with a 4px white text halo, so only the letters cover a line), and arrowheads and polarity signs above names. All of this stays below editor panels; an invisible base edge keeps the arrow's hit area.
 - Causes (the editor's **Inputs** column) are plain clickable names shown as their canonical snake_case reference; clicking one inserts that same snake_case text at the caret of the equation without committing an empty or unfinished draft first. Keyboard focus may move between the equation and its input buttons without triggering validation; leaving that editing area or pressing Enter in the equation commits it. The units field is a dropdown of the units already used in the project plus “Other…” for a new one; the connected element’s units (stock ↔ flow) are listed first. With no units in the project yet it is a plain text field. A connected input that the parsed equation does not use is shown in red with the text “Not used in equation” (never colour alone); an unparseable draft flags nothing. The equation box is labelled “Rate equation” for stocks, flows and variables alike. Clicking a causal arrow only selects it (no editor). Right-click on an arrow opens a context menu with polarity only (a flow’s sign is drawn beside the arrowhead and is an annotation). There is no connector-style setting: pipes always run straight between facing sides, and a new causal arrow has a slight bend between facing sides that can be adjusted by dragging its midpoint circle (arrow keys nudge it, 0 straightens it); the polarity sign sits beside that midpoint.
 - Stocks, flows and variables are edited in one Vensim-style equation editor: Variable name and Units rows, an equation box (`= INTEG (` for stocks with the Initial Value beneath, `=` otherwise), and a Causes column listing what the equation reads (for a stock: itself, its inflows and outflows). For a variable, Causes lists every node whose causal arrow points into it (“points here”), then anything else its equation reads (hidden when there is nothing to list); each is clickable to insert into the equation. Flow units stay two fields: quantity and time unit.
-- Routine edits (adding, renaming, deleting, rate/units/polarity/settings changes, undo/redo) do not raise a toast; they are confirmed only in a screen-reader live region, since the canvas shows the change. Toasts remain for errors, guidance and mode changes.
+- Routine edits (adding, renaming, deleting, rate/units/polarity/settings changes, undo/redo) do not raise a toast; they are confirmed only in a screen-reader live region, since the canvas shows the change. Toasts remain for errors and mode changes.
 - Nodes show only their name on the diagram: no value, equation or initial level badge (those live in the equation editor). In the live slider mode a constant’s current slider value appears beneath it.
 - Clouds are compact 28×14px unnamed sources/sinks, as in Vensim: no label is drawn and they cannot be renamed inline. Their stored label is used only for accessibility and simulation names.
 - Snap node centers to the 24px grid.
@@ -191,7 +191,7 @@ Arrow creation starts from a node or flow valve, using a handle or the Link tool
 
 ## Context and simulation
 
-The inspector, Issues, and Guide panels are contextual and closed by default. The Issues panel lists live structural and equation diagnostics; selecting one selects and highlights the elements it names on the canvas, and an empty state confirms the model is clear. The inspector stays beside its selected node and moves above or below it when the nearby viewport space is tighter; opening one must not cover the whole model or move the selected target out of view.
+The inspector and Issues panels are contextual and closed by default. The Issues panel lists live structural and equation diagnostics; selecting one selects and highlights the elements it names on the canvas, and an empty state confirms the model is clear. The inspector stays beside its selected node and moves above or below it when the nearby viewport space is tighter; opening one must not cover the whole model or move the selected target out of view.
 
 The local SFD simulation is a small, honest result sheet:
 
@@ -201,11 +201,9 @@ The local SFD simulation is a small, honest result sheet:
 - Show errors before a result and never invent a trend for an invalid model.
 - Plot stock series in grayscale and provide readable labels plus a simple tabular fallback.
 
-Support is contextual rather than a floating chatbot. A message names the model element or issue it is about, cites the evidence, and offers one next action. Integrated AI receives structured model context and can highlight validated node or link targets; it never edits the model. All users have the same eligibility. The assistant is temporarily hidden for everyone through the release switch, not assigned by study group.
+Feedback is contextual and deterministic; there is no chatbot or AI assistant (the integrated guide was removed in November 2026). An issue names the model element it is about, says what is wrong, and the learner decides the fix.
 
-The Guide panel (`src/components/studio/assistant-panel.tsx`) is a short thread, not a floating chatbot, and is composed from shadcn primitives themed to this palette: each turn is a `Card`, the thread is a `ScrollArea` whose viewport is the `role="log"` live region, loading is a `Skeleton` card, the unavailable state is an `Alert` with icon and title, highlight chips are `Badge`s, and the composer is `Label` + `Textarea` + `Button` + `Kbd`. Learner turns (a typed question, `Asked for the next step`, or `Ran a simulation`) sit on the right with a thin border; guide turns sit on the left with the black rule and a `Looking at …` line naming the highlighted elements. The panel fills the context body as a flex column: only the thread scrolls (the body itself does not), so `Next step` and the composer stay pinned below it. The live view shows twelve turns; the full transcript remains in History. Release changes must not erase saved chats. Below it: a `Next step` badge and a composer with `Send`. Enter sends and Shift+Enter inserts a newline; no shortcut hint. Loading and the neutral unavailable error render inside the log.
-
-Highlighting is never colour-only. A highlighted node gains a black outline plus a small uppercase text tag (`Guide` or `Issue`, depending on what pointed at it); a highlighted arrow is drawn darker and thicker. The Guide panel repeats the highlighted elements as outlined chips under the thread, headed `Looking at` with two small text actions on the same line: `Focus`, which fits the viewport to those elements (instant under reduced motion), and `Clear`. Each chip carries a kind glyph — square for a stock, circle for a variable, cloud for a cloud, arrow for a link — and arrows are named by their endpoints with the sign (`Inventory → Order rate -`; a labelled flow shows its label), so the list reads without the canvas. Highlights are derived from the live model: an element deleted after the reply drops out immediately, and the highlight disappears when nothing remains. There is no pulse, glow animation, or other motion on the canvas.
+Highlighting is never colour-only. Focusing an issue selects its first element and outlines every element it names: a highlighted node gains a black outline with a soft ink glow that fades in (instant under reduced motion); a highlighted arrow is drawn darker and thicker. The Issues panel text names the elements, so the list reads without the canvas. Highlights are derived from the live model: an element deleted afterwards drops out immediately, and the highlight disappears when nothing remains.
 
 ## Administration at `/admin`
 
@@ -215,7 +213,6 @@ The admin page is a quiet study-operations table. Use `project` everywhere in th
 - Show a paginated admin-only account roster and recent project activity from existing records. Do not imply global live presence or system performance monitoring.
 - Do not show task versions, recording status, or saved-edit totals in the admin interface.
 - Do not show study-group selectors or assessed learning-score forms.
-- Do not show assistant-access controls in the admin console for this pilot.
 - Do not enable additional UX data collection until the protocol is approved.
 - Avoid decorative dashboards and preserve existing project permissions.
 
@@ -256,15 +253,6 @@ Do not add cursor trails, 3D card tilt, ambient loops, animated graph edges, or 
 - Respect `prefers-reduced-motion: reduce`.
 
 ## Quality bar
-
-Chat update: the twelve-message limit applies only to the live view. A compact
-History action above the thread switches to searchable local history, with dates
-and incremental older-message loading. A monochrome ring beside Send shows
-estimated working-context percentage; hover/focus explains the 16,000-token app
-budget and 80% auto-compaction threshold. Full transcripts stay intact, while
-older chat context is condensed into labelled excerpts. These controls do not
-close the assistant or shift the canvas. Enter sends, Shift+Enter adds a newline;
-do not show a keyboard-hint label in the composer.
 
 Before shipping a screen, verify:
 

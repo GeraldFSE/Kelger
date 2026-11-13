@@ -17,7 +17,7 @@ Code map: `src/lib/equation.ts` (parser and pure functions), `src/lib/sim-model.
 and delay discovery), `src/lib/sim-engine.ts` (time loop, INTEG, level
 functions), `src/lib/simulation.ts` (`simulate()` and the legacy
 `simulateModel()` facade), `src/lib/simulation-runs.ts` (run metadata, summary
-metrics, guide summary), `src/lib/inventory-task-model.ts` (the frozen task).
+metrics, run summary), `src/lib/inventory-task-model.ts` (the frozen task).
 
 ## Time semantics
 
@@ -259,8 +259,8 @@ exported.
 and `oscillating` (1 when the trajectory reverses at least twice by more than
 2 % of its range). The Simulate panel overlays up to six runs with these
 labels; `toSimulationRunSummary` produces the PRD `SimulationRunSummary`
-for the guide (metrics only, never series or answer keys), and the route
-normalises it again server-side.
+(metrics only, never series or answer keys), which the run export carries
+alongside the series.
 
 New runs carry `simulationVersion: euler-v2`; summaries also include bounded
 time settings and `overshootReference: final_sample`. An explicit `stockId`

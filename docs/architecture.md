@@ -56,35 +56,21 @@ flowchart LR
     Integrate --> Stock
 ```
 
-Stocks are state variables with an initial level. The canvas graph is compiled into a UI-independent `SimulationModel` (`src/lib/sim-model.ts`: stocks, ordered equations, parameters, delays, dependency graph, structured issues) and run by `src/lib/sim-engine.ts` with Vensim time semantics (`INITIAL TIME`, `FINAL TIME`, `TIME STEP`, `SAVEPER`). Flow equations are evaluated against the current stock and variable values at every time step, then the connected rates are integrated into the next stock level. Level-based functions (`DELAY1`, `DELAY3`, `DELAY FIXED`, `SMOOTH`) keep per-call-site state advanced with the same Euler step; see `docs/sfd-functions.md` for the exact semantics. The Flow tool stores a rate connection directly on the stock/cloud edge, while legacy standalone flow nodes remain readable. Causal arrows that do not represent a flow connection remain available to formulas but do not change stock accounting. The local runner reports missing or invalid equations, circular dependencies, invalid time settings, non-finite results and undefined division as `SimulationIssue`s tied to element IDs instead of fabricating a trend. `src/lib/simulation-runs.ts` labels each run (base, parameter, delay), records revision and timestamp, and computes the summary metrics (final, min, max, peak time, overshoot, oscillation) that the overlay chart and the guide read. The frozen `inventory-v1` task lives in `src/lib/inventory-task-model.ts`. Polarity is a displayed annotation for causal arrows; direct stock–flow and cloud–flow links use direction for physical accounting, matching Vensim’s distinction.
+Stocks are state variables with an initial level. The canvas graph is compiled into a UI-independent `SimulationModel` (`src/lib/sim-model.ts`: stocks, ordered equations, parameters, delays, dependency graph, structured issues) and run by `src/lib/sim-engine.ts` with Vensim time semantics (`INITIAL TIME`, `FINAL TIME`, `TIME STEP`, `SAVEPER`). Flow equations are evaluated against the current stock and variable values at every time step, then the connected rates are integrated into the next stock level. Level-based functions (`DELAY1`, `DELAY3`, `DELAY FIXED`, `SMOOTH`) keep per-call-site state advanced with the same Euler step; see `docs/sfd-functions.md` for the exact semantics. The Flow tool stores a rate connection directly on the stock/cloud edge, while legacy standalone flow nodes remain readable. Causal arrows that do not represent a flow connection remain available to formulas but do not change stock accounting. The local runner reports missing or invalid equations, circular dependencies, invalid time settings, non-finite results and undefined division as `SimulationIssue`s tied to element IDs instead of fabricating a trend. `src/lib/simulation-runs.ts` labels each run (base, parameter, delay), records revision and timestamp, and computes the summary metrics (final, min, max, peak time, overshoot, oscillation) that the overlay chart and the run export read. The frozen `inventory-v1` task lives in `src/lib/inventory-task-model.ts`. Polarity is a displayed annotation for causal arrows; direct stock–flow and cloud–flow links use direction for physical accounting, matching Vensim’s distinction.
 
-## Integrated AI support
-
-The assistant is built but hidden: `ASSISTANT_FEATURE_ENABLED` in `src/lib/product-features.ts` is `false`, which hides the panel and disables `/api/intervention`. All authorised users become eligible when it is released; the admin global pause and project permissions still apply.
+## Model feedback
 
 ```mermaid
-flowchart TD
-    Event[Explicit help request or simulation]
-    Context[Structured project context<br/>graph + revision + task state]
-    History[Chat history<br/>newest 6 turns]
-    Prompt[One system prompt<br/>+ model JSON]
-    Phrase[Server-side chat<br/>OpenAI, Gemini or Ollama]
-    Leak[Thin leak check]
-    Focus[Validated node/link highlights]
-    Trace[Local guide trace]
-
-    Event --> Context --> Prompt
-    History --> Prompt
-    Prompt --> Phrase --> Leak
-    Leak --> UI[Guide thread]
-    Leak --> Focus
-    Leak --> Trace
+flowchart LR
+    Model[Live nodes and edges] --> Diagnose[diagnoseModel<br/>src/lib/model-diagnostics.ts]
+    Diagnose --> Issues[Issues panel<br/>click to select and outline]
+    Diagnose --> Inline[Inspector equation and unit messages]
+    Run[Simulation run] --> SimIssues[SimulationIssue list<br/>tied to element IDs]
+    SimIssues --> Results[Results dialog errors and notes]
 ```
 
-The MVP guide has no policy layer. `src/lib/guide-prompt.ts` builds `[system, ...history, user]`: one fixed system prompt (one useful step per reply, never the complete model or exact equation, JSON reply with highlight IDs) followed by the newest six chat turns and a user message carrying the question plus the model as JSON. The JSON omits absent fields and empty lists and carries at most the top three diagnostics, because prompt-reading time dominates a local model's latency; Ollama requests use `keep_alive: "30m"` so the weights stay loaded between turns. Diagnostics are computed by `src/lib/model-diagnostics.ts` as structured, ID-bearing entries, recomputed on every request with the server-only task-key checks from `src/lib/task-keys/`, and included in that JSON so the model reads facts rather than inferring them.
+Kelger gives modelling feedback without an AI layer. `src/lib/model-diagnostics.ts` returns structured, ID-bearing diagnostics (missing initial values, invalid or missing equations, unknown references, unsigned causal links, disconnected elements, algebraic cycles, unit mismatches, shadow-variable problems). The Issues panel lists them and outlines the affected elements on the canvas; equation and unit problems also show under the matching inspector fields. Simulation problems come from the engine as `SimulationIssue`s and appear in the results dialog.
 
-`/api/intervention` validates and bounds the request (`src/lib/guide.ts`), calls the provider through `src/lib/ai-provider.ts` (Ollama `/api/chat`, OpenAI `/chat/completions`, or Gemini `models/{model}:generateContent` — the same message array and JSON-schema output; for Gemini the system prompt becomes `systemInstruction`, assistant turns become the `model` role, `additionalProperties` is stripped from the schema, and `thinkingConfig.thinkingLevel` defaults to `minimal` so replies take seconds rather than a minute), parses the reply, runs `src/lib/guide-leak.ts` (written-out equation, step list, task-key link or equation shape), and filters highlight IDs against the submitted model. A leak or a provider failure returns the neutral `AI_UNAVAILABLE` error with a failure stage for the trace; there is no retry and no hidden rule-based learner message. The response records which provider and model produced the text.
-
-Providers with function calling (Gemini) receive a `highlight_elements` tool and return the message, highlight IDs and a short reason through one tool call (`src/lib/guide-tools.ts`, `src/lib/guide-phrase.ts`); OpenAI and Ollama return the same fields as JSON. The fixed prompt is versioned by `GUIDE_PROMPT_VERSION` in `src/lib/guidance-trace.ts`.
+The integrated AI guide (chat panel, `/api/intervention`, OpenAI/Gemini/Ollama providers, leak check, canvas halos and the admin global pause) was removed in November 2026. The `studio_assistance_*` tables and RPCs and historical `guide_request` research events remain in the database for compatibility; a reviewed retirement migration is proposed in [`docs/proposed-migrations/retire-ai-assistance.sql`](./proposed-migrations/retire-ai-assistance.sql) and has not been applied.
 
 Legacy condition values (`no_ai`, `external_ai`, `integrated_ai`) are retained only for storage and export compatibility; they no longer route access or define study groups.

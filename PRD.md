@@ -13,15 +13,13 @@ Build and evaluate a dependable browser-based tool for creating causal-loop diag
 
 This revision supersedes the three-group AI-access comparison. There are no control, external-AI, or integrated-AI participant groups, no random condition assignment, and no learning-gain hypotheses or pre/post learning tests in the current scope.
 
-All authorised users have the same assistant eligibility by default. Assistant availability is a product-wide release/operations setting, not a research treatment. The assistant remains temporarily hidden and its endpoint disabled through `ASSISTANT_FEATURE_ENABLED = false` in `src/lib/product-features.ts`. Keep the implementation and saved chats; do not re-enable it without an explicit release request. When released, the admin can pause it globally for budget or availability reasons.
+Kelger has no AI assistant. The integrated AI guide, which had been built but kept hidden, was removed from the product in November 2026 (UI, `/api/intervention`, providers and the admin global pause). Every participant uses the same modelling tool; feedback comes from deterministic diagnostics and simulation issues.
 
 The proposal, recruitment details, instruments and analysis plan require supervisor approval. Do not treat this draft as consent to collect additional personal data or as an approved experiment.
 
 ## 2. Draft research question and motivation
 
 > How usable and satisfactory is Kelger for creating, editing and simulating systems models, and where do users encounter friction?
-
-When the assistant is enabled for everyone, the evaluation may also examine whether its responses are understandable, relevant and useful within the workflow. This is a usability question, not a causal claim about learning improvement or AI superiority.
 
 Motivation: modelling combines spatial editing, equations, simulation controls and interpretation of results. A reliable engine and understandable interface are necessary before evaluating the experience. Identify confusing controls, errors, recovery problems and unnecessary effort, then prioritise fixes.
 
@@ -30,10 +28,9 @@ Motivation: modelling combines spatial editing, equations, simulation controls a
 - A small formative usability pilot, provisionally about five participants and two iterative rounds.
 - Everyone uses the same released feature set within each round. No AI-access groups or separate-window ChatGPT condition.
 - Use a consistent task script covering account access, project creation, diagram editing, equation entry, simulation, comparison and saving/reopening.
-- Include assistant tasks only when it is actually available; record its release state and model/provider for each round.
 - Observe task completion and breakdowns, collect task time and brief ease-of-use feedback, then conduct a short interview. A standard usability questionnaire may be proposed, but the exact instrument and scoring must be approved before implementation.
 - Fix prioritised issues between rounds. Record build, task and protocol versions and whether participants return.
-- Repeated participants bring familiarity effects. Do not interpret a faster second round as proof that the UI or assistant caused an improvement.
+- Repeated participants bring familiarity effects. Do not interpret a faster second round as proof that the UI caused an improvement.
 - Hold collaboration arrangements constant, or document explicitly which collaboration workflow is being tested.
 
 No participant-level or round-level data collection is automatically enabled by this PRD.
@@ -45,7 +42,6 @@ Proposed UX measures:
 - Task completion: completed, completed with help, or not completed, using predefined criteria.
 - Task time, recoverable errors, requests for help, and observed points of confusion.
 - Ease of use, perceived effort, satisfaction and confidence in the interface.
-- Assistant clarity/relevance/usefulness when available, separate from correctness checks.
 - Qualitative issues: affected workflow, severity, frequency, evidence and proposed fix.
 
 Report sample sizes, missing responses, descriptive results and recurring themes. Project counts are not participant counts; multiple projects from one person are not independent users. Telemetry is contextual evidence, not a usability score or proof of learning.
@@ -67,7 +63,7 @@ Admin access remains enforced by the database-backed admin identity and server r
 - Add, move, edit and delete efficiently; batch grouped moves/deletes and preserve undo/reconciliation behavior.
 - Flow connections have editable names, rate equations and units. Stocks have initial values and units.
 - Keep the canvas primary; preserve pan/zoom and use the visible viewport when placing nodes.
-- Use structured diagnostics with codes, severity and node/link IDs. The Issues panel is available to everyone, independently of assistant availability.
+- Use structured diagnostics with codes, severity and node/link IDs. The Issues panel is available to everyone.
 - Provide helpful inline errors and accessible shadcn controls, not native browser validation popups.
 - Save projects privately by default, preserve creator information, and support reopening and authorised realtime collaboration.
 
@@ -85,19 +81,13 @@ Simulation correctness is a prerequisite for UX testing, not something to trade 
 - Keep the `inventory-v1` fixture and its equations stable. Changes require a new task/model version; they are not implied by the research pivot.
 - Retain and extend existing graph and simulation tests.
 
-## 8. Assistant contract
+## 8. AI assistance (removed)
 
-The assistant is retained, temporarily hidden, and eventually shared by all users. No per-user or per-project AI treatment selection.
+The integrated AI guide is out of scope and has been removed from the code. Do not add an LLM feature without an explicit request, a revised PRD and an approved data-handling plan.
 
-- The browser sends the question, bounded chat context, model JSON and simulation summaries to server-only `/api/intervention`.
-- Server-side diagnostics and target validation ground replies. Keep task keys server-only.
-- Keep the existing prompt, tool/JSON response format, leak check and neutral unavailable response unless a separate request changes them. A UX study does not silently authorise answer-key disclosure or model editing.
-- The assistant can explain and highlight; it never silently edits the model. Any future model-changing suggestion requires explicit acceptance.
-- Keep provider credentials server-only. Planned Gemini 3.6 Flash through OpenRouter is a configuration/integration decision, not a claim that it is deployed.
-- Preserve full local IndexedDB history, history search, message deletion and clear-chat confirmation.
-- Working context uses a 16,000 estimated-token app budget; compact at 80% or the turn-count safeguard, preserve six recent turns, and never delete originals merely because context is compacted.
-- Display “Optimizing the conversation” with accessible shimmer during compaction. Enter sends; Shift+Enter creates a newline.
-- Hiding, pausing or releasing the assistant must not erase existing conversations.
+- Historical data stays readable: `guide_request` research events, the `studio_assistance_*` tables and RPCs, and legacy condition values remain in the database for export compatibility.
+- Retiring those database objects is a separate, reviewed migration (`docs/proposed-migrations/retire-ai-assistance.sql`), not yet applied.
+- Chats previously saved in a browser's local storage are no longer read or shown; the app does not delete them.
 
 ## 9. Admin and analytics implementation boundary
 
@@ -108,10 +98,9 @@ The current admin UI must:
 - Remove study-group selectors and assessed learning-score forms.
 - Show a single operational totals column, not three condition columns.
 - Show project creator, creation date, access, latest editor and recent activity. Do not show task versions, recording status, or saved-edit totals in the admin interface.
-- Do not expose assistant-access controls in the admin console for this pilot.
 - Show UX survey/task-evaluation collection as not yet implemented, pending the approved protocol.
 
-Compatibility: existing `no_ai`, `external_ai` and `integrated_ai` values may remain in historical storage, migrations and exports. They are retired group labels, not current entitlements. The existing assistant wire/storage value `integrated_ai` is used uniformly for current sessions. Old assignments must not restrict access when the assistant is released.
+Compatibility: existing `no_ai`, `external_ai` and `integrated_ai` values may remain in historical storage, migrations and exports. They are retired group labels, not current entitlements. They decide nothing in the current product.
 
 The current aggregate RPC still has the legacy name `studio_compare_groups`. The UX view pools only additive operational counts and omits learning measures and group-level distinct-owner counts. Historical activity must be labelled; it is not automatically round-specific UX evidence. Do not rewrite old records, migrate old scores into survey results, or claim that a backend schema migration has occurred.
 
@@ -129,23 +118,22 @@ The current aggregate RPC still has the legacy name `studio_compare_groups`. The
 ## 11. Responsibilities and approval sequence
 
 - Gerald: fix simulation logic and implement the agreed simulation-related requests.
-- UI owner: improve interface/workflows alongside logic fixes; keep assistant hidden until release is explicitly approved.
+- UI owner: improve interface/workflows alongside logic fixes.
 - Elkan: draft the research question, motivation, methodology and budget, and identify features/data needed for the UX evaluation.
 - Gerald and the UI owner review the proposal, then send it to Prof Nav.
 - Continue the interim report after approval. Document changes to the protocol/build between pilot rounds.
 
 ## 12. Budget and open decisions
 
-Provisionally budget US$10 for assistant usage for five participants across two rounds; this is a planning allowance, not a guaranteed charge. Recheck current provider pricing and measure actual token use before testing. Hosting, database, taxes/credit fees and participant compensation are separate.
+No AI provider budget is needed now that the assistant has been removed. Hosting, database, taxes/credit fees and participant compensation are budgeted separately.
 
-Still to approve: final research question, task script, participant number, returning/new participants, session duration, questionnaire, observation rubric, assistant release date/configuration, consent/retention and round-level data schema.
+Still to approve: final research question, task script, participant number, returning/new participants, session duration, questionnaire, observation rubric, consent/retention and round-level data schema.
 
 ## 13. Acceptance checks
 
 - No current admin group assignment or learning-score comparison is visible.
-- All users resolve to the same assistant eligibility even if legacy records say otherwise.
-- Assistant stays hidden and requests blocked while the release switch is off; project permissions and global pause remain enforced when enabled.
-- Diagnostics and simulations work without assistant access.
-- No historical outcomes or chat records are deleted by the pivot.
+- The Studio shows no assistant, chat panel or AI highlight, and the app exposes no AI route.
+- Diagnostics and simulations work for every user.
+- No historical outcomes or database records are deleted by the pivot or by removing the assistant.
 - UX metrics distinguish measured data, historical activity and not-yet-collected responses.
 - Typecheck, lint, relevant tests and build pass; server/live behavior not tested is explicitly reported.

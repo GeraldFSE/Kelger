@@ -127,7 +127,8 @@ registers and verifies the requested email. Platform login is not an app account
 Withdrawn consent stops new events and excludes the project's assessed scores
 from current comparisons; already-consented process events are retained and
 still counted. Simulation errors are client-reported process data, not verified
-assessment results. Guide requests count attempts, including provider failures.
+assessment results. Historical guide requests counted attempts, including provider
+failures; the AI guide was removed in November 2026, so no new ones are recorded.
 Do not enable research recording until the approved consent/protocol supports it.
 
 ## Verification performed
@@ -184,9 +185,8 @@ Deployed to InsForge hosting (Vercel-backed) with
 `npx -y @insforge/cli deployments deploy .` from the repo root:
 **https://kelger-backup.insforge.site** (custom slug set 2026-11-13; the default `https://f6xawdxq.insforge.site` still works) — deployment `a6d317e3`, commit `f7cc2d8`.
 Persistent deployment env vars are `NEXT_PUBLIC_INSFORGE_URL` and
-`NEXT_PUBLIC_INSFORGE_ANON_KEY` (project `kelger`); no AI provider keys are
-set, so the guide route has no provider until `ASSISTANT_FEATURE_ENABLED` is
-released and a key is added with `deployments env set`. Checked live: `/`
+`NEXT_PUBLIC_INSFORGE_ANON_KEY` (project `kelger`); the app needs no AI
+provider keys (the AI guide was removed in November 2026). Checked live: `/`
 renders, `/studio` redirects to `/sign-in`, and the sign-in form is backed by
 InsForge (no "backend not configured" notice). Signed-in flows were not
 exercised against production.
