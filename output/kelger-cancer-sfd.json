@@ -1,0 +1,519 @@
+{
+  "format": "utc2704-session",
+  "version": 1,
+  "sessionId": "cancer-sfd-kelger",
+  "title": "Cancer SFD — Kelger",
+  "exportedAt": "2026-11-05T05:26:54.470Z",
+  "nodes": [
+    {
+      "x": 2000,
+      "y": 1696,
+      "id": "birth_factor",
+      "kind": "variable",
+      "label": "Birth Factor",
+      "units": "1/Year",
+      "detail": "",
+      "equation": "0.00753",
+      "value": "0.00753"
+    },
+    {
+      "x": 2496,
+      "y": 2064,
+      "id": "cancer_incidence_fraction",
+      "kind": "variable",
+      "label": "Cancer Incidence Fraction",
+      "units": "1/Year",
+      "value": "WITH LOOKUP(Time/onset_duration, ([(0,0)-(30,0.03)],(0,0.002), (15,0.03), (30,0.03)))",
+      "detail": "",
+      "equation": "WITH LOOKUP(Time/onset_duration, ([(0,0)-(30,0.03)],(0,0.002), (15,0.03), (30,0.03)))"
+    },
+    {
+      "x": 2240,
+      "y": 1616,
+      "id": "cloud_natural_mortality_sink",
+      "kind": "cloud",
+      "label": "Cloud",
+      "detail": "Model boundary."
+    },
+    {
+      "x": 2768,
+      "y": 2144,
+      "id": "cloud_primary_cancer_death_sink",
+      "kind": "cloud",
+      "label": "Cloud",
+      "detail": "Model boundary."
+    },
+    {
+      "x": 1904,
+      "y": 1856,
+      "id": "cloud_birth_source",
+      "kind": "cloud",
+      "label": "Cloud",
+      "detail": "Model boundary."
+    },
+    {
+      "x": 3296,
+      "y": 1616,
+      "id": "cloud_tertiary_cancer_death_sink",
+      "kind": "cloud",
+      "label": "Cloud",
+      "detail": "Model boundary."
+    },
+    {
+      "x": 2640,
+      "y": 1200,
+      "id": "cloud_healthcare_cost_source",
+      "kind": "cloud",
+      "label": "Cloud",
+      "detail": "Model boundary."
+    },
+    {
+      "x": 2240,
+      "y": 1856,
+      "id": "healthy_population",
+      "kind": "stock",
+      "label": "Healthy Population",
+      "units": "People",
+      "value": "3945920",
+      "detail": "",
+      "equation": "births + recovery - cancer_onset - natural_mortality_rate",
+      "initialValue": 3945920
+    },
+    {
+      "x": 2784,
+      "y": 1936,
+      "id": "loop_b5",
+      "kind": "loop",
+      "label": "B5",
+      "detail": "",
+      "loopSize": 40,
+      "loopDirection": "clockwise"
+    },
+    {
+      "x": 2944,
+      "y": 1808,
+      "id": "loop_b4",
+      "kind": "loop",
+      "label": "B4",
+      "detail": "",
+      "loopSize": 45,
+      "loopDirection": "counterclockwise"
+    },
+    {
+      "x": 3328,
+      "y": 1776,
+      "id": "loop_b6",
+      "kind": "loop",
+      "label": "B6",
+      "detail": "",
+      "loopSize": 45,
+      "loopDirection": "counterclockwise"
+    },
+    {
+      "x": 2384,
+      "y": 1920,
+      "id": "loop_b1",
+      "kind": "loop",
+      "label": "B1",
+      "detail": "",
+      "loopSize": 45,
+      "loopDirection": "counterclockwise"
+    },
+    {
+      "x": 2288,
+      "y": 1776,
+      "id": "loop_b2",
+      "kind": "loop",
+      "label": "B2",
+      "detail": "",
+      "loopSize": 40,
+      "loopDirection": "counterclockwise"
+    },
+    {
+      "x": 2576,
+      "y": 1824,
+      "id": "loop_b3",
+      "kind": "loop",
+      "label": "B3",
+      "detail": "",
+      "loopSize": 40,
+      "loopDirection": "counterclockwise"
+    },
+    {
+      "x": 2112,
+      "y": 1904,
+      "id": "loop_r1",
+      "kind": "loop",
+      "label": "R1",
+      "detail": "",
+      "loopSize": 45,
+      "loopDirection": "clockwise"
+    },
+    {
+      "x": 2384,
+      "y": 1536,
+      "id": "natural_mortality_factor",
+      "kind": "variable",
+      "label": "Natural Mortality Factor",
+      "units": "1/Year",
+      "detail": "",
+      "equation": "0.0045",
+      "value": "0.0045"
+    },
+    {
+      "x": 2768,
+      "y": 1856,
+      "id": "primary_cancer_population",
+      "kind": "stock",
+      "label": "Primary Cancer Population",
+      "units": "People",
+      "value": "28158",
+      "detail": "",
+      "equation": "cancer_onset - cancer_progression - primary_cancer_deaths - recovery",
+      "initialValue": 28158
+    },
+    {
+      "x": 2576,
+      "y": 1680,
+      "id": "recovery_factor",
+      "kind": "variable",
+      "label": "Recovery Factor",
+      "units": "1/Year",
+      "detail": "",
+      "equation": "0.15",
+      "value": "0.15"
+    },
+    {
+      "x": 3296,
+      "y": 1856,
+      "id": "tertiary_cancer_population",
+      "kind": "stock",
+      "label": "Tertiary Cancer Population",
+      "units": "People",
+      "value": "20000",
+      "detail": "",
+      "equation": "cancer_progression - tertiary_cancer_deaths",
+      "initialValue": 20000
+    },
+    {
+      "x": 2640,
+      "y": 1520,
+      "id": "cumulative_healthcare_cost",
+      "kind": "stock",
+      "label": "Cumulative Healthcare Cost",
+      "value": "0",
+      "detail": "",
+      "equation": "annual_healthcare_cost",
+      "initialValue": 0,
+      "units": "Dollar"
+    },
+    {
+      "x": 2240,
+      "y": 2144,
+      "id": "time_shadow",
+      "kind": "shadow",
+      "label": "Time",
+      "detail": "",
+      "shadowOf": "__time__"
+    },
+    {
+      "x": 3472,
+      "y": 1552,
+      "id": "tertiary_cancer_mortality_factor",
+      "kind": "variable",
+      "label": "Tertiary Cancer Mortality Factor",
+      "units": "1/Year",
+      "value": "0.2",
+      "detail": "",
+      "equation": "0.2"
+    },
+    {
+      "x": 2976,
+      "y": 1648,
+      "id": "progression_duration",
+      "kind": "variable",
+      "label": "Progression duration",
+      "units": "Year",
+      "value": "2",
+      "detail": "",
+      "equation": "2"
+    },
+    {
+      "x": 3056,
+      "y": 1296,
+      "id": "treatment_cost_per_patient",
+      "kind": "variable",
+      "label": "Treatment cost per patient",
+      "units": "Dollar/(People*Year)",
+      "value": "10000",
+      "detail": "",
+      "equation": "10000"
+    },
+    {
+      "x": 2544,
+      "y": 2224,
+      "id": "onset_duration",
+      "kind": "variable",
+      "label": "Onset duration",
+      "units": "Year",
+      "value": "1",
+      "detail": "",
+      "equation": "1"
+    },
+    {
+      "x": 3168,
+      "y": 1504,
+      "id": "progression_fraction",
+      "kind": "variable",
+      "label": "Progression fraction",
+      "units": "dmnl",
+      "value": "0.075",
+      "detail": "",
+      "equation": "0.075"
+    },
+    {
+      "x": 2944,
+      "y": 2192,
+      "id": "primary_mortality_factor",
+      "kind": "variable",
+      "label": "Primary mortality factor",
+      "units": "1/Year",
+      "value": "0.0045",
+      "detail": "",
+      "equation": "0.0045"
+    }
+  ],
+  "edges": [
+    {
+      "id": "causal_birth_factor_to_births",
+      "to": "births",
+      "from": "birth_factor",
+      "kind": "causal",
+      "curve": -24,
+      "polarity": "+"
+    },
+    {
+      "id": "causal_healthy_population_to_births",
+      "to": "births",
+      "from": "healthy_population",
+      "kind": "causal",
+      "curve": -225,
+      "polarity": "+"
+    },
+    {
+      "id": "causal_recovery_factor_to_recovery",
+      "to": "recovery",
+      "from": "recovery_factor",
+      "kind": "causal",
+      "curve": 23,
+      "polarity": "+"
+    },
+    {
+      "id": "causal_natural_mortality_factor_to_natural_mortality_rate",
+      "to": "natural_mortality_rate",
+      "from": "natural_mortality_factor",
+      "kind": "causal",
+      "curve": -101,
+      "polarity": "+"
+    },
+    {
+      "id": "causal_healthy_population_to_natural_mortality_rate",
+      "to": "natural_mortality_rate",
+      "from": "healthy_population",
+      "kind": "causal",
+      "curve": 186,
+      "polarity": "+"
+    },
+    {
+      "id": "causal_cancer_incidence_fraction_to_cancer_onset",
+      "to": "cancer_onset",
+      "from": "cancer_incidence_fraction",
+      "kind": "causal",
+      "polarity": "+"
+    },
+    {
+      "id": "causal_healthy_population_to_cancer_onset",
+      "to": "cancer_onset",
+      "from": "healthy_population",
+      "kind": "causal",
+      "curve": 242,
+      "polarity": "+"
+    },
+    {
+      "id": "causal_time_shadow_to_cancer_incidence_fraction",
+      "to": "cancer_incidence_fraction",
+      "from": "time_shadow",
+      "kind": "causal",
+      "polarity": "+"
+    },
+    {
+      "id": "births",
+      "to": "healthy_population",
+      "from": "cloud_birth_source",
+      "kind": "flow",
+      "label": "Births",
+      "units": "People/Year",
+      "equation": "birth_factor * healthy_population"
+    },
+    {
+      "id": "cancer_onset",
+      "to": "primary_cancer_population",
+      "from": "healthy_population",
+      "kind": "flow",
+      "label": "Cancer Onset",
+      "units": "People/Year",
+      "equation": "cancer_incidence_fraction * healthy_population"
+    },
+    {
+      "id": "annual_healthcare_cost",
+      "to": "cumulative_healthcare_cost",
+      "from": "cloud_healthcare_cost_source",
+      "kind": "flow",
+      "label": "Annual Healthcare cost",
+      "units": "Dollar/Year",
+      "equation": "treatment_cost_per_patient * (primary_cancer_population + tertiary_cancer_population)"
+    },
+    {
+      "id": "natural_mortality_rate",
+      "to": "cloud_natural_mortality_sink",
+      "from": "healthy_population",
+      "kind": "flow",
+      "label": "Natural Mortality Rate",
+      "units": "People/Year",
+      "equation": "natural_mortality_factor * healthy_population"
+    },
+    {
+      "id": "primary_cancer_deaths",
+      "to": "cloud_primary_cancer_death_sink",
+      "from": "primary_cancer_population",
+      "kind": "flow",
+      "label": "Primary Cancer deaths",
+      "units": "People/Year",
+      "equation": "primary_cancer_population * primary_mortality_factor"
+    },
+    {
+      "id": "causal_primary_cancer_population_to_annual_healthcare_cost",
+      "to": "annual_healthcare_cost",
+      "from": "primary_cancer_population",
+      "curve": 255,
+      "polarity": "+",
+      "kind": "causal"
+    },
+    {
+      "id": "causal_primary_cancer_population_to_primary_cancer_deaths",
+      "to": "primary_cancer_deaths",
+      "from": "primary_cancer_population",
+      "curve": -96,
+      "polarity": "+",
+      "kind": "causal"
+    },
+    {
+      "id": "causal_primary_cancer_population_to_cancer_progression",
+      "to": "cancer_progression",
+      "from": "primary_cancer_population",
+      "curve": -190,
+      "polarity": "+",
+      "kind": "causal"
+    },
+    {
+      "id": "causal_primary_cancer_population_to_recovery",
+      "to": "recovery",
+      "from": "primary_cancer_population",
+      "curve": 115,
+      "polarity": "+",
+      "kind": "causal"
+    },
+    {
+      "id": "cancer_progression",
+      "to": "tertiary_cancer_population",
+      "from": "primary_cancer_population",
+      "kind": "flow",
+      "label": "Cancer Progression",
+      "units": "People/Year",
+      "equation": "progression_fraction * primary_cancer_population / progression_duration"
+    },
+    {
+      "id": "recovery",
+      "to": "healthy_population",
+      "from": "primary_cancer_population",
+      "kind": "flow",
+      "label": "Recovery",
+      "units": "People/Year",
+      "equation": "primary_cancer_population * recovery_factor"
+    },
+    {
+      "id": "tertiary_cancer_deaths",
+      "to": "cloud_tertiary_cancer_death_sink",
+      "from": "tertiary_cancer_population",
+      "kind": "flow",
+      "label": "Tertiary Cancer deaths",
+      "units": "People/Year",
+      "equation": "tertiary_cancer_population * tertiary_cancer_mortality_factor"
+    },
+    {
+      "id": "causal_tertiary_cancer_population_to_annual_healthcare_cost",
+      "to": "annual_healthcare_cost",
+      "from": "tertiary_cancer_population",
+      "curve": 212,
+      "polarity": "+",
+      "kind": "causal"
+    },
+    {
+      "id": "causal_tertiary_cancer_population_to_tertiary_cancer_deaths",
+      "to": "tertiary_cancer_deaths",
+      "from": "tertiary_cancer_population",
+      "curve": 190,
+      "polarity": "+",
+      "kind": "causal"
+    },
+    {
+      "id": "causal_tertiary_cancer_mortality_factor_to_tertiary_cancer_deaths",
+      "to": "tertiary_cancer_deaths",
+      "from": "tertiary_cancer_mortality_factor",
+      "polarity": "+",
+      "kind": "causal"
+    },
+    {
+      "id": "causal_progression_duration_to_cancer_progression",
+      "to": "cancer_progression",
+      "from": "progression_duration",
+      "kind": "causal",
+      "polarity": "-"
+    },
+    {
+      "id": "causal_treatment_cost_per_patient_to_annual_healthcare_cost",
+      "to": "annual_healthcare_cost",
+      "from": "treatment_cost_per_patient",
+      "polarity": "+",
+      "kind": "causal"
+    },
+    {
+      "id": "causal_onset_duration_to_cancer_incidence_fraction",
+      "to": "cancer_incidence_fraction",
+      "from": "onset_duration",
+      "polarity": "-",
+      "kind": "causal"
+    },
+    {
+      "id": "causal_progression_fraction_to_cancer_progression",
+      "to": "cancer_progression",
+      "from": "progression_fraction",
+      "polarity": "+",
+      "kind": "causal"
+    },
+    {
+      "id": "causal_primary_mortality_factor_to_primary_cancer_deaths",
+      "to": "primary_cancer_deaths",
+      "from": "primary_mortality_factor",
+      "curve": 47,
+      "polarity": "+",
+      "kind": "causal"
+    }
+  ],
+  "modelSettings": {
+    "timeUnit": "year",
+    "initialTime": 0,
+    "finalTime": 30,
+    "timeStep": 0.0625
+  }
+}
