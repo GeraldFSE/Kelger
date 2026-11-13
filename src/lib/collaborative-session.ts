@@ -39,17 +39,6 @@ export type Collaborator = {
   isSelf?: boolean;
 };
 
-/** Payload-free summary of an accepted operation, for guide context and traces. */
-export type RecentChange = {
-  operationType: ModelOperationType;
-  kind: ModelOperationKind;
-  revision: number;
-  occurredAt: string;
-  nodeIds: string[];
-  linkIds: string[];
-  bySelf: boolean;
-};
-
 export type RemoteCursor = {
   x: number;
   y: number;
@@ -258,29 +247,7 @@ function createOperation<T extends Omit<SessionOperation, "operationType" | "sch
 }
 
 const SAVE_DEBOUNCE_MS = 5000;
-const MAX_RECENT_CHANGES = 10;
 
-function summarizeOperation(operation: SessionOperation, bySelf: boolean): RecentChange {
-  const nodeIds = new Set<string>();
-  const linkIds = new Set<string>();
-  if (operation.node) nodeIds.add(operation.node.id);
-  if (operation.nodeId) nodeIds.add(operation.nodeId);
-  for (const id of operation.nodeIds ?? []) nodeIds.add(id);
-  for (const id of Object.keys(operation.parameterValues ?? {})) nodeIds.add(id);
-  for (const move of operation.nodePositions ?? []) nodeIds.add(move.nodeId);
-  if (operation.edge) linkIds.add(operation.edge.id);
-  if (operation.edgeId) linkIds.add(operation.edgeId);
-  for (const id of operation.edgeIds ?? []) linkIds.add(id);
-  return {
-    operationType: operation.operationType,
-    kind: operation.kind,
-    revision: operation.revision,
-    occurredAt: operation.timestamp,
-    nodeIds: [...nodeIds].slice(0, 12),
-    linkIds: [...linkIds].slice(0, 12),
-    bySelf,
-  };
-}
 const MAX_HISTORY_ENTRIES = 100;
 
 export function getDefaultSessionTitle(sessionId: string) {
@@ -340,7 +307,6 @@ export function useCollaborativeSession(sessionId: string, cloudProject: CloudPr
   const [title, setTitle] = useState(fallbackSnapshot.title);
   const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
   const [historyState, setHistoryState] = useState({ canUndo: false, canRedo: false });
-  const [recentChanges, setRecentChanges] = useState<RecentChange[]>([]);
   const [cloudError, setCloudError] = useState("");
   const [cloudSaving, setCloudSaving] = useState(false);
   const cloudFailed = useRef(false);
@@ -378,15 +344,10 @@ export function useCollaborativeSession(sessionId: string, cloudProject: CloudPr
     },
   }), [sessionId, storageKey]);
 
-  const noteOperation = useCallback((operation: SessionOperation, bySelf: boolean) => {
-    setRecentChanges((current) => [...current, summarizeOperation(operation, bySelf)].slice(-MAX_RECENT_CHANGES));
-  }, [setRecentChanges]);
-
   const publishOperation = useCallback((operation: SessionOperation) => {
     if (!cloudProject.canEdit || cloudFailed.current) return;
-    noteOperation(operation, true);
     saveBuffer.enqueue(operation);
-  }, [cloudProject, noteOperation, saveBuffer]);
+  }, [cloudProject, saveBuffer]);
 
   useEffect(() => {
     const preserveDraft = () => {
@@ -1267,7 +1228,6 @@ export function useCollaborativeSession(sessionId: string, cloudProject: CloudPr
     title,
     canUndo: historyState.canUndo,
     canRedo: historyState.canRedo,
-    recentChanges,
     members,
     cursors,
     remoteSelections,

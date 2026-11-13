@@ -10,8 +10,6 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "verify:backend": "node scripts/verify-estimation-backend.mjs",
-    "eval": "GUIDE_EVAL=1 vitest run evals/ --reporter=verbose",
-    "eval:dry": "GUIDE_EVAL=1 GUIDE_EVAL_DRY=1 vitest run evals/ --reporter=verbose",
     "test:coverage": "vitest run --coverage --coverage.include=src/lib --coverage.reporter=text-summary --coverage.reporter=text --coverage.reportOnFailure"
   },
   "dependencies": {

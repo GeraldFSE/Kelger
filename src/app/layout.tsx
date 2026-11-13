@@ -27,7 +27,7 @@ const utility = IBM_Plex_Mono({
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.SITE_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "http://localhost:3000")),
   title: "Kelger | Systems Thinking",
-  description: "A research prototype investigating when and how AI should support Systems Dynamics modelling.",
+  description: "A research prototype for studying how people build causal loop and stock-and-flow models.",
   robots: { index: false, follow: false },
   openGraph: {
     type: "website",

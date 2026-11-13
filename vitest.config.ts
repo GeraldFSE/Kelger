@@ -10,6 +10,6 @@ export default defineConfig({
   test: {
     environment: "node",
     // Component and hook tests (*.test.tsx) opt into jsdom with a `@vitest-environment jsdom` comment.
-    include: ["src/**/*.test.ts", "src/**/*.test.tsx", "evals/**/*.test.ts"],
+    include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
   },
 });

@@ -4,7 +4,7 @@ import { getInsForgeBrowserClient } from "@/lib/insforge-browser";
 import { acquireRealtimeChannel, isRealtimeChannelMessage } from "@/lib/realtime-channel";
 import type { PreviewNode, PreviewEdge, ProjectPreview } from "@/lib/project-preview";
 
-/** Bounded thumbnail reads: no equations, chat, or full model documents. RLS applies. */
+/** Bounded thumbnail reads: no equations or full model documents. RLS applies. */
 export async function loadProjectPreview(id: string): Promise<ProjectPreview> {
   const db = cloudClient().database;
   const [nodes, edges] = await Promise.all([
@@ -115,7 +115,7 @@ async function listViewedSharedProjects(viewedIds: string[]) {
   // Explicitly recheck the privacy field so stale local history never shows a project made private later.
   return orderViewedSharedProjects(ids, data as ProjectRow[]);
 }
-export async function recordStudyEvent(id: string, kind: "simulation" | "guide_request", errors?: number) {
+export async function recordStudyEvent(id: string, kind: "simulation", errors?: number) {
   return cloudRpc<void>("studio_record_event", { event_id: crypto.randomUUID(), project_id: id, kind, errors: errors ?? null });
 }
 

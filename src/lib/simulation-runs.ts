@@ -6,8 +6,8 @@ export const SIMULATION_VERSION = "euler-v2" as const;
 /**
  * Labelled, comparable simulation runs. A run is one `SimulationResult` plus
  * the metadata the PRD asks for (what changed, model revision, timestamp) and
- * summary metrics that the overlay chart, the scoring rubric, and the
- * integrated guide can read without the full series.
+ * summary metrics that the overlay chart and the run export can read
+ * without the full series.
  */
 
 export type SimulationRunKind = "base" | "parameter" | "delay";
@@ -55,7 +55,7 @@ export type SimulationRun = SimulationResult & {
   delay: number;
 };
 
-/** The PRD's `SimulationRunSummary`: what the integrated guide receives about a run. */
+/** The PRD's `SimulationRunSummary`: a run's settings and metrics without its series. */
 export type SimulationRunSummary = {
   simulationVersion: typeof SIMULATION_VERSION;
   settings: SimulationSettings;
@@ -181,7 +181,7 @@ export function createSimulationRun(result: SimulationResult, variation: Simulat
   };
 }
 
-/** The bounded, answer-key-free summary sent to the integrated guide. */
+/** The bounded summary of a run that the run export carries alongside its series. */
 export function toSimulationRunSummary(run: SimulationRun): SimulationRunSummary {
   const stock = run.series.find((series) => series.kind === "stock" && series.id === run.summaryStockId)
     ?? run.series.find((series) => series.kind === "stock");

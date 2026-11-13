@@ -1,7 +1,7 @@
 /**
- * Legacy study-condition values. There are no AI-access groups any more: every
- * user gets the same eligibility. What remains reads assignments that older
- * projects saved in this browser, so exports and saved chats stay compatible.
+ * Legacy study-condition values from the retired three-condition design. There
+ * are no study groups and no AI guide any more. What remains reads assignments
+ * that older projects saved in this browser so their exports stay compatible.
  */
 
 export type StudyCondition = "no_ai" | "external_ai" | "integrated_ai";
@@ -16,8 +16,6 @@ export type StudyAssignment = {
 };
 
 const STUDY_CONFIG_KEY = "utc2704:study-config";
-// Legacy wire value retained for existing chat storage and exports, not a group.
-const DEFAULT_CONDITION: StudyCondition = "integrated_ai";
 export const DEFAULT_TASK_VERSION = "inventory-v1";
 const DEFAULT_TEAM_ID = "pilot-team";
 const CONDITIONS = new Set<StudyCondition>(["no_ai", "external_ai", "integrated_ai"]);
@@ -52,9 +50,4 @@ export function getStudyAssignment(sessionId: string): StudyAssignment | null {
   } catch {
     return null;
   }
-}
-
-/** Every user has the same assistant eligibility; stored assignments no longer change it. */
-export function getStudyCondition(_sessionId: string, _userId?: string): StudyCondition {
-  return DEFAULT_CONDITION;
 }

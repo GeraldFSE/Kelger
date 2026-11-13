@@ -26,7 +26,7 @@ describe("shared realtime channel leases", () => {
     const client = createClient();
     const editor = acquireRealtimeChannel(client, "studio:project-a");
     const projectWatcher = acquireRealtimeChannel(client, "studio:project-a");
-    const assistanceWatcher = acquireRealtimeChannel(client, "kelger:assistance");
+    const otherWatcher = acquireRealtimeChannel(client, "studio:project-b");
 
     await editor.subscribe();
     await projectWatcher.subscribe();
@@ -39,7 +39,7 @@ describe("shared realtime channel leases", () => {
     expect(client.unsubscribe).toHaveBeenCalledWith("studio:project-a");
     expect(client.disconnect).not.toHaveBeenCalled();
 
-    assistanceWatcher.release();
+    otherWatcher.release();
     expect(client.unsubscribe).toHaveBeenCalledTimes(2);
     expect(client.disconnect).toHaveBeenCalledOnce();
   });

@@ -6,10 +6,10 @@ import { missingArrowIssues } from "@/lib/equation-arrows";
 import { resolveShadows, shadowIssues } from "@/lib/shadow-variables";
 
 /**
- * Structured, ID-bearing diagnostics for a model. These feed three surfaces:
- * the Issues panel (click to select and highlight), the intervention policy
- * (target selection for guidance), and the study trace. Every diagnostic names
- * the elements it is about so guidance can be grounded and highlighted.
+ * Structured, ID-bearing diagnostics for a model. They feed the Issues panel
+ * (click to select and highlight) and the inline equation and unit messages in
+ * the inspector. Every diagnostic names the elements it is about so the panel
+ * can select and outline them on the canvas.
  */
 
 /** `info` is a tip (nothing is wrong); it sorts last and never blocks anything. */
@@ -45,8 +45,7 @@ export type DiagnosticCode =
   | "shadow_missing_original"
   | "shadow_has_input"
   | "shadow_unused"
-  | "equation_missing_arrow"
-  | `task:${string}`;
+  | "equation_missing_arrow";
 
 export type Diagnostic = {
   code: DiagnosticCode;
@@ -57,32 +56,6 @@ export type Diagnostic = {
 };
 
 export const MAX_DIAGNOSTICS = 24;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function idList(value: unknown) {
-  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && item.trim().length > 0).slice(0, 8) : [];
-}
-
-/** Accepts untrusted client input and returns only well-formed diagnostics. */
-export function normalizeDiagnostics(value: unknown): Diagnostic[] {
-  if (!Array.isArray(value)) return [];
-  const diagnostics: Diagnostic[] = [];
-  for (const item of value.slice(0, MAX_DIAGNOSTICS)) {
-    if (!isRecord(item) || typeof item.code !== "string" || !item.code.trim() || typeof item.message !== "string" || !item.message.trim()) continue;
-    if (item.severity !== "error" && item.severity !== "warning" && item.severity !== "info") continue;
-    diagnostics.push({
-      code: item.code.slice(0, 60) as DiagnosticCode,
-      severity: item.severity,
-      message: item.message.trim().slice(0, 300),
-      nodeIds: idList(item.nodeIds),
-      linkIds: idList(item.linkIds),
-    });
-  }
-  return diagnostics;
-}
 
 function labelOf(node: GraphNode | undefined, fallback: string) {
   return node?.label.trim() || fallback;
@@ -123,24 +96,20 @@ export function severityRank(severity: DiagnosticSeverity) {
   return severity === "error" ? 0 : severity === "warning" ? 1 : 2;
 }
 
-/** Findings that only say "this is unattached" or "this is unused" are the vaguest starting points for guidance. */
+/** Findings that only say "this is unattached" or "this is unused" are the least specific, so they sort last. */
 const VAGUE_CODES = new Set<DiagnosticCode>(["node_disconnected", "delay_unused", "loop_without_cycle", "flow_node_disconnected", "shadow_unused"]);
 
 /**
- * Within one severity, task-key findings come first (they describe the piece
- * of the assignment that is missing), then specific structural or equation
- * problems, then the vague "not connected / not used" notes. The first entry
- * is the one the guide is told to focus on, so this order shapes guidance.
+ * Within one severity, specific structural or equation problems come first,
+ * then the vague "not connected / not used" notes.
  */
 export function codeRank(code: DiagnosticCode) {
-  if (code.startsWith("task:")) return 0;
-  if (VAGUE_CODES.has(code)) return 2;
-  return 1;
+  return VAGUE_CODES.has(code) ? 1 : 0;
 }
 
 /**
  * The Issues panel's order: every unit issue first (unit errors, then unit notes), then everything else in its
- * existing order. Only the panel uses this; the guide keeps `sortDiagnostics`.
+ * existing order (`diagnoseModel` has already applied `sortDiagnostics`).
  */
 export function issuesPanelOrder(diagnostics: Diagnostic[]) {
   const rank = (diagnostic: Diagnostic) => diagnostic.code !== "units_invalid" ? 2 : diagnostic.severity === "error" ? 0 : 1;

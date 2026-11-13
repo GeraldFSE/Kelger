@@ -59,7 +59,7 @@ describe("createSimulationRun", () => {
     expect(run).toMatchObject({ kind: "parameter", changedVariable: "Delivery delay", value: 1, parameterValue: 1, variantLabel: "Delivery delay = 1" });
   });
 
-  it("produces the PRD summary for the guide without series data or answer keys", () => {
+  it("produces the PRD summary without series data or answer keys", () => {
     const run = createSimulationRun(base, { globalDelay: 2 }, { modelRevision: 3, nodes, runId: "r2", occurredAt: "2026-09-15T00:00:00.000Z" });
     const summary = toSimulationRunSummary(run);
     expect(summary).toEqual({ simulationVersion: SIMULATION_VERSION, settings: run.settings, overshootReference: "final_sample", runId: "r2", kind: "delay", changedVariable: "Delivery delay", value: 2, modelRevision: 3, occurredAt: "2026-09-15T00:00:00.000Z", stock: "Inventory", summaryMetrics: run.summaryMetrics });

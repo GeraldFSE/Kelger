@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { getStudyAssignment, getStudyCondition } from "@/lib/study-environments";
+import { getStudyAssignment } from "@/lib/study-environments";
 
 function memoryStorage() {
   const store = new Map<string, string>();
@@ -17,23 +17,6 @@ const legacyConfig = (assignments: unknown) => window.localStorage.setItem("utc2
 describe("study condition provisioning", () => {
   beforeEach(() => vi.stubGlobal("window", { localStorage: memoryStorage(), dispatchEvent: () => true }));
   afterEach(() => vi.unstubAllGlobals());
-
-  it("gives every user the same assistant eligibility by default", () => {
-    expect(getStudyCondition("project-1", "user-1")).toBe("integrated_ai");
-    expect(getStudyCondition("project-1", "user-2")).toBe("integrated_ai");
-  });
-
-  it("ignores retired project provisions for every user", () => {
-    legacyConfig({ "project-1": { sessionId: "project-1", condition: "no_ai", updatedAt: "2026-09-14T00:00:00.000Z" } });
-    expect(getStudyCondition("project-1", "user-1")).toBe("integrated_ai");
-    legacyConfig({ "project-1": { sessionId: "project-1", condition: "external_ai", updatedAt: "2026-09-14T00:00:00.000Z" } });
-    expect(getStudyCondition("project-1", "user-2")).toBe("integrated_ai");
-  });
-
-  it("does not read legacy user-level assignments", () => {
-    window.localStorage.setItem("utc2704:study-config", JSON.stringify({ userAssignments: { "user-1": { userId: "user-1", condition: "integrated_ai", updatedAt: "2026-09-14T00:00:00.000Z" } } }));
-    expect(getStudyCondition("project-1", "user-1")).toBe("integrated_ai");
-  });
 
   it("still reads an older project's stored assignment for its task version, filling legacy defaults", () => {
     legacyConfig({ "project-1": { sessionId: "project-1", condition: "no_ai", updatedAt: "2026-09-14T00:00:00.000Z" } });

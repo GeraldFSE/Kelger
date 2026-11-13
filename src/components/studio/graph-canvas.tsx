@@ -223,7 +223,7 @@ function SystemNode({ data, selected, positionAbsoluteX, positionAbsoluteY }: No
 
   return (
     <div
-      className={`graph-node graph-node--${graphNode.kind} ${selected ? "is-selected" : ""} ${data.remoteSelections.length ? "is-remote-selected" : ""} ${data.isHighlighted ? "is-ai-highlighted" : ""} ${data.isSimulationActive ? "is-simulation-active" : ""} ${data.isErrorHighlighted ? "is-error-highlighted" : ""}`}
+      className={`graph-node graph-node--${graphNode.kind} ${selected ? "is-selected" : ""} ${data.remoteSelections.length ? "is-remote-selected" : ""} ${data.isHighlighted ? "is-highlighted" : ""} ${data.isSimulationActive ? "is-simulation-active" : ""} ${data.isErrorHighlighted ? "is-error-highlighted" : ""}`}
       style={{ width, height, "--remote-selection-color": data.remoteSelections[0]?.color ?? "#555" } as CSSProperties}
       role="button"
       tabIndex={0}
@@ -985,7 +985,7 @@ function GraphCanvasInner({ onFlowLabelSave, onFlowEditStart, synthesim, onEdgeC
       // Flows use the pipe-and-valve renderer; every other arrow is a straight line with a bendable midpoint.
       type: edge.kind === "flow" ? "flow" : "causal",
       data: { isEditing: editingFlowId === edge.id, name: edge.label ?? "Flow", onRename: finishFlowRename, onStartRename: startFlowRename, ...(edge.kind === "flow" && nodeMap.has(edge.from) && nodeMap.has(edge.to) ? { layout: getFlowLayout({ ...nodeMap.get(edge.from)!, ...displayPositions.get(edge.from) }, { ...nodeMap.get(edge.to)!, ...displayPositions.get(edge.to) }, lanes.get(edge.id)) } : {}), polarity: showPolarity || edge.kind === "flow" ? edge.polarity : undefined, kind: edge.kind, connectionStyle: edge.connectionStyle, curve: remoteCurve ?? edge.curve, onCurveChange: onEdgeCurveChange, onCurvePreview: onEdgeCurvePreview, label: visibleLabel, stroke, strokeWidth: errorHighlighted ? 3.2 : simulationActive ? 3 : selected ? 2.8 : highlighted ? 2.9 : remoteSelection.length ? 2.8 : 2, errorHighlighted, remoteSelectionColor: remoteSelection[0]?.color },
-      className: [edge.kind === "flow" ? "is-flow-edge" : "", remoteSelection.length ? "is-remote-selected" : "", displayPositions.has(edge.from) || displayPositions.has(edge.to) ? "is-dragging" : "", highlightedEdgeIds.includes(edge.id) ? "is-ai-highlighted" : "", simulationActive ? "is-simulation-active" : "", errorHighlighted ? "is-error-highlighted" : ""].filter(Boolean).join(" ") || undefined,
+      className: [edge.kind === "flow" ? "is-flow-edge" : "", remoteSelection.length ? "is-remote-selected" : "", displayPositions.has(edge.from) || displayPositions.has(edge.to) ? "is-dragging" : "", highlightedEdgeIds.includes(edge.id) ? "is-highlighted" : "", simulationActive ? "is-simulation-active" : "", errorHighlighted ? "is-error-highlighted" : ""].filter(Boolean).join(" ") || undefined,
       selected,
       // Keep arrowheads the same size when selection thickens the line.
       markerEnd: edge.kind === "flow" ? undefined : { type: MarkerType.ArrowClosed, color: stroke, width: 22, height: 22, markerUnits: "userSpaceOnUse", strokeWidth: 1 },

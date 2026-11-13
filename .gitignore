@@ -8,6 +8,7 @@ out/
 .env.local
 .env.*.local
 !.env.example
+# Local output of the retired AI-guide evals (the guide was removed in Nov 2026).
 evals/results/*
 !evals/results/.gitkeep
 

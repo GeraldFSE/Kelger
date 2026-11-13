@@ -62,7 +62,7 @@ describe("cloud project calls", () => {
     await recordStudyEvent("p1", "simulation", 2);
     expect(client.rpc).toHaveBeenLastCalledWith("studio_record_event", expect.objectContaining({ project_id: "p1", kind: "simulation", errors: 2 }));
     client.rpc.mockResolvedValueOnce({ data: null, error: null });
-    await recordStudyEvent("p1", "guide_request");
+    await recordStudyEvent("p1", "simulation");
     expect(client.rpc.mock.lastCall?.[1]).toMatchObject({ errors: null });
   });
 

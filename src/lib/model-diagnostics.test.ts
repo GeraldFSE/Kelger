@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { GraphEdge, GraphNode } from "@/lib/demo-model";
-import { diagnoseModel, inferDiagramMode, issuesPanelOrder, normalizeDiagnostics, simulationErrorDiagnostics, sortDiagnostics, type Diagnostic } from "@/lib/model-diagnostics";
+import { diagnoseModel, inferDiagramMode, issuesPanelOrder, simulationErrorDiagnostics, sortDiagnostics, type Diagnostic } from "@/lib/model-diagnostics";
 import { checkExpression } from "@/lib/simulation";
 
 function node(id: string, kind: GraphNode["kind"], extra: Partial<GraphNode> = {}): GraphNode {
@@ -120,16 +120,7 @@ describe("diagnoseModel", () => {
   });
 });
 
-describe("normalizeDiagnostics", () => {
-  it("keeps only well-formed entries and bounds their fields", () => {
-    const result = normalizeDiagnostics([
-      { code: "simulation_error", severity: "error", message: " boom ", nodeIds: ["a", 3, ""], linkIds: null },
-      { code: "x", severity: "fatal", message: "no" },
-      "junk",
-    ]);
-    expect(result).toEqual([{ code: "simulation_error", severity: "error", message: "boom", nodeIds: ["a"], linkIds: [] }]);
-  });
-
+describe("simulationErrorDiagnostics", () => {
   it("wraps simulation errors as diagnostics", () => {
     expect(simulationErrorDiagnostics(["Demand: Division by zero at time 3."])).toEqual([
       { code: "simulation_error", severity: "error", message: "Demand: Division by zero at time 3.", nodeIds: [], linkIds: [] },
@@ -151,23 +142,21 @@ describe("inferDiagramMode", () => {
     expect(inferDiagramMode([], [])).toBe("cld");
   });
 
-  it("sorts tips after warnings and keeps them through normalization", () => {
+  it("sorts tips after warnings", () => {
     const sorted = sortDiagnostics([
-      { code: "task:cld_ready_for_sfd", severity: "info", message: "tip", nodeIds: [], linkIds: [] },
+      { code: "delay_unused", severity: "info", message: "tip", nodeIds: [], linkIds: [] },
       { code: "node_disconnected", severity: "warning", message: "w", nodeIds: [], linkIds: [] },
     ]);
     expect(sorted.map((diagnostic) => diagnostic.severity)).toEqual(["warning", "info"]);
-    expect(normalizeDiagnostics([{ code: "x", severity: "info", message: "tip", nodeIds: [], linkIds: [] }])).toHaveLength(1);
   });
 
-  it("puts task findings before specific structural ones and vague notes last within a severity", () => {
+  it("puts specific structural findings before vague notes within a severity", () => {
     const sorted = sortDiagnostics([
       { code: "node_disconnected", severity: "warning", message: "vague", nodeIds: [], linkIds: [] },
       { code: "causal_missing_polarity", severity: "warning", message: "specific", nodeIds: [], linkIds: [] },
-      { code: "task:cld_missing_loop", severity: "warning", message: "task", nodeIds: [], linkIds: [] },
       { code: "stock_missing_initial", severity: "error", message: "error", nodeIds: [], linkIds: [] },
     ]);
-    expect(sorted.map((diagnostic) => diagnostic.code)).toEqual(["stock_missing_initial", "task:cld_missing_loop", "causal_missing_polarity", "node_disconnected"]);
+    expect(sorted.map((diagnostic) => diagnostic.code)).toEqual(["stock_missing_initial", "causal_missing_polarity", "node_disconnected"]);
   });
 });
 

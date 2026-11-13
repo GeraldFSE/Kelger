@@ -4,11 +4,6 @@
 
 :root {
   --ink: #111111;
-  --shimmer-dur: 2000ms;
-  --shimmer-base: #6e6e6e;
-  --shimmer-highlight: #ededed;
-  --shimmer-band: 400%;
-  --shimmer-ease: linear;
   --ink-soft: #555555;
   --canvas: #ffffff;
   --panel: #ffffff;
@@ -33,41 +28,6 @@
   --tt-fg: #ffffff;
   --shadow-soft: 0 16px 45px rgba(31, 31, 31, 0.08);
   --shadow-card: 0 7px 22px rgba(31, 31, 31, 0.07);
-}
-
-/* Transitions.dev — Shimmer text. Only mounted while the assistant is busy. */
-.t-shimmer {
-  position: relative;
-  display: inline-block;
-  color: var(--shimmer-base);
-}
-.t-shimmer::before {
-  content: attr(data-text);
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background-image: linear-gradient(
-    90deg,
-    transparent          0%,
-    transparent         40%,
-    var(--shimmer-highlight) 50%,
-    transparent         60%,
-    transparent        100%
-  );
-  background-size: var(--shimmer-band) 100%;
-  background-repeat: no-repeat;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  -webkit-text-fill-color: transparent;
-  animation: t-shimmer var(--shimmer-dur) var(--shimmer-ease) infinite;
-}
-@keyframes t-shimmer {
-  0%   { background-position: 100% 0; }
-  100% { background-position: 0% 0; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .t-shimmer::before { animation: none !important; }
 }
 
 * {
@@ -802,11 +762,6 @@ button {
 .field-row dd { margin: 0; color: var(--ink); font-weight: 600; text-align: right; }
 .field-value-muted { color: #adadad !important; font-family: var(--font-utility), monospace; font-size: .65rem; font-weight: 400 !important; }
 .inspector-divider { margin: 1rem 0; border-top: 1px solid var(--mist); }
-.inspector-guidance { display: flex; align-items: flex-start; gap: .6rem; margin-bottom: 1rem; color: var(--signal-deep); }
-.inspector-guidance svg { margin-top: .2rem; flex: 0 0 auto; }
-.inspector-guidance strong, .inspector-guidance span { display: block; }
-.inspector-guidance strong { color: var(--ink); font-size: .76rem; }
-.inspector-guidance span { margin-top: .2rem; color: var(--ink-soft); font-size: .72rem; line-height: 1.45; }
 .panel-intro h2 { margin-top: .8rem; font-size: 1.2rem; font-weight: 630; }
 .panel-intro p { margin: .55rem 0 1.35rem; color: var(--ink-soft); font-size: .8rem; line-height: 1.55; }
 .issue-list { display: grid; gap: .6rem; }
@@ -1417,7 +1372,7 @@ button {
 .studio-app .graph-node--flow { clip-path: polygon(13% 0, 87% 0, 100% 50%, 87% 100%, 13% 100%, 0 50%); padding-inline: 1.7rem; }
 .studio-app .graph-node:hover { border-color: #626262; background: #fcfcfc; box-shadow: 0 4px 10px rgba(31,31,31,.1); }
 .studio-app .graph-node.is-selected { border-color: var(--signal-deep); background: #f6f6f6; box-shadow: 0 4px 10px rgba(148,148,148,.14); }
-/* Variables are plain names, as in Vensim: no oval at rest. Selection, keyboard focus, errors and guide highlights still draw the rounded outline. */
+/* Variables are plain names, as in Vensim: no oval at rest. Selection, keyboard focus, errors and issue highlights still draw the rounded outline. */
 .studio-app .graph-node--variable { border-color: transparent; background: transparent; }
 .studio-app .graph-node--variable:hover { border-color: transparent; background: rgba(17,17,17,.04); box-shadow: none; }
 /* Like Vensim, a selected variable is highlighted, not ringed: a soft box behind the name. */
@@ -1438,22 +1393,22 @@ button {
 .studio-app .graph-node--cloud:hover .graph-cloud-shape path { fill: #fcfcfc; stroke: #626262; }
 .studio-app .graph-node--cloud.is-selected .graph-cloud-shape path { fill: #f6f6f6; stroke: var(--signal-deep); stroke-width: 2.2; }
 .studio-app .graph-node--cloud .graph-node-label, .studio-app .graph-node--cloud .graph-node-value { position: relative; z-index: 1; }
-/* Guide halo: a soft ink glow that fades in when the assistant points at an element. Monochrome by design; the GUIDE tag and panel chip carry the non-visual cue. */
-@keyframes guide-halo-in {
+/* Issue highlight: a soft ink glow that fades in when the learner focuses an issue from the Issues panel. Monochrome by design; the panel text and selection carry the non-visual cue. */
+@keyframes highlight-halo-in {
   from { box-shadow: 0 0 0 0 rgba(17,17,17,0), 0 0 0 rgba(17,17,17,0); }
   to { box-shadow: 0 0 0 4px rgba(17,17,17,.10), 0 0 18px 6px rgba(17,17,17,.22); }
 }
-@keyframes guide-halo-edge-in {
+@keyframes highlight-halo-edge-in {
   from { filter: drop-shadow(0 0 0 rgba(17,17,17,0)); }
   to { filter: drop-shadow(0 0 5px rgba(17,17,17,.55)); }
 }
-.studio-app .graph-node.is-ai-highlighted { border-color: #111111; box-shadow: 0 0 0 4px rgba(17,17,17,.10), 0 0 18px 6px rgba(17,17,17,.22); animation: guide-halo-in 420ms ease-out both; }
-.studio-app .graph-node.is-ai-highlighted.is-selected { box-shadow: 0 0 0 4px rgba(17,17,17,.14), 0 0 18px 6px rgba(17,17,17,.26), 0 4px 10px rgba(148,148,148,.14); }
-.studio-app .graph-node--cloud.is-ai-highlighted { border: 0; background: transparent; box-shadow: none; animation: none; }
-.studio-app .graph-node--cloud.is-ai-highlighted .graph-cloud-shape path { stroke: #111111; stroke-width: 2.4; filter: drop-shadow(0 0 6px rgba(17,17,17,.45)); animation: guide-halo-edge-in 420ms ease-out both; }
-.studio-app .react-flow__edge.is-ai-highlighted .react-flow__edge-path { stroke: #111111; stroke-width: 2.6; filter: drop-shadow(0 0 5px rgba(17,17,17,.55)); animation: guide-halo-edge-in 420ms ease-out both; }
+.studio-app .graph-node.is-highlighted { border-color: #111111; box-shadow: 0 0 0 4px rgba(17,17,17,.10), 0 0 18px 6px rgba(17,17,17,.22); animation: highlight-halo-in 420ms ease-out both; }
+.studio-app .graph-node.is-highlighted.is-selected { box-shadow: 0 0 0 4px rgba(17,17,17,.14), 0 0 18px 6px rgba(17,17,17,.26), 0 4px 10px rgba(148,148,148,.14); }
+.studio-app .graph-node--cloud.is-highlighted { border: 0; background: transparent; box-shadow: none; animation: none; }
+.studio-app .graph-node--cloud.is-highlighted .graph-cloud-shape path { stroke: #111111; stroke-width: 2.4; filter: drop-shadow(0 0 6px rgba(17,17,17,.45)); animation: highlight-halo-edge-in 420ms ease-out both; }
+.studio-app .react-flow__edge.is-highlighted .react-flow__edge-path { stroke: #111111; stroke-width: 2.6; filter: drop-shadow(0 0 5px rgba(17,17,17,.55)); animation: highlight-halo-edge-in 420ms ease-out both; }
 @media (prefers-reduced-motion: reduce) {
-  .studio-app .graph-node.is-ai-highlighted, .studio-app .graph-node--cloud.is-ai-highlighted .graph-cloud-shape path, .studio-app .react-flow__edge.is-ai-highlighted .react-flow__edge-path { animation: none; }
+  .studio-app .graph-node.is-highlighted, .studio-app .graph-node--cloud.is-highlighted .graph-cloud-shape path, .studio-app .react-flow__edge.is-highlighted .react-flow__edge-path { animation: none; }
 }
 .studio-app .graph-node.is-simulation-active > circle, .studio-app .graph-node.is-simulation-active > ellipse, .studio-app .graph-node.is-simulation-active > rect, .studio-app .graph-node.is-simulation-active > path { stroke: #111111; stroke-width: 2.4; filter: drop-shadow(0 0 4px rgba(17,17,17,.16)); }
 .studio-app .graph-node--cloud.is-simulation-active .graph-cloud-shape path { fill: #f6f6f6; stroke: #111111; stroke-width: 2.8; filter: drop-shadow(0 0 4px rgba(17,17,17,.16)); }
@@ -1792,7 +1747,7 @@ button {
   .t-tt { transition: none !important; }
 }
 
-/* The work surface has a generous finite area; the guide only calls attention to an edge when needed. */
+/* The work surface has a generous finite area; the canvas only calls attention to an edge when needed. */
 .canvas-pan-boundary { position: absolute; inset: 0; z-index: 10; pointer-events: none; }
 .canvas-pan-boundary > span { position: absolute; background: #dc2626; }
 .canvas-pan-boundary--top { top: 0; left: 0; right: 0; height: 3px; }
@@ -2501,94 +2456,6 @@ button {
   overflow-y: auto;
   padding: .9rem;
 }
-/* The Assistant panel fills the body and scrolls only inside its thread; the composer stays pinned. */
-.context-body[data-panel="assistant"] {
-  display: flex;
-  flex-direction: column;
-  height: calc(min(500px, 100vh - 5.5rem) - 2.8rem);
-  overflow: hidden;
-}
-.studio-context--utility .context-body[data-panel="assistant"] { height: calc(100vh - 11.05rem); }
-
-/* Assistant conversation: a quiet OpenAI-like thread, with the composer
-   pinned and the reader's scroll position treated as state. */
-.assistant-panel-shell { display: flex; min-height: 0; height: 100%; flex-direction: column; gap: .75rem; }
-.assistant-composer-wrap { position: relative; flex: 0 0 auto; min-width: 0; }
-.assistant-suggestions { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 2px 10px; }
-.assistant-suggestion-chip { height: 28px; gap: 6px; border-radius: 999px; padding: 0 10px; font-size: .68rem; font-weight: 500; }
-.assistant-node-picker { position: absolute; bottom: calc(100% + 8px); left: 0; right: 0; z-index: 5; padding: 6px; border: 1px solid var(--mist); border-radius: 14px; background: var(--panel); box-shadow: 0 8px 24px rgb(0 0 0 / 10%); }
-.assistant-node-picker-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 10px 12px; color: var(--ink-soft); font-size: .7rem; font-weight: 600; }
-.assistant-node-options { max-height: min(240px, 30vh); overflow-y: auto; overscroll-behavior: contain; }
-.assistant-node-options > button { display: grid; grid-template-columns: 28px minmax(0, 1fr); align-items: center; gap: 10px; width: 100%; min-height: 52px; border: 0; border-radius: 8px; background: transparent; padding: 10px; color: var(--ink); text-align: left; font-size: .75rem; cursor: pointer; }
-.assistant-node-options > button[aria-selected="true"], .assistant-node-options > button:hover { background: #f0f0f0; box-shadow: inset 2px 0 var(--ink); }
-.assistant-node-option-icon { display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid #e5e5e5; border-radius: 7px; background: #fff; }
-.assistant-node-option-copy { display: grid; min-width: 0; gap: 4px; }
-.assistant-node-option-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; line-height: 1.4; }
-.assistant-node-options small { display: block; margin: 0; color: var(--ink-soft); font-size: .65rem; line-height: 1.4; text-transform: capitalize; }
-.assistant-node-options > p { margin: 0; padding: 16px 8px; color: var(--ink-soft); font-size: .75rem; }
-.assistant-attached-nodes { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 12px 12px 0; }
-.assistant-attached-nodes li { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; padding: 3px 5px 3px 8px; border: 1px solid #e5e5e5; border-radius: 8px; background: #fafafa; font-size: .68rem; }
-.assistant-attached-nodes li > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.assistant-attached-nodes button { display: grid; place-items: center; flex-shrink: 0; width: 24px; height: 24px; border: 0; border-radius: 5px; background: transparent; color: var(--ink-soft); cursor: pointer; }
-.assistant-attached-nodes button:hover { background: #e9e9e9; }
-.assistant-attached-nodes button:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
-.assistant-panel-header { display: grid; flex: 0 0 auto; gap: .58rem; }
-.assistant-panel-title-row { display: flex; align-items: center; gap: .55rem; }
-.assistant-avatar { display: grid; width: 1.8rem; height: 1.8rem; flex: 0 0 auto; place-items: center; border: 1px solid #d6d6d6; border-radius: 50%; background: #f4f4f4; color: var(--ink); }
-.assistant-panel-title { margin-top: .16rem; color: var(--ink); font-family: var(--font-display), sans-serif; font-size: 1.04rem; font-weight: 620; letter-spacing: -.035em; line-height: 1.08; }
-.assistant-panel-status { display: inline-flex; align-items: center; gap: .38rem; color: #949494; font-family: var(--font-utility), monospace; font-size: .56rem; letter-spacing: .06em; text-transform: uppercase; }
-.assistant-panel-status span { width: .34rem; height: .34rem; border-radius: 50%; background: #777; }
-.assistant-tools { display: grid; gap: .38rem; border-top: 1px solid var(--mist); padding-top: .62rem; }
-.assistant-thread-wrap { position: relative; min-height: 7rem; flex: 1 1 0; overflow: hidden; }
-.assistant-thread { height: 100%; min-height: 0; }
-.assistant-thread-viewport { scroll-behavior: smooth; }
-.assistant-message-list { display: grid; gap: 1rem; padding: .25rem .12rem .9rem 0; }
-.assistant-empty-state { display: grid; gap: .35rem; margin: .75rem 0 .25rem; padding: .35rem 0; color: var(--ink-soft); }
-.assistant-empty-state strong { color: var(--ink); font-family: var(--font-display), sans-serif; font-size: .9rem; font-weight: 620; letter-spacing: -.025em; }
-.assistant-empty-state p { max-width: 29rem; margin: 0; font-size: .74rem; line-height: 1.5; }
-.assistant-empty-icon { display: grid; width: 1.85rem; height: 1.85rem; place-items: center; border: 1px solid #d6d6d6; border-radius: 50%; background: #f7f7f7; color: var(--ink); }
-.assistant-message { min-width: 0; }
-.assistant-message--learner { display: grid; justify-items: end; gap: .28rem; margin-left: 1.75rem; }
-.assistant-message--assistant { display: grid; grid-template-columns: 1.35rem minmax(0, 1fr); align-items: start; gap: .48rem; margin-right: .4rem; }
-.assistant-message-meta { min-height: .75rem; }
-.assistant-message--learner .assistant-message-meta { padding-right: .25rem; }
-.assistant-message-bubble { max-width: 92%; border: 1px solid #e0e0e0; border-radius: 13px 13px 3px 13px; background: #f3f3f3; padding: .56rem .7rem; color: var(--ink); font-size: .78rem; line-height: 1.5; }
-.assistant-message-mark { display: grid; width: 1.35rem; height: 1.35rem; place-items: center; border: 1px solid #d8d8d8; border-radius: 50%; background: #f7f7f7; color: var(--ink); }
-.assistant-message-mark--loading { border-color: #bdbdbd; background: #fff; }
-.assistant-message-copy { margin: .25rem 0 0; color: var(--ink); font-family: var(--font-display), sans-serif; font-size: .8rem; font-weight: 520; letter-spacing: -.015em; line-height: 1.55; }
-.assistant-message-context { display: block; margin-top: .45rem; color: #898989; font-family: var(--font-utility), monospace; font-size: .56rem; line-height: 1.35; }
-.assistant-loading-lines { display: grid; gap: .35rem; margin-top: .45rem; }
-.assistant-error { margin: 0; padding: .65rem .7rem; }
-.assistant-error [data-slot="alert-title"] { font-size: .75rem; }
-.assistant-error [data-slot="alert-description"] { font-size: .7rem; }
-.assistant-jump-button { position: absolute; right: .7rem; bottom: .75rem; z-index: 2; height: 2rem; border-radius: 999px; background: #fff; box-shadow: 0 5px 16px rgba(31,31,31,.12); font-size: .68rem; }
-.assistant-composer { flex: 0 0 auto; overflow: hidden; border: 1px solid #d7d7d7; border-radius: 14px; background: #fff; box-shadow: 0 2px 7px rgba(31,31,31,.035); transition: border-color 180ms ease, box-shadow 180ms ease; }
-.assistant-composer:focus-within { border-color: #999; box-shadow: 0 0 0 3px rgba(148,148,148,.11); }
-.assistant-composer-focus { display: flex; align-items: center; gap: .35rem; min-height: 2.45rem; border-bottom: 1px solid #ededed; padding: .35rem .4rem .35rem .5rem; }
-.assistant-add-focus { flex: 0 0 auto; height: 2rem; padding: 0 .5rem; color: #666; font-size: .68rem; }
-.assistant-add-focus:hover, .assistant-add-focus:focus-visible { background: #f4f4f4; color: var(--ink); }
-.assistant-composer-focus-list { display: flex; min-width: 0; flex: 1 1 auto; flex-wrap: wrap; gap: .35rem; margin: 0; padding: 0; list-style: none; }
-.assistant-composer-focus-list .inline-flex { max-width: 100%; }
-.assistant-clear-focus { width: 2rem; height: 2rem; flex: 0 0 auto; color: #888; }
-.assistant-clear-focus:hover, .assistant-clear-focus:focus-visible { background: #f4f4f4; color: var(--ink); }
-.assistant-composer-input { display: block; min-height: 3.4rem; resize: none; border: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; padding: .75rem .8rem .35rem; font-size: .78rem; line-height: 1.45; }
-.assistant-composer-input::placeholder { color: #9a9a9a; }
-.assistant-composer-actions { display: flex; align-items: center; gap: .25rem; min-height: 2.45rem; padding: 0 .45rem .4rem .5rem; }
-.assistant-composer-actions [role="progressbar"]:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 4px; }
-.assistant-next-step { height: 2rem; padding: 0 .5rem; font-size: .68rem; }
-.assistant-composer-hint { margin-left: auto; color: #9a9a9a; font-size: .62rem; }
-.assistant-composer-actions > .button:last-child { width: 2rem; height: 2rem; border-radius: 50%; }
-.assistant-footnote { display: flex; flex: 0 0 auto; align-items: flex-start; gap: .4rem; margin: 0; color: #999; font-family: var(--font-utility), monospace; font-size: .54rem; line-height: 1.4; }
-
-@media (max-width: 720px) {
-  .assistant-message--learner { margin-left: 1rem; }
-  .assistant-composer-hint { display: none; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .assistant-thread-viewport { scroll-behavior: auto; }
-  .assistant-composer { transition: none; }
-}
 .inspector-detail { margin: .75rem 0 1rem; font-size: .76rem; line-height: 1.45; }
 .inspector-error { display: grid; gap: .35rem; margin: .8rem 0 1rem; border: 1px solid #e1aaa5; border-left: 3px solid #b42318; border-radius: 9px; background: #fff8f7; padding: .65rem .7rem; color: #6e241d; font-size: .68rem; line-height: 1.4; }
 .inspector-error-heading { display: flex; align-items: center; gap: .4rem; color: #8f1d14; font-size: .69rem; }
@@ -2598,7 +2465,6 @@ button {
 .inspector-equation-section { margin-top: .8rem; }
 .inspector-sfd-hint { margin: .8rem 0 0; font-size: .66rem; line-height: 1.4; }
 .inspector-divider { margin: .8rem 0; }
-.inspector-guidance { margin-bottom: .75rem; }
 
 @media (max-width: 680px) {
   .studio-context {
@@ -3121,7 +2987,6 @@ button {
 .studio-context--utility .context-body {
   max-height: calc(100vh - 7.05rem);
 }
-.studio-context--utility .context-body[data-panel="assistant"] { height: calc(100vh - 7.05rem); }
 .studio-context .issue-item {
   height: auto;
   min-height: 0;
@@ -3208,7 +3073,6 @@ button {
   .studio-context--utility .context-body {
     max-height: calc(100vh - 7.05rem);
   }
-  .studio-context--utility .context-body[data-panel="assistant"] { height: calc(100vh - 7.05rem); }
 
   .studio-context--anchored {
     width: auto;
@@ -3279,86 +3143,6 @@ button {
 .studio-context[data-panel="issues"] .panel-intro p { font-size: 14px; line-height: 22px; }
 .studio-context[data-panel="issues"] .issue-item strong { font-size: 13px; }
 .studio-context[data-panel="issues"] .issue-item small { font-size: 13px; line-height: 20px; }
-
-/* The assistant is a dedicated right-hand workspace: compact chrome, a quiet
-   reading area, and a composer that stays attached to the bottom edge. */
-.studio-context--assistant {
-  top: 0;
-  color-scheme: light;
-  display: flex;
-  flex-direction: column;
-  border-color: #e5e5e5;
-  border-radius: 0;
-  background: #fff;
-  color: var(--ink);
-  box-shadow: -8px 0 24px rgb(0 0 0 / 3%);
-}
-@media (min-width: 721px) {
-  .has-assistant-panel .studio-context--utility:not(.studio-context--assistant) {
-    right: calc(var(--studio-utility-panel-width) + 12px);
-    width: min(320px, calc(100vw - var(--studio-utility-panel-width) - 24px));
-  }
-}
-.studio-context--assistant .studio-context-header {
-  flex: 0 0 auto;
-  min-height: 56px;
-  gap: 12px;
-  border-color: #efefef;
-  background: #fff;
-  padding: 12px 16px;
-}
-.context-panel-heading--assistant { display: flex; align-items: center; gap: 8px; padding: 0; }
-.context-panel-heading--assistant .context-panel-heading-icon { flex: 0 0 auto; color: var(--ink-soft); }
-.context-panel-heading--assistant .eyebrow { display: none; }
-.context-panel-heading--assistant strong { margin: 0; color: var(--ink); font-size: .875rem; font-weight: 600; line-height: 24px; }
-.studio-context--assistant .context-close-button { flex-shrink: 0; width: 2rem; height: 2rem; padding: 0; border-radius: 50%; color: #777; }
-.studio-context--assistant .context-close-button:hover { background: #f5f5f5; color: var(--ink); }
-.studio-context--assistant .context-body[data-panel="assistant"] {
-  flex: 1 1 0;
-  min-height: 0;
-  height: auto;
-  max-height: none;
-  background: #fff;
-  padding: 16px;
-}
-.studio-context--assistant .assistant-panel-shell { gap: 12px; }
-.studio-context--assistant .assistant-disclaimer {
-  flex: 0 0 auto;
-  margin: 0;
-  color: #777;
-  font-size: .625rem;
-  line-height: 1.5;
-  text-align: center;
-}
-.studio-context--assistant .assistant-thread-wrap { min-height: 0; }
-.studio-context--assistant .assistant-message-list { gap: 24px; padding: 8px 0 20px; }
-.studio-context--assistant .assistant-empty-state { justify-items: center; margin: 48px 0; padding: 16px; text-align: center; gap: 12px; }
-.studio-context--assistant .assistant-empty-state p { max-width: 260px; color: #777; }
-.studio-context--assistant .assistant-empty-icon { width: 36px; height: 36px; border: 0; background: #f6f6f6; }
-.studio-context--assistant .assistant-message-bubble { border: 0; border-radius: 16px; background: #f5f5f5; padding: 10px 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.studio-context--assistant .assistant-message--assistant { grid-template-columns: minmax(0, 1fr); margin: 0; }
-.studio-context--assistant .assistant-message-mark { display: none; }
-.studio-context--assistant .assistant-message-meta > span { font-family: var(--font-interface), sans-serif; font-size: .65rem; letter-spacing: 0; text-transform: none; color: #777; }
-.studio-context--assistant .assistant-message-copy { margin-top: 8px; font-family: var(--font-interface), sans-serif; font-size: .8125rem; font-weight: 400; letter-spacing: 0; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
-.studio-context--assistant .assistant-message-context { font-family: var(--font-interface), sans-serif; font-size: .65rem; color: #777; line-height: 1.5; }
-.studio-context--assistant .assistant-composer { border-color: #e5e5e5; border-radius: 20px; background: #fff; box-shadow: 0 2px 8px rgb(0 0 0 / 3%); }
-.studio-context--assistant .assistant-composer:focus-within { border-color: #afafaf; box-shadow: 0 0 0 3px rgb(175 175 175 / 20%); }
-.studio-context--assistant .assistant-composer-focus { flex-wrap: wrap; border: 0; padding: 10px 12px 0; gap: 4px; }
-.studio-context--assistant .assistant-composer-focus-list { order: -1; flex-basis: calc(100% - 36px); }
-.studio-context--assistant .assistant-composer-focus-list li { min-width: 0; max-width: 100%; }
-.studio-context--assistant .assistant-composer-focus-list .inline-flex { border-color: #e5e5e5; background: #fafafa; font-size: .65rem; }
-.studio-context--assistant .assistant-composer-input { min-height: 72px; padding: 14px 14px 8px; }
-.studio-context--assistant .assistant-composer-actions { padding: 0 10px 10px; gap: 4px; }
-.studio-context--assistant .assistant-composer-actions > .button:last-child { flex-shrink: 0; margin-left: auto; background: var(--ink); color: #fff; }
-.studio-context--assistant .assistant-composer-actions > .button:last-child:disabled { background: #ededed; color: #999; opacity: 1; }
-.studio-context--assistant .assistant-composer-actions [role="progressbar"] + .button:last-child { margin-left: 0; }
-.studio-context--assistant .assistant-composer-hint { margin-left: 0; font-size: .56rem; }
-.studio-context--assistant .assistant-jump-button { border-color: #e5e5e5; background: #fff; color: var(--ink); }
-
-@media (max-width: 720px) {
-  .studio-context--assistant { border-radius: 12px 12px 0 0; }
-  .studio-context--assistant .context-body[data-panel="assistant"] { height: auto; }
-}
 
 /* Shadow (hidden) variable: Vensim's grey `<Name>`, text only, so it reads as a reference rather than a new element. */
 .studio-app .graph-node--shadow { border-color: transparent; background: transparent; box-shadow: none; min-height: 0; padding: .2rem .5rem; }

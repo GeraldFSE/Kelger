@@ -57,7 +57,7 @@ export function CloudProjectList({ ownerId, onCreate }: { ownerId: string; onCre
     </article>)}</div>
     {page > 0 || hasNext ? <nav aria-label="Project pages" className="flex gap-3"><Button disabled={!page || loading} onClick={() => { setLoading(true); setPage(page - 1); }}>Previous</Button><span className="self-center text-sm">Page {page + 1}</span><Button disabled={!hasNext || loading} onClick={() => { setLoading(true); setPage(page + 1); }}>Next</Button></nav> : null}
     <Dialog open={!!pendingDelete} onOpenChange={open => { if (!open && !deleting) setPendingDelete(null); }}><DialogContent onOpenAutoFocus={event => { event.preventDefault(); document.getElementById("cancel-project-deletion")?.focus(); }}>
-      <DialogHeader><DialogTitle>Delete project?</DialogTitle><DialogDescription>“{pendingDelete?.title}” and its cloud model, saved operations and study records will be permanently deleted for everyone. This cannot be undone. Local chat history and exported files are not removed.</DialogDescription></DialogHeader>
+      <DialogHeader><DialogTitle>Delete project?</DialogTitle><DialogDescription>“{pendingDelete?.title}” and its cloud model, saved operations and study records will be permanently deleted for everyone. This cannot be undone. Exported files are not removed.</DialogDescription></DialogHeader>
       {deleteError ? <Alert variant="destructive"><AlertDescription>{deleteError}</AlertDescription></Alert> : null}
       <DialogFooter><Button id="cancel-project-deletion" variant="secondary" disabled={deleting} onClick={() => setPendingDelete(null)}>Cancel</Button><Button disabled={deleting} onClick={async () => {
         if (!pendingDelete || deleting) return;

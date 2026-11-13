@@ -33,7 +33,6 @@
     ".next/types/**/*.ts",
     "src/**/*.ts",
     "src/**/*.tsx",
-    "evals/**/*.ts",
     ".next/dev/types/**/*.ts"
   ],
   "exclude": [

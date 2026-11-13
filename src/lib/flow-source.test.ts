@@ -6,7 +6,6 @@ import { missingArrowIssues } from "./equation-arrows";
 import { variableCauses, flowCauses } from "./equation-causes";
 import { applyRemoteEdgeDeletion, applyRemoteNodeDeletion } from "./collaboration-operations";
 import { simulate } from "./simulation";
-import { modelSummary } from "./guide-prompt";
 
 const node = (id: string, kind: GraphNode["kind"], equation?: string): GraphNode => ({ id, kind, label: id, x: 100, y: 100, detail: "", initialValue: 100, equation });
 const nodes = [node("NEW_NURSES", "stock"), node("outside", "cloud"), node("total_quit_rate", "variable", "new_nurses_quit_rate"), node("loop", "loop")];
@@ -44,7 +43,6 @@ describe("information supplied by flow edges", () => {
   });
   it("detects the NURSES loop and counts flow sources as connected and signed", () => {
     expect(diagnoseModel(nodes, edges).filter((issue) => ["edge_missing_node", "node_disconnected", "loop_without_cycle", "equation_missing_arrow"].includes(issue.code))).toEqual([]);
-    expect(modelSummary(nodes, edges)).toContain("closed loop");
     const unsigned = edges.map((edge) => edge.id === "quit-total" ? { ...edge, polarity: undefined } : edge);
     expect(diagnoseModel(nodes, unsigned).find((issue) => issue.code === "causal_missing_polarity")).toMatchObject({ nodeIds: ["total_quit_rate"], linkIds: ["quit-total", "new_nurses_quit_rate"] });
   });
