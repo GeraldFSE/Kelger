@@ -75,7 +75,7 @@ Study:
 
 - [docs/ux-study-transition.md](./docs/ux-study-transition.md) — move from the three-condition study to the UX pilot.
 - [docs/study-environments.md](./docs/study-environments.md) — the retired three-condition design and its legacy data.
-- [docs/proposed-migrations/retire-ai-assistance.sql](./docs/proposed-migrations/retire-ai-assistance.sql) — unapplied migration retiring the AI guide's database objects.
+- [migrations/20261113123818_retire-ai-assistance.sql](./migrations/20261113123818_retire-ai-assistance.sql) — retires the AI guide's database functions and realtime channel (applied 2026-11-13; keeps all rows).
 
 ## Technical stack
 

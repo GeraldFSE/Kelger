@@ -86,7 +86,7 @@ Simulation correctness is a prerequisite for UX testing, not something to trade 
 The integrated AI guide is out of scope and has been removed from the code. Do not add an LLM feature without an explicit request, a revised PRD and an approved data-handling plan.
 
 - Historical data stays readable: `guide_request` research events, the `studio_assistance_*` tables and RPCs, and legacy condition values remain in the database for export compatibility.
-- Retiring those database objects is a separate, reviewed migration (`docs/proposed-migrations/retire-ai-assistance.sql`), not yet applied.
+- `migrations/20261113123818_retire-ai-assistance.sql` (applied 2026-11-13) blocks the assistance functions and disables the `kelger:assistance` channel without deleting rows. Dropping the tables would be a separate, destructive migration needing its own approval.
 - Chats previously saved in a browser's local storage are no longer read or shown; the app does not delete them.
 
 ## 9. Admin and analytics implementation boundary

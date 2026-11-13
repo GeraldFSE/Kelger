@@ -19,7 +19,7 @@ Assignments were project-level (`sessionId`, `teamId`, `condition`, `taskVersion
 - The revised PRD replaced the comparison with a single UX pilot: no study groups, no learning-gain tests, no external-AI comparison.
 - The integrated AI guide was hidden behind a release switch and then removed from the code in November 2026 (chat panel, `/api/intervention`, providers, leak check, canvas halos, admin global pause). Every participant uses the same modelling tool.
 - `src/lib/study-environments.ts` still reads an older project's stored assignment (`getStudyAssignment`) so its task version survives in exports. The condition values are legacy metadata only.
-- Database columns that hold a condition, historical `guide_request` research events, and the `studio_assistance_*` tables are kept for compatibility. See [Architecture](./architecture.md#model-feedback) and the unapplied [retirement migration](./proposed-migrations/retire-ai-assistance.sql).
+- Database columns that hold a condition, historical `guide_request` research events, and the `studio_assistance_*` tables are kept for compatibility. The assistance RPCs and realtime channel were switched off by [`migrations/20261113123818_retire-ai-assistance.sql`](../migrations/20261113123818_retire-ai-assistance.sql). See [Architecture](./architecture.md#model-feedback).
 
 ## Unit of analysis
 

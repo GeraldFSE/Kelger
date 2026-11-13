@@ -179,6 +179,19 @@ migrations are applied to the linked Kelger backend.
 `insforge config apply` was also run so the live auth settings match
 `insforge.toml` (email verification off).
 
+## Retire AI assistance (2026-11-13)
+
+`migrations/20261113123818_retire-ai-assistance.sql` was applied to the live
+`kelger` project after the AI guide was removed from the app. It revokes
+execute on `studio_assistance_status()` and `studio_set_assistance(boolean)`
+from `authenticated`, disables the `kelger:assistance` realtime channel and
+drops its `assistance_status_subscribe` policy. No rows were deleted: the
+`studio_assistance_*` tables and historical `guide_request` events remain.
+Verified afterwards: `authenticated` cannot execute either RPC, the channel
+is disabled, and the migration appears in `db migrations list`. No new manual
+backup was taken (the one-backup quota holds `pre-restore-2026-11-13`); the
+file contains the undo SQL.
+
 ## Production deployment (2026-10-12)
 
 Deployed to InsForge hosting (Vercel-backed) with
