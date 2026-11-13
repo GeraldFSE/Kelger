@@ -51,8 +51,8 @@ with `20261012131850_kelger-realtime-channels.sql` and
 `20261012132016_fix-kelger-admin-subscription.sql`.
 
 Security: `studio_profiles.is_admin` is not browser-writable. `studio_identity`
-provisions it from the authenticated account and the exact three-address email
-allowlist. Admin checks recheck both the protected flag and allowlisted identity.
+provisions it from the authenticated account and the exact email allowlist
+(two addresses since 2026-11-13). Admin checks recheck both the protected flag and allowlisted identity.
 The linked Kelger project has email verification disabled, so the allowlist does
 not depend on the `email_verified` column. Local prototype credentials do not
 grant cloud admin access.
@@ -62,6 +62,14 @@ applied to Kelger after the `tkl48leon@gmail.com` account was found with
 `email_verified=false`; the previous gate therefore hid the Admin menu despite
 the address being allowlisted. The migration preserves the three-address
 allowlist for both identity provisioning and server-side authorization.
+
+On 2026-11-13, `20261113124232_remove-unclaimed-admin.sql` removed
+`elkanchua@gmail.com` from the allowlist in both `studio_identity` and
+`studio_is_admin`. The address had no account, and with email verification
+disabled anyone could have signed up with it and become admin. The
+allowlist is now `tkl48leon@gmail.com` and `fongshaoen53@gmail.com`. Because
+verification is off, only list addresses whose owner has already signed up;
+re-add an address in a new migration once its account exists.
 
 The admin console's overview comes from `studio_admin_overview(user_offset,
 project_offset)`, an admin-only security-definer RPC that returns totals and at
