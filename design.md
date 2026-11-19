@@ -203,7 +203,7 @@ The local SFD simulation is a small, honest result sheet:
 
 Feedback is contextual and deterministic; there is no chatbot or AI assistant (the integrated guide was removed in November 2026). An issue names the model element it is about, says what is wrong, and the learner decides the fix.
 
-Highlighting is never colour-only. Focusing an issue selects its first element and outlines every element it names: a highlighted node gains a black outline with a soft ink glow that fades in (instant under reduced motion); a highlighted arrow is drawn darker and thicker. The Issues panel text names the elements, so the list reads without the canvas. Highlights are derived from the live model: an element deleted afterwards drops out immediately, and the highlight disappears when nothing remains.
+Highlighting is never colour-only. Focusing an issue selects its first element and outlines every element it names: a highlighted node gains a black outline with a soft ink glow that fades in (instant under reduced motion); a highlighted arrow is drawn darker and thicker. The Issues panel text names the elements, so the list reads without the canvas. Highlights are derived from the live model: an element deleted afterwards drops out immediately, and the highlight disappears when nothing remains. The outline lasts only while the Issues panel is showing: closing the panel (or switching to the inspector) removes it, closing the panel also clears the selection the issue made, and reopening the panel starts with no issue focused.
 
 ## Administration at `/admin`
 

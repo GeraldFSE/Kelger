@@ -314,16 +314,18 @@ export function StudioSession({ sessionId, cloudProject }: { sessionId: string; 
   const selectedEdge = useMemo(() => edges.find((edge) => edge.id === selectedEdgeId), [edges, selectedEdgeId]);
   const diagnostics = useMemo(() => diagnoseModel(nodes, edges), [edges, nodes]);
 
-  // Highlights only ever point at elements that still exist. The live
-  // highlight is derived from the stored one, so a deleted element drops out
-  // immediately and an empty result reads as no highlight at all.
+  // Highlights only ever point at elements that still exist, and only while
+  // the Issues panel that focused them is showing. The live highlight is
+  // derived from the stored one, so a deleted element or a closed panel drops
+  // it immediately and an empty result reads as no highlight at all.
+  const issuesPanelVisible = panelOpen && contextPanel === "issues";
   const liveHighlight = useMemo(() => {
-    if (!highlight) return null;
+    if (!highlight || !issuesPanelVisible) return null;
     const nodeIds = highlight.nodeIds.filter((id) => nodes.some((node) => node.id === id));
     const edgeIds = highlight.edgeIds.filter((id) => edges.some((edge) => edge.id === id));
     if (!nodeIds.length && !edgeIds.length) return null;
     return { ...highlight, nodeIds, edgeIds };
-  }, [edges, highlight, nodes]);
+  }, [edges, highlight, issuesPanelVisible, nodes]);
   const highlightedNodeIds = liveHighlight?.nodeIds ?? emptyIds;
   const highlightedEdgeIds = liveHighlight?.edgeIds ?? emptyIds;
   // Equation problems are shown under the equation box.
@@ -1119,10 +1121,22 @@ export function StudioSession({ sessionId, cloudProject }: { sessionId: string; 
   const [confirmDiscardDraft, setConfirmDiscardDraft] = useState(false);
 
   function openIssues() {
+    // Reopening starts with no issue focused, so a stale outline never returns.
+    setHighlight(null);
     setContextPanel("issues");
     setPanelOpen(true);
     setNodeMenu(null);
     setEdgeMenu(null);
+  }
+
+  /** Closing the Issues panel drops the focused issue's outline and the selection it made. */
+  function closeContextPanel() {
+    if (contextPanel === "issues" && highlight) {
+      if (highlight.nodeIds.includes(selectedId)) setSelectedId("");
+      if (highlight.edgeIds.includes(selectedEdgeId)) setSelectedEdgeId("");
+      setHighlight(null);
+    }
+    setPanelOpen(false);
   }
 
   function focusDiagnostic(diagnostic: Diagnostic) {
@@ -1333,7 +1347,7 @@ export function StudioSession({ sessionId, cloudProject }: { sessionId: string; 
             anchored={effectiveContextPanel === "inspector" && Boolean(inspectableNode)}
             anchor={inspectorAnchor}
             anchorId={inspectableNode?.id}
-            onClose={() => setPanelOpen(false)}
+            onClose={closeContextPanel}
           >
             {effectiveContextPanel === "inspector" && inspectableNode ? <InspectorPanel key={inspectableNode.id} node={inspectableNode} unitIssues={unitIssuesByElement.get(inspectableNode.id) ?? []} equationIssues={equationIssuesByElement.get(inspectableNode.id) ?? []} unitSuggestion={inspectableNode.kind === "stock" && !inspectableNode.units?.trim() ? suggestStockUnits(inspectableNode, nodes, edges) : null} nodes={nodes} edges={edges} onUpdateNode={updateNode} onRename={saveNodeLabel} /> : null}
             {effectiveContextPanel === "inspector" && selectedEdge && !inspectableNode ? <EdgeInspectorPanel key={selectedEdge.id} edge={selectedEdge} nodes={nodes} edges={edges} /> : null}
