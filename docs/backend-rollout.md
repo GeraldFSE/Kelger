@@ -204,7 +204,7 @@ file contains the undo SQL.
 
 Deployed to InsForge hosting (Vercel-backed) with
 `npx -y @insforge/cli deployments deploy .` from the repo root:
-**https://kelger-backup.insforge.site** (custom slug set 2026-11-13; the default `https://f6xawdxq.insforge.site` still works) — deployment `5d5d6876` (2026-11-13), commit `8ef7434`, the first build without the AI guide.
+**https://kelger-backup.insforge.site** (custom slug set 2026-11-13; the default `https://f6xawdxq.insforge.site` still works) — deployment `8aec8a8c` (2026-11-20), commit `603fdaa` (issue highlights clear when the Issues panel closes); the first build without the AI guide was `5d5d6876` (2026-11-13), commit `8ef7434`.
 Persistent deployment env vars are `NEXT_PUBLIC_INSFORGE_URL` and
 `NEXT_PUBLIC_INSFORGE_ANON_KEY` (project `kelger`); the app needs no AI
 provider keys (the AI guide was removed in November 2026). Checked live: `/`
